@@ -165,6 +165,7 @@ internal static class JunctionChecks
         Reshaping(catalog,Add);
         Extending(catalog,Add);
         Topology(catalog);
+        Reversing(catalog);
     }
 
     // Estado completo e exato da rede (ordem, IDs, nós, geometria e greide em "R").
@@ -172,7 +173,9 @@ internal static class JunctionChecks
     {
         string P(Point q)=>q.X.ToString("R")+","+q.Z.ToString("R");
         return string.Join("\n",Enumerable.Range(0,book.Count).Select(i=>book[i]).Select(r=>
-            $"{r.Id}|{r.ProfileId}|{P(r.Path.Start)}|{P(r.Path.Control)}|{P(r.Path.End)}|{r.Path.Grade.StartHeight:R},{r.Path.Grade.EndHeight:R}|{string.Join(",",r.NodeIds)}"));
+            $"{r.Id}|{r.ProfileId}|{r.Path.Width:R}|{P(r.Path.Start)}|{P(r.Path.Control)}|{P(r.Path.End)}|" +
+            $"{r.Path.Grade.StartHeight:R},{r.Path.Grade.EndHeight:R},{r.Path.Grade.StartSlope:R},{r.Path.Grade.EndSlope:R}|" +
+            $"{string.Join(",",r.NodeIds)}"));
     }
 
     // Maior afastamento entre a geometria original e a união das partes.
@@ -304,10 +307,10 @@ internal static class JunctionChecks
         Refuse(mixed,()=>mixed.Merge(mixed[0].EndId,out why),"perfis","Perfis diferentes");
         Assert(why=="Perfis diferentes. A fusão exige o mesmo perfil.",why);
         var opposed=new Sketchbook(catalog);
-        Put(opposed,local,new Point(0,0),new Point(50,0),new Point(100,0));
-        Put(opposed,local,new Point(200,0),new Point(150,0),new Point(100,0));
-        Refuse(opposed,()=>opposed.Merge(opposed[0].EndId,out why),"sentidos","Sentidos opostos");
-        Assert(why.StartsWith("Sentidos de traçado opostos"),why);
+        Put(opposed,"one-way-collector",new Point(0,0),new Point(50,0),new Point(100,0));
+        Put(opposed,"one-way-collector",new Point(100,100),new Point(100,50),new Point(100,0));
+        Refuse(opposed,()=>opposed.Merge(opposed[0].EndId,out why),"perfil assimétrico","Fusão de perfil assimétrico em sentidos opostos");
+        Assert(why.StartsWith("Perfil assimétrico ao espelhamento"),why);
         var tee=new Sketchbook(catalog);
         Put(tee,local,new Point(-100,0),new Point(0,0),new Point(100,0));
         Put(tee,local,new Point(0,0),new Point(0,-50),new Point(0,-100));
@@ -323,6 +326,105 @@ internal static class JunctionChecks
         Refuse(tee,()=>tee.Split(stem.Id,new Point(.2,-99.6),out why),"ponta","Divisão junto à ponta");
         Refuse(tee,()=>tee.Split(stem.Id,new Point(40,-50),out why),"fora","Divisão fora da via");
         Console.WriteLine("Topologia: recusas com diagnóstico e sem mutação.");
+    }
+
+    static void Reversing(Dictionary<string,Band[]> catalog)
+    {
+        const string local="local-mao-dupla";
+        Alignment Make(string id,Point a,Point c,Point b,VerticalProfile grade)
+        {
+            double width=catalog[id].Sum(x=>x.width);
+            Assert(Alignment.TryCreate(a,c,b,width,grade,out var path,out var error),error);
+            return path;
+        }
+        void Put(Sketchbook city,string id,Point a,Point c,Point b,VerticalProfile grade)
+        {
+            var path=Make(id,a,c,b,grade);
+            Assert(city.Commit(city.Propose(id,path,out var error)),id+" "+error);
+        }
+
+        var city=new Sketchbook(catalog);
+        Put(city,local,new Point(0,0),new Point(80,35),new Point(160,0),
+            new VerticalProfile(4,17,.03,-.02));
+        Put(city,local,new Point(0,-100),new Point(0,-50),new Point(0,0),
+            new VerticalProfile(0,4,.04,.03));
+        Put(city,local,new Point(160,0),new Point(160,50),new Point(160,100),
+            new VerticalProfile(17,0,-.02,-.04));
+        var original=city.Road(city[0].Id);
+        var originalState=State(city);
+        var originalBytes=city.Save();
+        double trimStart=city.Layout.Trim(original.Id,true);
+        double trimEnd=city.Layout.Trim(original.Id,false);
+        var preview=city.Reverse(original.Id,out var error);
+        Assert(preview!=null && city.Save().AsSpan().SequenceEqual(originalBytes),"Inversão: prévia isolada "+error);
+        Assert(city.Commit(preview),"Inversão aplicada");
+        var reversed=city.Road(original.Id);
+        Assert(reversed.Id==original.Id && reversed.StartId==original.EndId && reversed.EndId==original.StartId &&
+            reversed.NodeIds.SequenceEqual(original.NodeIds.Reverse()),"Inversão: identidade e nós em ordem inversa");
+        Assert(reversed.Path.Start.Equals(original.Path.End) && reversed.Path.Control.Equals(original.Path.Control) &&
+            reversed.Path.End.Equals(original.Path.Start) && reversed.Path.Width==original.Path.Width,
+            "Inversão: eixo e alça");
+        var originalGrade=original.Path.Grade;
+        var reversedGrade=reversed.Path.Grade;
+        Assert(reversedGrade.StartHeight==originalGrade.EndHeight && reversedGrade.EndHeight==originalGrade.StartHeight &&
+            reversedGrade.StartSlope==-originalGrade.EndSlope && reversedGrade.EndSlope==-originalGrade.StartSlope,
+            "Inversão: greide");
+        for(int i=0;i<=200;i++)
+        {
+            double t=i/200.0;
+            Assert((original.Path.At(1-t)-reversed.Path.At(t)).Length<1e-9,"Inversão: geometria em planta");
+            double oldHeight=original.Path.HeightAt(original.Path.DistanceAt(1-t));
+            double newHeight=reversed.Path.HeightAt(reversed.Path.DistanceAt(t));
+            Assert(Math.Abs(oldHeight-newHeight)<1e-9,"Inversão: geometria vertical");
+        }
+        Assert(city.Layout.Trim(reversed.Id,false)==trimStart && city.Layout.Trim(reversed.Id,true)==trimEnd,
+            "Inversão: recortes físicos idênticos");
+        var reversedState=State(city);
+        var reversedBytes=city.Save();
+        var reopened=Sketchbook.Open(reversedBytes,catalog);
+        Assert(State(reopened)==reversedState && reopened.Save().AsSpan().SequenceEqual(reversedBytes),"Inversão: UWR1");
+        city.Undo();
+        Assert(State(city)==originalState,"Inversão: Undo");
+        city.Redo();
+        Assert(State(city)==reversedState,"Inversão: Redo");
+        var again=city.Reverse(original.Id,out error);
+        Assert(again!=null && city.Commit(again) && State(city)==originalState,"Inversão dupla restaura o estado exato "+error);
+        Assert(State(Sketchbook.Open(city.Save(),catalog))==originalState,"Inversão dupla no UWR1");
+
+        var asymmetric=new Sketchbook(catalog);
+        Put(asymmetric,"one-way-collector",new Point(0,0),new Point(40,0),new Point(80,0),new VerticalProfile(0,0,0,0));
+        var asymmetricBytes=asymmetric.Save();
+        Assert(asymmetric.Reverse(asymmetric[0].Id,out error)==null &&
+            error.StartsWith("Perfil assimétrico ao espelhamento") &&
+            asymmetric.Save().AsSpan().SequenceEqual(asymmetricBytes),"Perfil assimétrico recusado sem mutação");
+
+        var merge=new Sketchbook(catalog);
+        Put(merge,local,new Point(0,0),new Point(40,16),new Point(80,0),new VerticalProfile(0,0,0,0));
+        var whole=merge[0];
+        var split=merge.Split(whole.Id,whole.Path.At(.5),out error);
+        Assert(split!=null && merge.Commit(split),"Fusão oposta: divisão inicial "+error);
+        var first=merge.Road(whole.Id);
+        var second=Enumerable.Range(0,merge.Count).Select(i=>merge[i]).Single(r=>r.Id!=whole.Id);
+        var reverseSecond=merge.Reverse(second.Id,out error);
+        Assert(reverseSecond!=null && merge.Commit(reverseSecond),"Fusão oposta: inverter a parte removida "+error);
+        var beforeMerge=State(merge);
+        var beforeMergeBytes=merge.Save();
+        var combined=merge.Merge(first.EndId,out error);
+        Assert(combined!=null && merge.Save().AsSpan().SequenceEqual(beforeMergeBytes),"Fusão oposta: prévia "+error);
+        Assert(combined.Replaced.Count==1 && combined.Replaced[second.Id]==first.Id &&
+            combined.RemovedRoads.Single().Id==second.Id,"Fusão oposta: IDs preservados");
+        Assert(merge.Commit(combined),"Fusão de sentidos opostos "+error);
+        var result=merge.Road(first.Id);
+        Assert(merge.Count==1 && result.StartId==whole.StartId && result.EndId==whole.EndId &&
+            Gap(whole.Path,result.Path)<1e-8 && (whole.Path.Control-result.Path.Control).Length<1e-8,
+            "Fusão oposta: geometria exata");
+        var mergedState=State(merge);
+        Assert(State(Sketchbook.Open(merge.Save(),catalog))==mergedState,"Fusão oposta: UWR1");
+        merge.Undo();
+        Assert(State(merge)==beforeMerge,"Fusão oposta: Undo");
+        merge.Redo();
+        Assert(State(merge)==mergedState,"Fusão oposta: Redo");
+        Console.WriteLine("Inversão: eixo, greide, recortes, IDs, UWR1, Undo/Redo, perfil assimétrico e fusão oposta simétrica.");
     }
 
     // Prolongamentos virtuais: só pontas livres, no sentido de saída; o cruzamento

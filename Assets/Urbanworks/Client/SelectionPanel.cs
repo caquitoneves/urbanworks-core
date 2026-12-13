@@ -59,6 +59,17 @@ namespace Urbanworks.Client
             actionNote=null;
         }
 
+        private void ReverseHere()
+        {
+            var at=selectedAt;
+            var change=book.Reverse(selected.RoadId,out string why);
+            if(change==null || !book.Commit(change)){actionNote=LocalMessage(why);return;}
+            Bake();
+            selectedAt=at;
+            selected=book.Pick(selectedAt,0);
+            actionNote=null;
+        }
+
         private void MergeHere()
         {
             var change=book.Merge(selected.NodeId,out string why);
@@ -226,18 +237,27 @@ namespace Urbanworks.Client
             var curved=SelectedRoad();
             float w=head.CalcSize(new GUIContent(title)).x+(curved!=null && !JunctionLayout.Straight(curved.Path)?150:70);
             foreach(var text in lines)w=Mathf.Max(w,body.CalcSize(new GUIContent(text)).x+36);
+            if(selected.Kind==PickKind.Road)w=Mathf.Max(w,272);
             w=Mathf.Clamp(w,240,400);
             string action=selected.Kind==PickKind.Road?L("Split here","Dividir aqui"):
                 selected.Kind==PickKind.Node && selected.Arms==2 && mergeOk?L("Merge roads","Fundir vias"):null;
+            string reverse=selected.Kind==PickKind.Road?L("Reverse direction","Inverter sentido"):null;
             float h=48+lines.Count*22+(action!=null?44:0);
             var box=new Rect(14,74,w,h);
             GUI.Box(box,GUIContent.none,caption);
             GUI.Label(new Rect(box.x+14,box.y+8,box.width-56,28),title,head);
             for(int i=0;i<lines.Count;i++)
                 GUI.Label(new Rect(box.x+14,box.y+38+i*22,box.width-24,22),lines[i],body);
-            if(action!=null && Item(new Rect(box.x+10,box.yMax-46,124,36),null,action,false,true,true))
+            if(action!=null && selected.Kind==PickKind.Road)
             {
-                if(selected.Kind==PickKind.Road)SplitHere();else MergeHere();
+                if(Item(new Rect(box.x+10,box.yMax-46,112,36),null,action,false,true,true))
+                {SplitHere();return box.Contains(mouse);}
+                if(Item(new Rect(box.x+130,box.yMax-46,132,36),null,reverse,false,true,true))
+                {ReverseHere();return box.Contains(mouse);}
+            }
+            else if(action!=null && Item(new Rect(box.x+10,box.yMax-46,124,36),null,action,false,true,true))
+            {
+                MergeHere();
                 return box.Contains(mouse);
             }
             if(Item(new Rect(box.xMax-38,box.y+7,30,30),null,"×",false,true,true))ClearSelection();

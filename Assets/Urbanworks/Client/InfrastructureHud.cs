@@ -78,7 +78,8 @@ namespace Urbanworks.Client
                 case "Ponta livre: não há o que fundir":return "Dead end: nothing to merge";
                 case "O nó tem ramificação. A fusão eliminaria uma conexão.":return "This node branches. Merging would remove a connection.";
                 case "Perfis diferentes. A fusão exige o mesmo perfil.":return "Different cross-sections. Merging requires the same profile.";
-                case "Sentidos de traçado opostos. A inversão de via ainda não existe.":return "Opposite drawing directions. Reversing a road is not available yet.";
+                case "Perfil assimétrico ao espelhamento. A inversão mudaria as faixas e o sentido de tráfego.":return "The cross-section is not mirror-symmetric. Reversing it would change lane placement and traffic direction.";
+                case "Sentidos de traçado opostos.":return "Opposite drawing directions.";
                 case "As vias formam um anel; a fusão eliminaria o nó de fechamento.":return "The roads form a loop; merging would remove the closing node.";
                 case "Há um ângulo no nó. A fusão alteraria o traçado.":return "There is an angle at this node. Merging would change the alignment.";
                 case "Os trechos não formam uma única curva.":

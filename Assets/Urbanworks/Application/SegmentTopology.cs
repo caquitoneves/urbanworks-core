@@ -39,6 +39,45 @@ namespace Urbanworks.Application
 
         public Change Split(long roadId,Point at,out string error)=>Split(roadId,at,out error,out _);
 
+        private bool TryReverse(PhysicalRoad road,out PhysicalRoad reversed,out string error)
+        {
+            reversed=null;
+            error="Perfil ausente";
+            if(profiles==null || !profiles.TryGetValue(road.ProfileId,out var bands) || bands==null)return false;
+            for(int i=0;i<bands.Length;i++)
+            {
+                var a=bands[i];
+                var b=bands[bands.Length-1-i];
+                string direction=b.direction=="Forward"?"Backward":b.direction=="Backward"?"Forward":b.direction;
+                if(a.kind!=b.kind || Math.Abs(a.width-b.width)>1e-6 || a.direction!=direction)
+                {
+                    error="Perfil assimétrico ao espelhamento. A inversão mudaria as faixas e o sentido de tráfego.";
+                    return false;
+                }
+            }
+
+            var old=road.Path;
+            var grade=new VerticalProfile(old.Grade.EndHeight,old.Grade.StartHeight,
+                -old.Grade.EndSlope,-old.Grade.StartSlope);
+            if(!Alignment.TryCreate(old.End,old.Control,old.Start,old.Width,grade,out var path,out error))return false;
+            var ids=new long[road.NodeIds.Count];
+            for(int i=0;i<ids.Length;i++)ids[i]=road.NodeIds[ids.Length-1-i];
+            reversed=new PhysicalRoad(road.Id,road.ProfileId,path,ids);
+            return true;
+        }
+
+        public Change Reverse(long roadId,out string error)=>Reverse(roadId,out error,out _);
+
+        public Change Reverse(long roadId,out string error,out RoadOverlap? conflict)
+        {
+            conflict=null;
+            error="Via indisponível";
+            if(!slots.TryGetValue(roadId,out int slot))return null;
+            var road=roads[slot];
+            if(!TryReverse(road,out var reversed,out error))return null;
+            return CheckedChange(new[]{road},new[]{reversed},nextNode,out error,0,out conflict);
+        }
+
         // A primeira parte mantém o ID da via; a segunda recebe o próximo ID de via.
         // O nó de divisão é a passagem existente no ponto ou um ID de nó novo.
         public Change Split(long roadId,Point at,out string error,out RoadOverlap? conflict)
@@ -94,7 +133,12 @@ namespace Urbanworks.Application
             var tail=keepFirst?drop:keep;
             bool aligned=lead.EndId==node && tail.StartId==node;
             if(!aligned)
-            {error="Sentidos de traçado opostos. A inversão de via ainda não existe.";return null;}
+            {
+                if(!TryReverse(drop,out var reversed,out error))return null;
+                if(keepFirst)tail=reversed;else lead=reversed;
+                aligned=lead.EndId==node && tail.StartId==node;
+                if(!aligned){error="Sentidos de traçado opostos.";return null;}
+            }
             if(lead.StartId==tail.EndId){error="As vias formam um anel; a fusão eliminaria o nó de fechamento.";return null;}
 
             var p0=lead.Path.Start;var p2=tail.Path.End;var m=lead.Path.End;
