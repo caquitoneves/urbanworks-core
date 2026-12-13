@@ -94,7 +94,7 @@ namespace Urbanworks.Client
                         if(rect.Contains(ScreenPoint(ring.At(ring.Center.Value,arc.Start+arc.Sweep*.5,ring.Radius))))
                             groupArcs.Add((pair.Key,arc.Id));
                     foreach(var n in ring.Graph.Nodes)
-                        if(rect.Contains(ScreenPoint(ring.At(ring.Center.Value,n.Value,ring.Outer))))groupNodes.Add(n.Key);
+                        if(rect.Contains(ScreenPoint(ring.At(ring.Center.Value,n.Value,ring.Radius))))groupNodes.Add(n.Key);
                 }
                 for(int i=0;i<book.Count;i++)
                 {

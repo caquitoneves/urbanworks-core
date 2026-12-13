@@ -118,7 +118,9 @@ static class CircleChecks
             Check(Alignment.TryCreate(edge,handle,far,catalog[profile].Sum(b=>b.width),out var path,out _),"eixo misto");
             Check(mixed.Commit(mixed.FromRim(mixedId,profile,path,true,out problem,out _)),"perfil "+problem);
             var road=mixed[mixed.Count-1];
-            Check(mixed.TryNode(mixed.TopologicalEndpoint(road,true),out var contact) &&
+            Check(mixed.TryNode(mixed.TopologicalEndpoint(road,true),out var topological) &&
+                (topological-Polar(angle,circle.Radius)).Length<1e-6 &&
+                mixed.RimAt(edge,1e-6,out var contact)==mixedId &&
                 (contact-edge).Length<1e-6 && road.ProfileId==profile,"contato exato");
             if(angle==13)
             {
@@ -204,8 +206,10 @@ static class CircleChecks
         Check(seed.Nodes.Count==8 && seed.Arcs.Count==8,"ciclo inicial");
         foreach(var n in seed.Nodes)
         {
-            var hit=arcs.Pick(spec.At(center0,n.Value,spec.Outer),.1);
+            var position=spec.At(center0,n.Value,spec.Radius);
+            var hit=arcs.Pick(position,.1);
             Check(hit.Kind==PickKind.PerimeterNode && hit.NodeId==n.Key && hit.Arms==2,"nó individual");
+            Check(arcs.TryNode(n.Key,out var nodePosition) && (nodePosition-position).Length<1e-8,"nó na centerline");
         }
         foreach(var a in seed.Arcs.Values)
             Check(arcs.Pick(spec.At(center0,a.Start+a.Sweep*.5,spec.Radius),.1).ArcId==a.Id,"arco individual");

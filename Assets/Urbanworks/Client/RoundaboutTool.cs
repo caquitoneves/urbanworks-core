@@ -223,6 +223,15 @@ namespace Urbanworks.Client
                 }
             }
             for(int i=0;i<=ringSpec.Lanes;i++)Circle(ringSpec.Inner+i*ringSpec.LaneWidth,i>0 && i<ringSpec.Lanes);
+            Roundabout active=null;
+            if(ringNode!=0)
+                active=proposal?.PreviewLayout.CircleAt(ringNode)??book.Layout.CircleAt(ringNode);
+            else if(proposal!=null)
+                foreach(var pair in proposal.PreviewLayout.Rings)
+                    if((pair.Value.Center.Value-ringCenter).Length<1e-5){active=pair.Value;break;}
+            if(active?.Graph!=null)
+                foreach(var n in active.Graph.Nodes)
+                    Marker(active.At(active.Center.Value,n.Value,active.Radius),18,Cyan);
             foreach(var arm in ringArms)
             {
                 var at=ringSpec.At(ringCenter,arm.Value,ringSpec.Outer);

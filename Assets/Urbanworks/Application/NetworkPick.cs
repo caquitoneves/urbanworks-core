@@ -57,7 +57,7 @@ namespace Urbanworks.Application
             foreach(var pair in RingsNear(p,nodeRadius))
             {
                 var ring=pair.Value;
-                foreach(var n in ring.Graph.Nodes)Offer(n.Key,ring.At(ring.Center.Value,n.Value,ring.Outer));
+                foreach(var n in ring.Graph.Nodes)Offer(n.Key,ring.At(ring.Center.Value,n.Value,ring.Radius));
             }
             if(nodeId!=0 && !ends.ContainsKey(nodeId))
                 return new NetworkPick(PickKind.PerimeterNode,nodeId,0,-1,-1,null,0,0,Degree(nodeId),Revision,nodeAt);
@@ -154,7 +154,7 @@ namespace Urbanworks.Application
             position=default;
             foreach(var ring in Layout.Rings.Values)
                 if(ring.Graph.Nodes.TryGetValue(id,out double a))
-                {position=ring.At(ring.Center.Value,a,ring.Outer);return true;}
+                {position=ring.At(ring.Center.Value,a,ring.Radius);return true;}
             if(ends.TryGetValue(id,out var node)){position=node.Point;return true;}
             foreach(var road in roads)
                 for(int i=1;i<road.NodeIds.Count-1;i++)

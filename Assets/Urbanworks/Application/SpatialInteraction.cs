@@ -73,7 +73,7 @@ namespace Urbanworks.Application
                 double nearest=double.PositiveInfinity;
                 foreach(var n in g.Nodes)
                 {
-                    var pos=ring.At(center,n.Value,ring.Outer);
+                    var pos=ring.At(center,n.Value,ring.Radius);
                     double d=pixels(pos);
                     if(d>(held && previous.RimNode==n.Key?19:12) || d>=nearest ||
                        (pos-q.Cursor).Length>q.Radius*1.5 || g.Incidence(n.Key)==0)continue;
@@ -127,7 +127,7 @@ namespace Urbanworks.Application
                 if(node==0)
                 {
                     var d=hit.Position-center;
-                    hit.RimNode=g.NodeAt(Math.Atan2(d.Z,d.X),1e-6/ring.Outer);
+                    hit.RimNode=g.NodeAt(Math.Atan2(d.Z,d.X),1e-6/ring.Radius);
                     if(hit.RimNode==0)hit.ArcId=g.ArcAt(Math.Atan2(d.Z,d.X));
                     else hit.Match=SpatialMatch.Node;
                 }

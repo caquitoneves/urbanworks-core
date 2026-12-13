@@ -180,7 +180,7 @@ namespace Urbanworks.Application
                         var ports=new Dictionary<long,long>();
                         for(int k=CountOf(16);k>0;k--)
                             if(!ports.TryAdd(r.ReadInt64(),r.ReadInt64()))throw new InvalidDataException("Acesso duplicado.");
-                        var graph=RingGraph.Restore(nodes,edges,ports,1e-6/ring.Outer);
+                        var graph=RingGraph.Restore(nodes,edges,ports,1e-6/ring.Radius);
                         if(graph==null)throw new InvalidDataException("Perímetro inválido.");
                         ring=ring.WithGraph(graph);
                     }

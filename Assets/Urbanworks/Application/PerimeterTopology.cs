@@ -72,7 +72,7 @@ namespace Urbanworks.Application
                 if(arms.TryGetValue(id,out var list))foreach(var road in list)
                 {
                     double angle=ContactAngle(road,id,ring.Outer);
-                    double tolerance=1e-6/ring.Outer;
+                    double tolerance=1e-6/ring.Radius;
                     long node=graph.NodeAt(angle,tolerance);
                     bool known=graph.Ports.TryGetValue(road.Id,out long old) && old==node;
                     if(strict && !known){error="Vínculo de acesso inconsistente.";return false;}
@@ -98,7 +98,7 @@ namespace Urbanworks.Application
             double angle=Math.Atan2(d.Z,d.X);
             if(d.Length<ring.Inner || d.Length>ring.Outer || arc==0 || ring.Graph.ArcAt(angle)!=arc)return null;
             long next=nextNode;
-            var graph=ring.Graph.Split(angle,1e-6/ring.Outer,ref next,out _);
+            var graph=ring.Graph.Split(angle,1e-6/ring.Radius,ref next,out _);
             if(graph==ring.Graph)return null;
             var rings=new Dictionary<long,Roundabout>(Layout.Rings){[id]=ring.WithGraph(graph)};
             var affected=new List<PhysicalRoad>();

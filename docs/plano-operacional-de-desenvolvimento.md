@@ -412,6 +412,8 @@ A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, proje
 
 **Verificação.** `CircleChecks` cobre divisões, cortes, isolamento, histórico, migração, ID duplicado, mudança de perfil entre acessos, Bézier e estrela em 0°, 45°, 90°, 180°, 225° e 270°, ampliada para oito acessos. Em cópia temporária, o Unity Player automatizado registrou seleção de arco e nó, seis acessos e doze arcos depois de dois cortes e Undo/Redo. A filtragem final da janela foi verificada pela suíte e compilação. Validação manual pendente.
 
+**Centerline e gizmos · 13/12/2026.** A posição topológica dos nós passou a usar o raio do eixo central (`Radius`) em seleção, consulta, snapping, caixa de seleção, persistência e edição. O contato físico dos acessos continua usando `Outer`, preservando a concordância de boca. A prévia da ferramenta mostra apenas os nós principais no eixo central; fora dela, o hover destaca somente o arco atingido, sem polígonos de nós permanentes. `CircleChecks` passou com a posição de nó na centerline e a referência externa separada. A suíte completa do modelo e a compilação batch da Unity 6000.7.0f1 passaram. A inspeção manual em Play permanece pendente.
+
 **Play.** Criar um anel de raio 42 m. Clicar em um arco, dividir e selecionar o novo nó. Desfazer a divisão. Com alinhamento ativo, desenhar as seis saídas e conferir as cotas ao aproximar e afastar o cursor. Alternar reta e Bézier. Remover dois arcos livres por seleção múltipla, testar uma abertura e conferir Undo/Redo e reabertura.
 
 ## 2. Sequência proposta dentro dos marcos existentes
