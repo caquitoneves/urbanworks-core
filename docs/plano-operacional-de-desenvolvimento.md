@@ -157,13 +157,77 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
 - **Evidência automatizada:** checks validam localização, tipo e ausência de mutação para sobreposição, conflito de nível, transição de perfil, espaçamento e cruzamento em edição.
 - **Evidência visual:** na cópia isolada, `Build\play-9-diagnostic-overlap-preview.png` registra a exceção durante a prévia e `Build\play-10-preview-valid-silence.png` registra a prévia válida sem erro. O Play do editor aguarda conferência do dono.
 
+**Etapa C · Alinhamento relacional entre extremidades de vias (13/12/2026, Devin).**
+
+- **Problema.** As guias de 45°/90° e os prolongamentos já orientavam o traçado. Ainda não havia sugestão da relação entre a ponta em edição e outra ponta livre: pontas frente a frente, pontas lado a lado e tangente da curva alinhada ao eixo de uma ponta vizinha.
+- **Interpretação.** São tratados quatro casos.
+  - Prolongamento da ponta existente: comportamento anterior, sem direção de chegada.
+  - Duas pontas livres: frente a frente ou lado a lado.
+  - Ponta livre × eixo de via: o encaixe no eixo existente continua prevalecendo.
+  - Melhor referência local: escolha determinística entre as linhas e os cruzamentos disponíveis.
+- **Comportamento** ([EndAlignment](../Assets/Urbanworks/Application/EndAlignment.cs)).
+  - `Sketchbook.AlignEnd` deriva linhas de referência das pontas livres em nível (grau 1, mesmo critério de `FreeEnd`) dentro de `ExtensionReach` (160 m).
+  - **Prolongamento:** raio no sentido de saída da referência.
+  - **Frente a frente:** o mesmo raio, quando a chegada da ponta editada é oposta ao sentido de saída.
+  - **Lado a lado:** perpendicular à referência que passa pela própria ponta, só quando as direções são paralelas.
+  - `Sketchbook.AlignHandle` cobre a alça Bézier: a linha passa pela ponta da curva (início e/ou fim) com a direção do eixo da referência. O resultado é tangente paralela ou tangente no eixo da ponta, quando essa ponta já está sobre o eixo da referência.
+  - A sugestão devolve apenas posição e relação. Não conecta pontas nem cria ID. A confirmação continua passando por `Propose`, `Move` ou `Reshape` e pela revisão Confirmar/Cancelar existente.
+- **Decisões geométricas.**
+  - A direção de chegada é a tangente local real da Bézier na ponta: `End − Control` no desenho de curva, ponta oposta ou controle preservado no arraste (`Sketchbook.ArrivalAt`, igual a `PhysicalRoad.MoveEndpoint`).
+  - A tolerância angular de compatibilidade (`RelationAngle` = 12°) e a histerese (`RelationHysteresis` = 1,5 × tolerância, com vantagem de meia tolerância para a sugestão mantida) são parâmetros de laboratório, não norma.
+  - Os cálculos permanecem em `double` no núcleo.
+- **Seleção.**
+  - São excluídas a ponta arrastada, as vias incidentes a ela (mesma via), a ponta inicial do traçado, pontas conectadas (grau ≠ 1), pontas elevadas e a via cuja alça está sendo editada.
+  - Linhas equivalentes são deduplicadas: mesma linha infinita; nos raios, também o mesmo sentido.
+  - Cruzamentos (relação × relação ou relação × guia angular) vencem linhas isoladas. Dentro de cada grupo vence a menor distância. Os empates seguem a ordem estável por nó, âncora e tipo.
+  - A chave da sugestão anterior (`EndAlignmentKey`) mantém o candidato atual enquanto ele continua competitivo, o que evita alternância entre quadros.
+- **Integração com snapping.**
+  - A ordem nó existente > eixo existente > interseção de guias > guia individual foi preservada. `AlignEnd` e `AlignHandle` recusam quando há nó ou eixo dentro da tolerância.
+  - No cliente, as interseções de guias dos eixos próximos são avaliadas antes. Depois vêm os cruzamentos relacionais, as linhas relacionais e, por fim, as guias angulares individuais. A linha relacional ocupa o lugar que o prolongamento já tinha.
+  - `SnapToExtension` passou a ser o caso sem direção de chegada de `AlignEnd`: não há segundo mecanismo.
+  - O desligamento das guias (ímã) desativa a relação.
+  - Custo: uma varredura linear das pontas por consulta, como `NearestEndpoint`, e uma lista reutilizada sem alocação por candidato. Sem índice espacial.
+- **Visual.**
+  - Ponta de referência em âmbar com o sentido de saída.
+  - Linha proposta tracejada em ciano e posição de encaixe em ciano.
+  - A ponta em movimento mantém o marcador existente; a conexão confirmada continua marcada pela junção da prévia.
+  - Pílula com a relação (“Pontas frente a frente · 60 m”, “Pontas lado a lado · eixos 60 m”, “Tangente paralela à ponta”, “Cruzamento de prolongamentos”).
+- **Arquivos.** `Application/EndAlignment.cs` (novo) e `Application/VirtualGuides.cs`. No cliente: `SurveyOverlay.cs`, `RoadPointer.cs`, `SketchView.cs` e `EndpointInteraction.cs`. Checks em `Tools/Urbanworks.Model.Checks/JunctionChecks.cs`.
+- **Evidência automatizada (testado).** `dotnet run --project Tools/Urbanworks.Model.Checks -p:EnableSourceLink=false` foi aprovado, com os checks anteriores inalterados (incluindo os prolongamentos, agora delegados). O novo bloco “Alinhamento relacional” cobre:
+  - frente a frente, mesmo sentido e direção a 30°;
+  - chegada degenerada, lado a lado, direções incompatíveis e tolerância angular;
+  - mesma via, ponta inicial, rede vazia, ausência de candidatos, alcance de 160 m e entradas degeneradas;
+  - precedência de nó e de eixo, cruzamento antes de linha isolada e cruzamento com guia angular;
+  - mudança de direção, ponta conectada, referências concorrentes, desempate, histerese e deduplicação;
+  - reta (prévia sem mutação, cancelamento, confirmação sem conexão automática, UWR1, Undo/Redo);
+  - Bézier (tangente local e alça do traçado);
+  - ajuste de alça (tangente paralela e no eixo, IDs, UWR1, Undo/Redo);
+  - movimentação de ponta (sugestão, prévia, confirmação sem fusão, UWR1, Undo/Redo, tangente local da curva).
+- **Compilação.**
+  - Domínio e aplicação compilados em `net10.0` e `netstandard2.1`.
+  - Cliente compilado fora da Unity, em `netstandard2.1`/C# 9, contra os módulos UnityEngine 2021.3, sem erros nem avisos novos.
+  - **Não executada** a compilação na Unity 6000.7.0f1: a sessão rodou em Linux, sem o editor.
+- **Validação visual.** **Não executada** e sem aprovação do dono. Pendente em Play:
+  - aproximação de duas pontas e sugestão relacional;
+  - ignorar e aceitar/confirmar;
+  - alinhamento com eixo;
+  - reta, Bézier e ajuste de pontas;
+  - referências concorrentes;
+  - rotação/movimentação da câmera;
+  - desativação das guias e saída do modo de construção.
+- **Limitações.**
+  - A relação considera pontas livres em nível. Não cobre nós de grau ≥ 2 como referência nem pontas elevadas.
+  - Na alça, o lado a lado não se aplica.
+  - O raio de busca usa a tolerância em pixels convertida para metros (máximo de 10 m).
+  - A legibilidade das cores e pílulas em cenas densas não foi conferida.
+
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 
 **Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.
 
 **HUD do laboratório.** A barra Infrastructure, Operations, Analytics e Governance e o dock Roads estão no cliente. O catálogo lê as famílias USA. Apenas vias permitem desenho. As demais categorias e modos são reservados. Integração visual e mudança de idioma aguardam conferência manual em Play.
 
-**Próximas evidências.** Conferir terreno inteiro, órbita, guias, zoom e manutenção da medida numa curva. Verificar 350 m em quatro partes de 87,5 m, desfazer em um passo e confirmar ausência de quina. Validar os [casos quantitativos](../Tools/Urbanworks.Model.Checks/Program.cs). Em Play, conectar duas vias, mover a ponta compartilhada, cancelar, confirmar, desfazer, refazer e reabrir. Nenhuma dessas verificações foi executada nesta rodada.
+**Próximas evidências.** Conferir terreno inteiro, órbita, guias, zoom e manutenção da medida numa curva. Verificar 350 m em quatro partes de 87,5 m, desfazer em um passo e confirmar ausência de quina. Validar os [casos quantitativos](../Tools/Urbanworks.Model.Checks/Program.cs). Em Play, conectar duas vias, mover a ponta compartilhada, cancelar, confirmar, desfazer, refazer e reabrir. Nenhuma dessas verificações foi executada nesta rodada. Para o alinhamento relacional: compilar na Unity 6000.7.0f1 em cópia isolada e conferir em Play os doze cenários listados na etapa correspondente, incluindo frente a frente, lado a lado, alça Bézier, referências concorrentes sem alternância, câmera girada, guias desligadas e saída da ferramenta.
 
 ## 2. Sequência proposta dentro dos marcos existentes
 

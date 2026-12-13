@@ -26,17 +26,6 @@ namespace Urbanworks.Client
         }
         private string snapHint;
         private Point snapPoint;
-        private ExtensionSnap? extension;
-
-        // Prolongamentos das pontas livres: tracejado da ponta até o ponto encaixado.
-        private void DrawExtension(ExtensionSnap snap)
-        {
-            var tint=new Color(.54f,.87f,1,.85f);
-            Stroke(ScreenPoint(snap.First.Origin),ScreenPoint(snap.Point),tint,1.4f,true);
-            if(snap.Crossing)Stroke(ScreenPoint(snap.Second.Origin),ScreenPoint(snap.Point),tint,1.4f,true);
-            Marker(snap.First.Origin,11,Cyan);
-            if(snap.Crossing)Marker(snap.Second.Origin,11,Cyan);
-        }
 
         // A meia distância é uma referência, não um nó persistido.
         private Point PrecisionTarget(PhysicalRoad road,Vector2 pixel,Point foot)
@@ -111,28 +100,30 @@ namespace Urbanworks.Client
                 snapped=false;
             }
             snapHint=null;
-            extension=null;
+            if(snapped)relationKey=default;
             if(!snapped && featureTarget && magnet && drawing &&
                 TryGuideIntersection(raw,pixel,AlignmentGuides.Nearby(book,raw,120,3),out var guideHit))
             {
                 result=guideHit.Position;
                 snapped=true;
+                relationKey=default;
                 guideIntersection=guideHit;
                 guideAxis=guideHit.First.Direction;
                 guideFoot=guideHit.First.Origin;
                 snapHint=L("Guide intersection","Interseção das guias");
             }
-            if(!snapped && endpoint && magnet && book.SnapToExtension(raw,radius,out var ext) &&
-                (ScreenPoint(ext.Point)-pixel).sqrMagnitude<=16*16)
+            // Primeira ponta: ainda sem direção de chegada, só prolongamentos e seus cruzamentos.
+            // Nas pontas seguintes a relação entra em Guide, depois das interseções de guias.
+            if(!snapped && endpoint && drawing && clicks==0 &&
+                Relate(raw,new RelationRequest{Active=true},null,out var related))
             {
-                result=ext.Point;
+                result=related;
                 snapped=true;
-                extension=ext;
-                snapHint=ext.Crossing?L("Extensions meet","Cruzamento de prolongamentos"):L("Axis extension","Prolongamento do eixo");
+                snapHint=activeGuideLabel;
             }
             PhysicalRoad road=null;
             Point foot=raw;
-            if(snapped && !extension.HasValue && book.NearestEndpoint(result,0,1e-6,out _)==0)
+            if(snapped && !relation.HasValue && book.NearestEndpoint(result,0,1e-6,out _)==0)
             {
                 road=book.FindAxis(raw,radius,false,out foot);
                 if(road!=null)result=PrecisionTarget(road,pixel,foot);
@@ -145,10 +136,10 @@ namespace Urbanworks.Client
             if(snapped)
             {
                 if(guideIntersection.HasValue && clicks==0)DrawAlignmentGuide(result,Cyan);
-                if(extension.HasValue)DrawExtension(extension.Value);
+                if(relation.HasValue)DrawRelation(relation.Value);
                 Stroke(pixel,ScreenPoint(result),Color.white,1,true);
                 if(clicks==0)Marker(result,31,Cyan);
-                if(clicks==0 || extension.HasValue || guideIntersection.HasValue || curve && clicks==1)
+                if(clicks==0 || relation.HasValue || guideIntersection.HasValue || curve && clicks==1)
                     PointerLabel(pixel,snapHint ?? (book.NearestEndpoint(result,0,1e-6,out _)!=0?
                         L("Connect to node","Conectar ao nó"):L("On road axis","No eixo da via")));
             }

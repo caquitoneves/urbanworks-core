@@ -26,6 +26,19 @@ namespace Urbanworks.Client
         private string activeSnapLabel;
         private int guideAngle;
         private bool parallelGuide,diagonalGuide,guideHeld;
+        private EndAlignment? relation;
+        private EndAlignmentKey relationKey;
+        private static readonly Color RelationTint=new Color(1,.74f,.3f);
+
+        // Pedido de alinhamento relacional: ponta de traçado (From), ponta arrastada (Moving)
+        // ou alça Bézier (Handle, tangentes em Start e Finish).
+        private struct RelationRequest
+        {
+            public bool Active,Handle;
+            public long Moving,Anchor,Road;
+            public Point? From,Finish;
+            public Point Start;
+        }
 
         private void BeginPills()
         {
@@ -137,16 +150,17 @@ namespace Urbanworks.Client
             return found;
         }
 
-        private Point Guide(Point cursor,Point anchor,out bool held)
+        private Point Guide(Point cursor,Point anchor,out bool held,RelationRequest request=default)
         {
             ClearGuideState();
             guideAnchor=anchor;
             held=false;
-            if(!magnet)return cursor;
+            if(!magnet){relationKey=default;return cursor;}
             var references=AlignmentGuides.Nearby(book,cursor,120,3);
             var pixel=ScreenPoint(cursor);
             if(TryGuideIntersection(cursor,pixel,references,out var intersection))
             {
+                relationKey=default;
                 guideIntersection=intersection;
                 guideAxis=intersection.First.Direction;
                 guideFoot=intersection.First.Origin;
@@ -156,16 +170,18 @@ namespace Urbanworks.Client
                 return intersection.Position;
             }
 
-            var offset=cursor-anchor;
-            if(!magnet || offset.Length<.001)return cursor;
-            double angularLimit=offset.Length*System.Math.Sin(3*System.Math.PI/180);
-            double best=double.PositiveInfinity;
-            Point result=cursor;
             var lines=new List<AlignmentGuide>();
             if(incoming.HasValue)lines.AddRange(AlignmentGuides.Lines(anchor,incoming.Value));
             lines.AddRange(AlignmentGuides.Lines(references,anchor));
             if(!incoming.HasValue)
                 lines.AddRange(AlignmentGuides.Lines(anchor,new Point(1,0)));
+            if(Relate(cursor,request,lines,out var related)){held=true;return related;}
+
+            var offset=cursor-anchor;
+            if(!magnet || offset.Length<.001)return cursor;
+            double angularLimit=offset.Length*System.Math.Sin(3*System.Math.PI/180);
+            double best=double.PositiveInfinity;
+            Point result=cursor;
             foreach(var line in lines)
             {
                 if(System.Math.Abs(offset.Dot(line.Direction.Left))>angularLimit)continue;
@@ -197,12 +213,13 @@ namespace Urbanworks.Client
         {
             ClearGuideState();
             held=false;
-            if(!magnet)return cursor;
+            if(!magnet){relationKey=default;return cursor;}
 
             var pixel=ScreenPoint(cursor);
             if(book.SnapToRoad(cursor,ScreenWorldRadius(Event.current.mousePosition),out var snapped,0,excludedRoad) &&
                 (ScreenPoint(snapped)-Event.current.mousePosition).sqrMagnitude<=16*16)
             {
+                relationKey=default;
                 activeSnapPoint=snapped;
                 activeSnapLabel=book.NearestEndpoint(snapped,0,1e-6,out _)!=0?
                     L("Connect to node","Conectar ao nó"):L("On road axis","No eixo da via");
@@ -212,6 +229,7 @@ namespace Urbanworks.Client
             var references=AlignmentGuides.Nearby(book,cursor,120,3,excludedRoad);
             if(TryGuideIntersection(cursor,pixel,references,out var intersection))
             {
+                relationKey=default;
                 guideIntersection=intersection;
                 guideAxis=intersection.First.Direction;
                 guideFoot=intersection.First.Origin;
@@ -224,6 +242,7 @@ namespace Urbanworks.Client
             lines.AddRange(AlignmentGuides.Lines(references,path.End));
             if(TryGuideIntersection(cursor,pixel,lines,out intersection))
             {
+                relationKey=default;
                 guideIntersection=intersection;
                 guideAxis=intersection.First.Direction;
                 guideFoot=intersection.First.Origin;
@@ -231,6 +250,8 @@ namespace Urbanworks.Client
                 guideHeld=held=true;
                 return intersection.Position;
             }
+            var handle=new RelationRequest{Active=true,Handle=true,Start=path.Start,Finish=path.End,Road=excludedRoad};
+            if(Relate(cursor,handle,lines,out var related)){held=true;return related;}
 
             double best=double.PositiveInfinity;
             Point result=cursor;
@@ -263,8 +284,93 @@ namespace Urbanworks.Client
             return result;
         }
 
+        // Relação entre a ponta em edição e uma ponta livre próxima. A sugestão é só posição:
+        // a conexão continua dependendo da confirmação do traçado ou da revisão.
+        private bool Relate(Point cursor,RelationRequest request,IReadOnlyList<AlignmentGuide> lines,out Point position)
+        {
+            position=cursor;
+            relation=null;
+            if(!request.Active || !magnet){relationKey=default;return false;}
+            double tolerance=ScreenWorldRadius(ScreenPoint(cursor));
+            EndAlignment hit;
+            bool found;
+            if(request.Handle)
+                found=book.AlignHandle(cursor,tolerance,request.Start,request.Finish,request.Road,lines,relationKey,out hit);
+            else
+            {
+                Point? approach=null;
+                if(request.Moving!=0){if(book.ArrivalAt(request.Moving,cursor,out var arrival))approach=arrival;}
+                else if(request.From.HasValue && (cursor-request.From.Value).Length>.001)approach=cursor-request.From.Value;
+                var query=new EndAlignmentQuery{Cursor=cursor,Tolerance=tolerance,Approach=approach,
+                    MovingNode=request.Moving,AnchorNode=request.Anchor,ExcludedRoad=request.Road,
+                    Guides=lines,Previous=relationKey};
+                found=book.AlignEnd(query,out hit);
+            }
+            relationKey=found?hit.Key:default;
+            if(!found)return false;
+            relation=hit;
+            activeGuideLabel=RelationLabel(hit);
+            guideHeld=true;
+            position=hit.Position;
+            return true;
+        }
+
+        private string RelationName(EndRelationKind kind)
+        {
+            switch(kind)
+            {
+                case EndRelationKind.Facing:return L("Facing ends","Pontas frente a frente");
+                case EndRelationKind.Abeam:return L("Ends side by side","Pontas lado a lado");
+                case EndRelationKind.TangentParallel:return L("Tangent parallel to end","Tangente paralela à ponta");
+                case EndRelationKind.TangentContinuous:return L("Tangent on end axis","Tangente no eixo da ponta");
+                default:return L("Axis extension","Prolongamento do eixo");
+            }
+        }
+
+        private string RelationLabel(EndAlignment hit)
+        {
+            var first=hit.First;
+            if(hit.HasSecond)
+                return first.Kind==EndRelationKind.Extension && hit.Second.Kind==EndRelationKind.Extension?
+                    L("Extensions meet","Cruzamento de prolongamentos"):
+                    RelationName(first.Kind)+" + "+RelationName(hit.Second.Kind);
+            if(hit.HasGuide)
+                return RelationName(first.Kind)+" + "+(hit.Guide.Angle==0?L("parallel","paralela"):Number(hit.Guide.Angle)+"°");
+            if(first.Kind==EndRelationKind.Facing)
+                return RelationName(first.Kind)+"  ·  "+Meters((hit.Position-first.Origin).Length);
+            if(first.Kind==EndRelationKind.Abeam)
+                return RelationName(first.Kind)+L("  ·  axes ","  ·  eixos ")+Meters((hit.Position-first.Origin).Length);
+            return RelationName(first.Kind);
+        }
+
+        // Ponta de referência em âmbar com o sentido de saída, linha proposta tracejada e encaixe em ciano.
+        private void DrawRelation(EndAlignment hit)
+        {
+            var tint=new Color(.54f,.87f,1,.85f);
+            void Line(EndReference r)
+            {
+                var from=r.LineOrigin;
+                var direction=r.Direction;
+                if((hit.Position-from).Dot(direction)<0)direction=direction*-1;
+                Stroke(ScreenPoint(r.Ray?from:from-direction*12),ScreenPoint(hit.Position+direction*12),tint,1.4f,true);
+                var origin=ScreenPoint(r.Origin);
+                var exit=ScreenPoint(r.Origin+r.Exit)-origin;
+                if(exit.sqrMagnitude>1e-6)Stroke(origin,origin+exit.normalized*24,RelationTint,2.2f);
+                Marker(r.Origin,13,RelationTint);
+            }
+            Line(hit.First);
+            if(hit.HasSecond)Line(hit.Second);
+            if(hit.HasGuide)
+            {
+                var g=hit.Guide.Direction;
+                Stroke(ScreenPoint(hit.Position-g*18),ScreenPoint(hit.Position+g*18),Color.white,1.3f,true);
+            }
+            Marker(hit.Position,13,Cyan);
+        }
+
         private void ClearGuideState()
         {
+            relation=null;
             guideIntersection=null;
             activeGuide=null;
             guideAxis=guideFoot=null;
@@ -276,6 +382,12 @@ namespace Urbanworks.Client
 
         private void DrawAlignmentGuide(Point target,Color tint)
         {
+            if(relation.HasValue)
+            {
+                DrawRelation(relation.Value);
+                DimensionPill(ScreenPoint(relation.Value.Position),activeGuideLabel,new Vector2(0,-24));
+                return;
+            }
             if(guideIntersection.HasValue)
             {
                 var hit=guideIntersection.Value;
@@ -426,7 +538,7 @@ namespace Urbanworks.Client
             if(held)DrawAlignmentGuide(cursor,tint);
             var reference=guideAxis ?? incoming ?? new Point(1,0);
             double angle=System.Math.Atan2(reference.Left.Dot(direction),reference.Dot(direction));
-            string text=Number(System.Math.Abs(angle)*180/System.Math.PI)+"°"+(held?(diagonalGuide?L("  ·  diagonal","  ·  diagonal"):parallelGuide?L("  ·  parallel","  ·  paralela"):L("  ·  perpendicular","  ·  perpendicular")):"");
+            string text=Number(System.Math.Abs(angle)*180/System.Math.PI)+"°"+(held && !relation.HasValue?(diagonalGuide?L("  ·  diagonal","  ·  diagonal"):parallelGuide?L("  ·  parallel","  ·  paralela"):L("  ·  perpendicular","  ·  perpendicular")):"");
             DrawAngleDimension(anchor,reference,direction,text,tint,Vector2.zero);
         }
     }

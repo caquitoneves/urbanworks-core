@@ -44,39 +44,14 @@ namespace Urbanworks.Application
         }
 
         // Cruzamento de dois prolongamentos tem precedência sobre um prolongamento isolado.
+        // É o caso sem direção de chegada do alinhamento relacional (AlignEnd).
         public bool SnapToExtension(Point p,double radius,out ExtensionSnap snap)
         {
             snap=default;
-            if(!p.Finite || radius<=0)return false;
-            var rays=Extensions();
-            double best=radius;
-            bool found=false;
-            for(int i=0;i<rays.Count;i++)
-                for(int j=i+1;j<rays.Count;j++)
-                {
-                    var a=rays[i];var b=rays[j];
-                    double det=a.Direction.X*b.Direction.Z-a.Direction.Z*b.Direction.X;
-                    if(Math.Abs(det)<1e-6)continue;
-                    var w=b.Origin-a.Origin;
-                    double s=(w.X*b.Direction.Z-w.Z*b.Direction.X)/det;
-                    double t=(w.X*a.Direction.Z-w.Z*a.Direction.X)/det;
-                    if(s<=1e-6 || t<=1e-6 || s>ExtensionReach || t>ExtensionReach)continue;
-                    var x=a.Origin+a.Direction*s;
-                    double d=(x-p).Length;
-                    if(d>best)continue;
-                    best=d;found=true;snap=new ExtensionSnap(x,a,b,true);
-                }
-            if(found)return true;
-            foreach(var ray in rays)
-            {
-                double s=(p-ray.Origin).Dot(ray.Direction);
-                if(s<=radius || s>ExtensionReach)continue;
-                var x=ray.Origin+ray.Direction*s;
-                double d=(x-p).Length;
-                if(d>best)continue;
-                best=d;found=true;snap=new ExtensionSnap(x,ray,default,false);
-            }
-            return found;
+            if(!AlignEnd(new EndAlignmentQuery{Cursor=p,Tolerance=radius},out var hit))return false;
+            static Extension Ray(EndReference r)=>new Extension(r.Node,r.Origin,r.Exit);
+            snap=new ExtensionSnap(hit.Position,Ray(hit.First),hit.HasSecond?Ray(hit.Second):default,hit.HasSecond);
+            return true;
         }
     }
 }

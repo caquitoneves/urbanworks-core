@@ -44,12 +44,13 @@ namespace Urbanworks.Client
                 (ScreenPoint(snapped)-pixel).sqrMagnitude<=16*16)
             {
                 ClearGuideState();
+                relationKey=default;
                 activeSnapPoint=snapped;
                 activeSnapLabel=book.NearestEndpoint(snapped,0,1e-6,out _)!=0?
                     L("Connect to node","Conectar ao nó"):L("On road axis","No eixo da via");
                 location=snapped;
             }
-            else location=Guide(location,dragStartNode,out _);
+            else location=Guide(location,dragStartNode,out _,new RelationRequest{Active=true,Moving=draggedNode});
             targetNode=location;
             bool hiddenArms=proposal!=null;
             proposal=book.Move(draggedNode,location,out message,out diagnostic);

@@ -164,6 +164,7 @@ internal static class JunctionChecks
         Picking(catalog,Add);
         Reshaping(catalog,Add);
         Extending(catalog,Add);
+        Relating(catalog,Add);
         Guiding(catalog,Add);
         Diagnostics(catalog);
         Topology(catalog);
@@ -449,6 +450,184 @@ internal static class JunctionChecks
         Assert(city.Degree(city[0].EndId)==2 && !city.FreeEnd(city[0].EndId,out _) && city.Extensions().Count==4,"Continuidade tangencial");
         Assert(city.SnapToExtension(new Point(199.5,1),2,out var after) && after.Crossing && (after.First.Origin.X==150 || after.Second.Origin.X==150),"Prolongamento da nova ponta");
         Console.WriteLine("Prolongamentos: eixo, cruzamento de dois prolongamentos, ponta conectada e continuidade tangencial.");
+    }
+
+    // Alinhamento relacional entre pontas: frente a frente, lado a lado, prolongamento e
+    // tangente da alça; cede a nós e eixos, nunca conecta e não muta a rede.
+    static void Relating(Dictionary<string,Band[]> catalog,Action<Sketchbook,string,double,double,double,double,Point?> add)
+    {
+        const string local="local-mao-dupla";
+        bool Near(Point a,Point b)=>(a-b).Length<1e-9;
+        Alignment Path(Point a,Point h,Point b)
+        {
+            Assert(Alignment.TryCreate(a,h,b,12,out var axis,out var error),error);
+            return axis;
+        }
+        bool Align(Sketchbook book,Point cursor,Point? approach,out EndAlignment hit,double tolerance=2,
+            long moving=0,long anchor=0,IReadOnlyList<AlignmentGuide> guides=null,EndAlignmentKey previous=default)
+            =>book.AlignEnd(new EndAlignmentQuery{Cursor=cursor,Tolerance=tolerance,Approach=approach,
+                MovingNode=moving,AnchorNode=anchor,Guides=guides,Previous=previous},out hit);
+        Sketchbook Base()
+        {
+            var book=new Sketchbook(catalog);
+            add(book,local,0,0,100,0,null);
+            add(book,local,200,150,200,50,null);
+            return book;
+        }
+
+        var city=Base();
+        long e1=city[0].EndId,s1=city[0].StartId,e2=city[1].EndId;
+        var state=State(city);
+        var bytes=city.Save();
+
+        // Duas pontas livres alinháveis: chegada oposta ao sentido de saída.
+        Assert(Align(city,new Point(160,.8),new Point(-1,.01),out var facing) && facing.First.Kind==EndRelationKind.Facing &&
+            facing.First.Node==e1 && !facing.Crossing && Near(facing.Position,new Point(160,0)) &&
+            Math.Abs(facing.Offset-.8)<1e-9,"Relação: pontas frente a frente");
+        Assert(Align(city,new Point(160,.8),new Point(1,0),out var same) && same.First.Kind==EndRelationKind.Extension &&
+            !same.Key.Equals(facing.Key),"Relação: mesmo sentido é prolongamento");
+        Assert(Align(city,new Point(160,.8),new Point(-Math.Cos(Math.PI/6),Math.Sin(Math.PI/6)),out var oblique) &&
+            oblique.First.Kind==EndRelationKind.Extension,"Relação: direção a 30° não é frente a frente");
+        Assert(Align(city,new Point(160,.8),new Point(0,0),out var undefined) && undefined.First.Kind==EndRelationKind.Extension,
+            "Relação: chegada degenerada sem direção");
+        // Lado a lado só com direções paralelas.
+        Assert(Align(city,new Point(100.7,-60),new Point(1,0),out var abeam) && abeam.First.Kind==EndRelationKind.Abeam &&
+            abeam.First.Node==e1 && Near(abeam.Position,new Point(100,-60)),"Relação: pontas lado a lado");
+        Assert(!Align(city,new Point(100.7,-60),new Point(1,1),out _),"Relação: direções incompatíveis");
+        Assert(Align(city,new Point(100.7,-60),new Point(Math.Cos(.1),Math.Sin(.1)),out var tilted) &&
+            tilted.First.Kind==EndRelationKind.Abeam,"Relação: tolerância angular de laboratório");
+        // Mesma via, ausência de candidatos e limites espaciais.
+        Assert(!Align(city,new Point(160,.8),null,out _,moving:s1),"Relação: ponta da mesma via");
+        Assert(!Align(city,new Point(160,.8),new Point(-1,0),out _,anchor:e1),"Relação: ponta inicial do traçado");
+        Assert(!Align(new Sketchbook(catalog),new Point(160,.8),null,out _),"Relação: rede vazia");
+        Assert(!Align(city,new Point(500,500),null,out _),"Relação: sem candidatos");
+        Assert(Align(city,new Point(255,.5),null,out var reach) && Near(reach.Position,new Point(255,0)) &&
+            !Align(city,new Point(265,.5),null,out _),"Relação: alcance espacial");
+        Assert(!Align(city,new Point(double.NaN,0),null,out _) && !Align(city,new Point(160,.8),null,out _,0) &&
+            !Align(city,new Point(160,.8),null,out _,double.NaN),"Relação: entradas degeneradas");
+        // Prioridade: nó e eixo existentes vencem; cruzamentos vencem linhas isoladas.
+        Assert(!Align(city,new Point(100.5,.5),new Point(-1,0),out _) && city.SnapToRoad(new Point(100.5,.5),2,out _,0),
+            "Relação: nó existente tem precedência");
+        Assert(!Align(city,new Point(50,.5),new Point(1,0),out _) && city.SnapToRoad(new Point(50,.5),2,out _,0),
+            "Relação: eixo existente tem precedência");
+        Assert(Align(city,new Point(200.3,1.5),new Point(1,0),out var crossing) && crossing.Crossing && crossing.HasSecond &&
+            Near(crossing.Position,new Point(200,0)),"Relação: cruzamento antes da linha isolada");
+        var guides=AlignmentGuides.Lines(new Point(160,-100),new Point(1,0));
+        Assert(Align(city,new Point(160.5,.8),new Point(-1,0),out var guided,guides:guides) && guided.HasGuide &&
+            guided.Guide.Angle==90 && Near(guided.Position,new Point(160,0)) && guided.First.Kind==EndRelationKind.Facing,
+            "Relação: cruzamento com guia angular");
+        // Mudança de direção: a mesma posição muda de relação conforme a chegada.
+        Assert(Align(city,new Point(160,.8),new Point(-1,0),out var back) && back.Key.Equals(facing.Key) &&
+            Align(city,new Point(160,.8),new Point(1,0),out var forth) && forth.Key.Equals(same.Key),"Relação: mudança de direção");
+        Assert(State(city)==state && city.Save().AsSpan().SequenceEqual(bytes),"Relação: consulta sem mutação");
+
+        // Ponta já conectada deixa de ser referência.
+        var joined=Base();
+        add(joined,local,100,0,100,-100,null);
+        Assert(joined.Degree(joined[0].EndId)==2 && !Align(joined,new Point(160,.8),new Point(-1,0),out _),
+            "Relação: ponta conectada");
+
+        // Referências concorrentes, desempate determinístico, histerese e deduplicação.
+        var rival=new Sketchbook(catalog);
+        add(rival,local,0,0,100,0,null);
+        add(rival,local,0,40,100,40,null);
+        long low=Math.Min(rival[0].EndId,rival[1].EndId),near0=rival[0].EndId,near40=rival[1].EndId;
+        Assert(Align(rival,new Point(160,20),null,out var tie,25) && tie.First.Node==low &&
+            Align(rival,new Point(160,20),null,out var again,25) && again.Key.Equals(tie.Key) && Near(again.Position,tie.Position),
+            "Relação: desempate determinístico");
+        Assert(Align(rival,new Point(160,1),null,out var held,22) && held.First.Node==near0,"Relação: referência mais próxima");
+        Assert(Align(rival,new Point(160,21),null,out var fresh,22) && fresh.First.Node==near40,"Relação: sem histerese");
+        Assert(Align(rival,new Point(160,21),null,out var kept,22,previous:held.Key) && kept.First.Node==near0,
+            "Relação: histerese mantém a sugestão");
+        Assert(Align(rival,new Point(160,34),null,out var released,22,previous:held.Key) && released.First.Node==near40,
+            "Relação: histerese limitada");
+        Assert(Align(rival,new Point(100.7,80),new Point(1,0),out var merged) && merged.First.Kind==EndRelationKind.Abeam &&
+            merged.First.Node==low && !merged.Crossing && Near(merged.Position,new Point(100,80)),"Relação: deduplicação");
+
+        // Reta: aceitar a sugestão confirma só a geometria; a ponta continua livre.
+        var from=new Point(300,.4);
+        Assert(Align(city,new Point(160,.8),new Point(160,.8)-from,out var target),"Reta: sugestão");
+        var draft=city.Propose(local,Path(from,(from+target.Position)*.5,target.Position),out var error);
+        Assert(draft!=null && State(city)==state && city.Save().AsSpan().SequenceEqual(bytes),"Reta: prévia sem mutação "+error);
+        Assert(State(city)==state,"Reta: cancelamento");
+        Assert(city.Commit(draft) && city.Count==3 && Near(city[2].Path.End,new Point(160,0)) &&
+            city.Degree(e1)==1 && city.Degree(city[2].EndId)==1 && city[2].EndId>e2,"Reta: confirmação sem conexão automática");
+        var drawn=State(city);
+        Assert(State(Sketchbook.Open(city.Save(),catalog))==drawn,"Reta: UWR1");
+        city.Undo();
+        Assert(State(city)==state,"Reta: Undo");
+        city.Redo();
+        Assert(State(city)==drawn,"Reta: Redo");
+
+        // Bézier: a tangente local na ponta (End-Control) coincide com o eixo da referência.
+        var curved=Base();
+        var control=new Point(260,0);
+        Assert(Align(curved,new Point(160,.8),new Point(160,.8)-control,out var bend) && bend.First.Kind==EndRelationKind.Facing,
+            "Bézier: sugestão");
+        var arc=Path(new Point(260,60),control,bend.Position);
+        Assert(Math.Abs(arc.TangentAt(1).Dot(bend.First.Exit)+1)<1e-12 && curved.Propose(local,arc,out error)!=null,
+            "Bézier: tangente local frente a frente "+error);
+        Assert(curved.AlignHandle(new Point(260.6,30),2,new Point(260,60),null,0,null,default,out var drafted) &&
+            drafted.First.Kind==EndRelationKind.TangentParallel && drafted.First.Anchor==1 &&
+            Near(drafted.Position,new Point(260,30)),"Bézier: alça do traçado");
+
+        // Ajuste de alça: tangente na ponta final paralela à ponta livre vizinha.
+        var shape=new Sketchbook(catalog);
+        add(shape,local,0,200,100,200,null);
+        add(shape,local,150,320,150,260,null);
+        var road=shape[0];
+        var shapeState=State(shape);
+        var shapeBytes=shape.Save();
+        Assert(shape.AlignHandle(new Point(100.6,120),2,road.Path.Start,road.Path.End,road.Id,null,default,out var grip) &&
+            grip.First.Kind==EndRelationKind.TangentParallel && grip.First.Anchor==2 && grip.First.Node==shape[1].EndId &&
+            Near(grip.Position,new Point(100,120)),"Alça: tangente paralela");
+        var reshape=shape.Reshape(road.Id,grip.Position,out error);
+        Assert(reshape!=null && State(shape)==shapeState && shape.Save().AsSpan().SequenceEqual(shapeBytes),"Alça: prévia "+error);
+        Assert(shape.Commit(reshape),"Alça: confirmação");
+        var bent=shape.Road(road.Id);
+        Assert(bent.StartId==road.StartId && bent.EndId==road.EndId &&
+            Math.Abs(bent.Path.TangentAt(1).X)<1e-12 && shape.Degree(road.EndId)==1,"Alça: IDs e tangente local");
+        var shaped=State(shape);
+        Assert(State(Sketchbook.Open(shape.Save(),catalog))==shaped,"Alça: UWR1");
+        shape.Undo();
+        Assert(State(shape)==shapeState,"Alça: Undo");
+        shape.Redo();
+        Assert(State(shape)==shaped,"Alça: Redo");
+        var axis=new Sketchbook(catalog);
+        add(axis,local,0,200,100,200,null);
+        add(axis,local,100,320,100,260,null);
+        Assert(axis.AlignHandle(new Point(100.6,120),2,axis[0].Path.Start,axis[0].Path.End,axis[0].Id,null,default,out var onAxis) &&
+            onAxis.First.Kind==EndRelationKind.TangentContinuous,"Alça: tangente no eixo da ponta");
+        Assert(!axis.AlignHandle(new Point(100.6,120),2,new Point(double.NaN,0),null,0,null,default,out _),"Alça: entrada degenerada");
+
+        // Movimentação de ponta: chegada local da via, referência de outra via, sem fusão.
+        var moving=Base();
+        var moveState=State(moving);
+        var moveBytes=moving.Save();
+        var cursor=new Point(199.4,20);
+        Assert(moving.ArrivalAt(e1,cursor,out var arrival) && Near(arrival,cursor),"Movimento: chegada da reta");
+        Assert(Align(moving,cursor,arrival,out var slide,moving:e1) && slide.First.Node==e2 &&
+            slide.First.Kind==EndRelationKind.Extension && Near(slide.Position,new Point(200,20)),"Movimento: sugestão");
+        var move=moving.Move(e1,slide.Position,out error,out _);
+        Assert(move!=null && State(moving)==moveState && moving.Save().AsSpan().SequenceEqual(moveBytes),"Movimento: prévia "+error);
+        Assert(moving.Commit(move) && Near(moving[0].Path.End,new Point(200,20)) && moving[0].EndId==e1 &&
+            moving.Degree(e1)==1 && moving.Degree(e2)==1,"Movimento: confirmação sem conexão");
+        var moved=State(moving);
+        Assert(State(Sketchbook.Open(moving.Save(),catalog))==moved,"Movimento: UWR1");
+        moving.Undo();
+        Assert(State(moving)==moveState,"Movimento: Undo");
+        moving.Redo();
+        Assert(State(moving)==moved,"Movimento: Redo");
+        Assert(!moving.ArrivalAt(999,cursor,out _) && !joined.ArrivalAt(joined[0].EndId,cursor,out _),"Movimento: chegada indefinida");
+        // Tangente local de uma curva arrastada: o controle é preservado.
+        var bow=new Sketchbook(catalog);
+        add(bow,local,0,400,100,400,new Point(50,450));
+        var tip=new Point(110,380);
+        Assert(bow.ArrivalAt(bow[0].EndId,tip,out var bowArrival),"Movimento: chegada da curva");
+        var bowMove=bow.Move(bow[0].EndId,tip,out error,out _);
+        Assert(bowMove!=null && (bowMove.After[0].Path.TangentAt(1)-bowArrival*(1/bowArrival.Length)).Length<1e-12,
+            "Movimento: tangente local da curva "+error);
+        Console.WriteLine("Alinhamento relacional: frente a frente, lado a lado, prolongamento, alça Bézier, prioridade, histerese, sem conexão automática, UWR1, Undo/Redo.");
     }
 
     static void Guiding(Dictionary<string,Band[]> catalog,Action<Sketchbook,string,double,double,double,double,Point?> add)

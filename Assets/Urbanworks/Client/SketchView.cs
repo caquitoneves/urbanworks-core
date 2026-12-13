@@ -176,7 +176,9 @@ namespace Urbanworks.Client
             }
             Point guideAnchor=curve && clicks==2?control:start;
             bool held=guideIntersection.HasValue;
-            if(!snapped)cursor=Guide(cursor,guideAnchor,out held);
+            if(!snapped)cursor=Guide(cursor,guideAnchor,out held,curve && clicks==1?
+                new RelationRequest{Active=true,Handle=true,Start=start}:
+                new RelationRequest{Active=true,From=guideAnchor,Anchor=book.NearestEndpoint(start,0,1e-6,out _)});
             if(curve && clicks==1 && click){control=cursor;clicks=2;candidate=null;proposal=null;preview.Clear();return;}
             Point handle=curve && clicks==2?control:(start+cursor)*.5;
             if(candidate==null || candidate.End.X!=cursor.X || candidate.End.Z!=cursor.Z ||
@@ -221,7 +223,7 @@ namespace Urbanworks.Client
 
         // Os atalhos e o catálogo compartilham a mesma seleção de perfil.
 
-        private void ResetDraft(){ diagnostic=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear();ClearGuideState(); }
+        private void ResetDraft(){ diagnostic=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear();ClearGuideState();relationKey=default; }
         public bool CanTransfer => profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen;
 
         public byte[] SaveNetwork()
