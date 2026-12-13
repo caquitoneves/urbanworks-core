@@ -45,6 +45,15 @@ namespace Urbanworks.Client
             }
             foreach(var r in proposal.After){Visit(r.StartId);Visit(r.EndId);}
             foreach(var removed in proposal.RemovedRoads){Visit(removed.StartId);Visit(removed.EndId);}
+            foreach(var pair in book.Layout.Isolated)
+                if(layout.CircleAt(pair.Key)!=book.Layout.CircleAt(pair.Key) || !layout.Isolated.ContainsKey(pair.Key))
+                    masked.Add((true,pair.Key));
+            foreach(var pair in layout.Isolated)
+                if(layout.CircleAt(pair.Key)!=book.Layout.CircleAt(pair.Key) || !book.Layout.Isolated.ContainsKey(pair.Key))
+                {
+                    masked.Add((true,pair.Key));
+                    draft.AppendPatch(pair.Value,true);
+                }
             draft.Apply(preview);
             if(!approaches)approaches=new Mesh{indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
             surrounding.Apply(approaches);

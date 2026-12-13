@@ -372,7 +372,7 @@ SpatialChecks cobre quadrantes, as duas alças virtuais da mesma Bézier quadrá
 
 O centro é o nó da junção. O domínio conserva o raio de referência no meio da pista e deriva os limites a meia largura para cada lado. A largura é o número de faixas vezes a largura de cada uma. A ilha ocupa o disco interno. A malha subdivide os arcos e liga as bordas por concordâncias tangentes. Cada acesso conserva o perfil até a boca. A validação recusa inversões, áreas inconsistentes, sobreposição e espaço insuficiente.
 
-[EditRing](../Assets/Urbanworks/Application/RoundaboutEdit.cs) usa a mesma transação das vias. Ao conectar pontas livres, as vias passam a compartilhar o nó central, preservando os IDs viários. Desfazer restaura as pontas. Arrastar um acesso altera a tangente da Bézier quadrática, o que pode mudar a curva até a outra extremidade. As guias sugerem múltiplos de 45° em relação ao eixo global ou aos demais braços. A confirmação exige três ou mais vias distintas. Para remover o anel mantendo as vias, use **Restaurar junção** e confirme.
+[EditRing](../Assets/Urbanworks/Application/RoundaboutEdit.cs) usa a mesma transação das vias. Ao conectar pontas livres, as vias passam a compartilhar o nó central, preservando os IDs viários. Desfazer restaura as pontas. Arrastar um acesso altera a tangente da Bézier quadrática, o que pode mudar a curva até a outra extremidade. As guias sugerem múltiplos de 45° em relação ao eixo global ou aos demais braços. O limite inicial de três vias foi removido na revisão abaixo. Para remover o anel mantendo as vias, use **Restaurar junção** e confirme.
 
 **Compatibilidade.** Redes sem rotatórias continuam em UWR1. UWR2 acrescenta a tabela de nós com raio, contagem e largura de faixa, coberta pelo SHA-256. O leitor atual aceita os dois formatos. Leitores antigos só abrem UWR1. A orientação resulta dos eixos já persistidos. O histórico de edição continua restrito à sessão.
 
@@ -381,6 +381,14 @@ O centro é o nó da junção. O domínio conserva o raio de referência no meio
 **Verificação.** [CircleChecks](../Tools/Urbanworks.Model.Checks/CircleChecks.cs) e suíte completa do modelo passaram, incluindo área, raios, larguras, interferência com rua vizinha, acessos, movimento, cancelamento, histórico e reabertura. Compilação externa com referências Unity sem erros ou avisos. Player Windows isolado com cinco cenários e eventos sintéticos de centro e raio, arraste com guia no X e cancelamento da prévia. Os gestos foram injetados sem o painel. A validação manual no Play permanece pendente.
 
 Capturas de superfície do Player sem HUD — [avenida](evidencias/rotatorias/avenida.png), [quatro acessos](evidencias/rotatorias/quatro-acessos.png), [oito acessos](evidencias/rotatorias/oito-acessos.png), [curva em perspectiva](evidencias/rotatorias/curva.png) e [prévia](evidencias/rotatorias/previa.png).
+
+### Revisão do fluxo de rotatórias e do dock
+
+O anel pode existir com zero acessos. O centro pertence à configuração da rotatória enquanto o ID não tiver pontas ligadas. A primeira via usa o mesmo ID. A geometria de ligação utiliza a posição escolhida na borda externa, prolonga a Bézier até o centro topológico e recorta a superfície pela concordância da junção. A implantação sobre um eixo reutiliza a divisão de via em uma transação. Novos acessos podem ser acrescentados após confirmar essa divisão.
+
+O leitor aceita UWR1, UWR2 e UWR3. Sem rotatórias a gravação usa UWR1. Com todas ligadas, usa UWR2. Se houver anel isolado, UWR3 inclui X e Z por rotatória e mantém a soma SHA-256. Leitores anteriores não abrem UWR3.
+
+**Validação no Unity 6000.7.0f1 em Play**, em cópia temporária, com cliques na aba Game. O dock abriu ao ativar Infrastructure. Confirm ficou indisponível com raio insuficiente e criou um anel isolado de raio 27,7 m após fixação. Duas ruas locais de 12 m partiram da borda em direções diferentes. Undo e Redo retiraram e restauraram o segundo acesso. Uma segunda rotatória de 17,9 m foi confirmada sobre a primeira rua com dois acessos. Multi-select ficou ativo e fechar Infrastructure ocultou o dock. O aviso de comprimento zero logo após o clique e a indicação da divisão foram ajustados depois desta execução.
 
 ## 2. Sequência proposta dentro dos marcos existentes
 

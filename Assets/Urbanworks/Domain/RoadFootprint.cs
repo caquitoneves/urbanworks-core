@@ -131,14 +131,16 @@ namespace Urbanworks.Domain
             diagnostic=null;
             foreach(var id in layout.Rings.Keys)
             {
-                var group=layout.ArmsAt(id);
-                var patch=group[0].Patch;
+                var patch=layout.RingPatch(id);
                 // Descarte por contorno antes de testar os triângulos do anel.
                 var extent=Envelope(patch);
                 var nearby=new List<PhysicalRoad>();
                 foreach(var road in roads)
                     if(extent.Meets(Bounds.Of(road.Path)))nearby.Add(road);
                 var neighbors=new List<Cell>();
+                foreach(var other in layout.Isolated)
+                    if(other.Key!=id && extent.Meets(Envelope(other.Value)))
+                        foreach(var tri in other.Value.Faces)neighbors.Add(new Cell(tri.A.P,tri.B.P,tri.C.P,tri.C.P));
                 foreach(var other in layout.Nodes)
                 {
                     var neighbor=other.Value[0].Patch;

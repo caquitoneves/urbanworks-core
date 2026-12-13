@@ -200,6 +200,7 @@ namespace Urbanworks.Application
             var change=new Change(this,before,after,next,junctions,layout);
             var kept=new HashSet<long>();
             foreach(var road in after)foreach(long id in road.NodeIds)kept.Add(id);
+            foreach(long id in layout.Rings.Keys)kept.Add(id);
             var retired=new SortedSet<long>();
             foreach(var road in before)foreach(long id in road.NodeIds)if(!kept.Contains(id))retired.Add(id);
             if(removed!=null)foreach(var road in removed)foreach(long id in road.NodeIds)if(!kept.Contains(id))retired.Add(id);

@@ -9,6 +9,8 @@ namespace Urbanworks.Domain
     {
         public readonly double Radius,LaneWidth;
         public readonly int Lanes;
+        public Point? Center {get;private set;}
+        public Roundabout Located(Point center)=>new Roundabout(Radius,Lanes,LaneWidth){Center=center};
         public double Width=>Lanes*LaneWidth;
         public double Inner=>Radius-Width*.5;
         public double Outer=>Radius+Width*.5;
@@ -35,8 +37,8 @@ namespace Urbanworks.Domain
             var surface=new JunctionPatch();
             patch=surface;
             error="Aumente o raio ou reduza a largura da pista circular.";
-            if(!ring.Valid || arms.Count<3)return false;
-            var origin=arms[0].Origin;
+            if(!ring.Valid || !ring.Center.HasValue)return false;
+            var origin=ring.Center.Value;
             surface.center=new Vertex(origin,0);
             const double turn=2*Math.PI;
             double maxStep=2*Math.Acos(1-Alignment.ChordTolerance/(ring.Outer+10));
@@ -123,6 +125,16 @@ namespace Urbanworks.Domain
                 Quad(Polar(a,ring.Outer),p.Inner,q.Inner,Polar(b,ring.Outer),"TravelLane");
                 Quad(p.Inner,p.Outer,q.Outer,q.Inner,"Sidewalk");
                 surface.contour.Add(p.Outer.P);
+            }
+            if(entries.Count==0)
+            {
+                int steps=(int)Math.Ceiling(turn/maxStep);
+                Side EdgeAt(double angle)=>new Side(Polar(angle,ring.Outer),Polar(angle,ring.Outer));
+                for(int i=0;i<steps;i++)
+                {
+                    double a=i*turn/steps,b=(i+1)*turn/steps;
+                    Slice(a,b,EdgeAt(a),EdgeAt(b));
+                }
             }
             for(int i=0;i<entries.Count;i++)
             {

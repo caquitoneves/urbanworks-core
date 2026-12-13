@@ -119,6 +119,8 @@ namespace Urbanworks.Application
 
         private long ConnectionId(Point point,double height)
         {
+            foreach(long key in Layout.Isolated.Keys)
+                if((Layout.CircleAt(key).Center.Value-point).Length<1e-7 && Math.Abs(height)<1e-6)return key;
             long id=NearestEndpoint(point,height,0,out _);
             if(id!=0)return id;
             foreach(var road in roads)

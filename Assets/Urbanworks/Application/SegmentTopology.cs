@@ -80,7 +80,7 @@ namespace Urbanworks.Application
 
         // A primeira parte mantém o ID da via; a segunda recebe o próximo ID de via.
         // O nó de divisão é a passagem existente no ponto ou um ID de nó novo.
-        public Change Split(long roadId,Point at,out string error,out SpatialDiagnostic? diagnostic)
+        public Change Split(long roadId,Point at,out string error,out SpatialDiagnostic? diagnostic,Roundabout circle=null)
         {
             diagnostic=null;
             error="Via indisponível";
@@ -103,7 +103,8 @@ namespace Urbanworks.Application
             if(node==0)node=next++;
             var a=new PhysicalRoad(road.Id,road.ProfileId,first,Passages(first,road.StartId,node,pool,ref next));
             var b=new PhysicalRoad(nextRoad,road.ProfileId,second,Passages(second,node,road.EndId,pool,ref next));
-            var change=CheckedChange(new[]{road},new[]{a,b},next,out error,0,out diagnostic);
+            var rings=circle==null?null:new Dictionary<long,Roundabout>(Layout.Rings){[node]=circle.Located(point)};
+            var change=CheckedChange(new[]{road},new[]{a,b},next,out error,0,out diagnostic,null,rings);
             if(change==null && error=="Espaço insuficiente entre esquinas")
                 error="Ponto muito próximo de uma junção. Divida mais longe da esquina.";
             return change;

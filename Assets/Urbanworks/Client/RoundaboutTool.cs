@@ -15,7 +15,8 @@ namespace Urbanworks.Client
         private readonly HashSet<long> ringTips=new HashSet<long>();
         private readonly Dictionary<long,double> ringAngles=new Dictionary<long,double>();
         private readonly SortedDictionary<long,double> ringArms=new SortedDictionary<long,double>();
-        private bool RingInvalid=>ringPlaced && (!ringSpec.Valid || (proposal==null && ringArms.Count>=3));
+        private bool SplittingRoad=>ringPlaced && ringNode==0 && book.FindAxis(ringCenter,1e-6,false,out _)!=null;
+        private bool RingInvalid=>ringPlaced && proposal==null;
 
         private void BeginCircle()
         {
@@ -54,7 +55,7 @@ namespace Urbanworks.Client
                     ringArms[id]=ringAngles.TryGetValue(id,out double adjusted)?adjusted:angle;
                 }
             }
-            if(ringNode!=0)Include(ringNode);
+            if(ringNode!=0 && book.Degree(ringNode)>0)Include(ringNode);
             foreach(long tip in ringTips)Include(tip);
             proposal=restoreJunction?book.EditRing(ringNode,ringCenter,null,null,null,out message):
                 book.EditRing(ringNode,ringCenter,ringSpec,ringTips,ringAngles,out message);
@@ -87,19 +88,26 @@ namespace Urbanworks.Client
             PreviewCircle();
         }
 
-        private bool RingPanel(Vector2 mouse)
+        private bool RingPanel(Vector2 mouse,float screenWidth,float bottom)
         {
-            float w=Math.Min(668,Screen.width-12),x=(Screen.width-w)*.5f,y=Screen.height-118;
+            float w=668,x=(screenWidth-w)*.5f,y=bottom-118;
             var panel=new Rect(x,y,w,112);
             GUI.Box(panel,GUIContent.none,caption);
             Rect Cell(float left,float top,float width)=>new Rect(x+left*w/668,y+top,width*w/668,32);
             bool Button(float left,float top,float size,string label,bool on=false,bool enabled=true)=>
                 Item(Cell(left,top,size),null,label,on,enabled,true);
             var r=ringSpec;
+            int count=ringArms.Count;
+            if(proposal!=null && !restoreJunction)
+                foreach(var pair in proposal.PreviewLayout.Rings)
+                    if((pair.Value.Center.Value-ringCenter).Length<1e-5)
+                        count=proposal.PreviewLayout.ArmsAt(pair.Key)?.Count??0;
             string hint=restoreJunction?L("Restore standard junction?","Restaurar junção convencional?"):
                 !ringPlaced?L("Click a junction or place the center","Clique numa junção ou defina o centro"):
                 !ringLocked?L("Move to set radius and click to lock","Mova para ajustar o raio e clique para fixar"):
+                count==0?L("Confirm the ring or click a free endpoint","Confirme o anel ou clique numa ponta livre"):
                 L("Click free ends · Drag access points","Clique em pontas livres · Arraste os acessos");
+            if(SplittingRoad && ringLocked)hint=L("Confirm the split, then add approaches with Roads","Confirme a divisão e adicione acessos com Vias");
             if(RingInvalid)hint=!r.Valid?L("Increase radius or narrow the ring","Aumente o raio ou reduza a largura"):LocalMessage(message);
             GUI.Label(Cell(6,2,656),hint,normal);
             if(Button(6,37,122,"R  "+Meters(r.Radius),!ringLocked,ringPlaced && !restoreJunction))ringLocked=false;
@@ -120,17 +128,17 @@ namespace Urbanworks.Client
                 if(ringPlaced)PreviewCircle();
             }
             if(Button(6,74,122,L("New center","Novo centro"))){BeginCircle();return true;}
-            if(Button(132,74,154,L("Restore junction","Restaurar junção"),restoreJunction,book.Layout.CircleAt(ringNode)!=null))
+            if(Button(132,74,154,book.Degree(ringNode)==0?L("Remove ring","Remover anel"):L("Restore junction","Restaurar junção"),restoreJunction,book.Layout.CircleAt(ringNode)!=null))
             {restoreJunction=!restoreJunction;ringLocked=true;PreviewCircle();}
-            GUI.Label(Cell(290,74,126),ringArms.Count+L(" accesses"," acessos"),normal);
+            GUI.Label(Cell(290,74,126),count+(count==1?L(" access"," acesso"):L(" accesses"," acessos")),normal);
             if(Button(420,74,108,L("Cancel","Cancelar"))){EndCircle(false);return true;}
-            if(Button(533,74,129,L("Confirm","Confirmar"),true,ringLocked && proposal!=null)){EndCircle(true);return true;}
+            if(Button(533,74,129,L("Confirm","Confirmar"),ringLocked && proposal!=null,ringLocked && proposal!=null)){EndCircle(true);return true;}
             return panel.Contains(mouse);
         }
 
-        private void RingInput(Event ev,Vector2 mouse)
+        private void RingInput(Event ev,Vector2 mouse,bool blocked)
         {
-            bool blocked=RingPanel(mouse) || mouse.x<0 || mouse.y<0 || mouse.x>=Screen.width || mouse.y>=Screen.height;
+            if(orbitMode){CameraGesture(ev,mouse,blocked);return;}
             if(!ringTool)return;
             if(ev.type==EventType.MouseUp && ev.button==0)ringDrag=0;
             if(cameraButton>=0 || ev.type==EventType.ScrollWheel || ev.button!=0)
@@ -143,8 +151,14 @@ namespace Urbanworks.Client
             if(!ringPlaced)
             {
                 if(blocked)return;
-                bool found=book.Degree(node)>1 && book.Layout.ArmsAt(node)!=null;
-                var center=found?book.Layout.ArmsAt(node)[0].Origin:world;
+                foreach(var pair in book.Layout.Isolated)
+                {
+                    var circle=book.Layout.CircleAt(pair.Key);
+                    if((circle.Center.Value-world).Length<=circle.Outer){node=pair.Key;break;}
+                }
+                bool found=book.Degree(node)>0 || book.Layout.CircleAt(node)!=null;
+                var center=found?book.Layout.CircleAt(node)?.Center??book.Layout.ArmsAt(node)[0].Origin:world;
+                if(!found && book.FindAxis(world,PixelRadius(mouse,10),true,out var foot)!=null)center=foot;
                 if(click)
                 {
                     ringNode=found?node:0;ringCenter=center;ringPlaced=true;
@@ -173,7 +187,7 @@ namespace Urbanworks.Client
                     if(Vector2.Distance(ScreenPoint(at),mouse)>13)continue;
                     ringDrag=arm.Key;ev.Use();return;
                 }
-                if(book.Degree(node)==1)
+                if(!SplittingRoad && node!=ringNode && book.Degree(node)==1 && book.Layout.CircleAt(node)==null)
                 {
                     long road=book.Layout.ArmsAt(node)[0].Road.Id;
                     if(ringTips.Remove(node))ringAngles.Remove(road);
@@ -185,7 +199,7 @@ namespace Urbanworks.Client
             if(ev.type!=EventType.Repaint)return;
             DrawRing();
             if(!blocked && !ringLocked)PointerLabel(mouse,"R "+Meters(ringSpec.Radius));
-            if(!blocked && ringLocked && book.Degree(node)==1 && book.TryNode(node,out var end))Marker(end,22,Cyan);
+            if(!blocked && ringLocked && !SplittingRoad && node!=ringNode && book.Layout.CircleAt(node)==null && book.Degree(node)==1 && book.TryNode(node,out var end))Marker(end,22,Cyan);
         }
 
         private void DrawRing()

@@ -6,16 +6,59 @@ namespace Urbanworks.Application
 {
     public sealed partial class Sketchbook
     {
+        public long RimAt(Point cursor,double tolerance,out Point contact)
+        {
+            long id=0;
+            contact=cursor;
+            foreach(var pair in Layout.Rings)
+            {
+                var ring=pair.Value;
+                var center=ring.Center.Value;
+                var offset=cursor-center;
+                double d=offset.Length,miss=Math.Abs(d-ring.Outer);
+                if(d<1e-6 || miss>tolerance || (id!=0 && miss==tolerance && pair.Key>id))continue;
+                tolerance=miss;id=pair.Key;
+                contact=center+offset*(ring.Outer/d);
+            }
+            return id;
+        }
+
+        // A ligação topológica usa o centro. A Bézier passa pelo ponto escolhido
+        // no anel e o recorte da junção resolve a concordância com o meio-fio.
+        public Change FromRim(long id,string profile,Alignment visible,bool atStart,out string error,out SpatialDiagnostic? diagnostic)
+        {
+            diagnostic=null;
+            error="Aponte a via para fora da rotatória.";
+            var circle=Layout.CircleAt(id);
+            if(circle==null || visible==null)return null;
+            var center=circle.Center.Value;
+            var edge=atStart?visible.Start:visible.End;
+            var far=atStart?visible.End:visible.Start;
+            var radial=edge-center;
+            if(Math.Abs(radial.Length-circle.Outer)>1e-5 || radial.Dot(visible.Control-edge)<=0)return null;
+            double t=circle.Outer/(circle.Outer+2*(visible.Control-edge).Length);
+            var control=center+(radial-(far-center)*(t*t))*(.5/(t*(1-t)));
+            if(!Alignment.TryCreate(atStart?center:far,control,atStart?far:center,visible.Width,visible.Grade,out var path,out error))return null;
+            return Propose(profile,path,out error,out diagnostic);
+        }
+
         // Pontas livres são substituídas pelo centro apenas na proposta. Os
         // braços já conectados preservam o nó, mesmo ao ajustar o raio.
         public Change EditRing(long node,Point center,Roundabout ring,IEnumerable<long> tips,
             IReadOnlyDictionary<long,double> angles,out string error)
         {
             error="Escolha um nó ou pelo menos três pontas livres.";
-            if(!center.Finite || (node!=0 && !ends.ContainsKey(node)))return null;
+            if(!center.Finite || (node!=0 && !ends.ContainsKey(node) && Layout.CircleAt(node)==null))return null;
             long next=nextNode;
             var selected=new SortedDictionary<long,long>();
-            if(node==0)node=next++;
+            if(node==0)
+            {
+                if(ring==null)return null;
+                var axis=FindAxis(center,1e-6,false,out _);
+                if(axis!=null)return Split(axis.Id,center,out error,out _,ring);
+                node=next++;
+            }
+            else if(!ends.ContainsKey(node))center=Layout.CircleAt(node).Center.Value;
             else
             {
                 center=ends[node].Point;
@@ -26,7 +69,6 @@ namespace Urbanworks.Application
                 if(!ends.TryGetValue(tip,out var endpoint) || endpoint.Arms.Count!=1 || tip==node)return null;
                 foreach(long id in endpoint.Arms)if(!selected.TryAdd(id,tip))return null;
             }
-            if(selected.Count<3)return null;
             var before=new List<PhysicalRoad>();var after=new List<PhysicalRoad>();
             foreach(var item in selected)
             {
@@ -61,7 +103,7 @@ namespace Urbanworks.Application
             }
             var rings=new Dictionary<long,Roundabout>(Layout.Rings);
             if(ring==null){if(!rings.Remove(node))return null;}
-            else rings[node]=ring;
+            else rings[node]=ring.Located(center);
             return CheckedChange(before.ToArray(),after.ToArray(),next,out error,0,out _,null,rings);
         }
     }

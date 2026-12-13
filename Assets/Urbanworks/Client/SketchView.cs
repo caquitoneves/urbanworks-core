@@ -136,7 +136,6 @@ namespace Urbanworks.Client
             var ev=Event.current;
             if(ev.type==EventType.Repaint)BeginPills();
             var mouse=ev.mousePosition;
-            if(ringTool){RingInput(ev,mouse);return;}
             if(frozen)
             {
                 bool reviewPanel=new Rect(Screen.width*.5f-156,14,312,52).Contains(mouse);
@@ -149,7 +148,7 @@ namespace Urbanworks.Client
             DrawSelection();
             if(ev.type==EventType.KeyDown && ev.keyCode==KeyCode.Escape && !drawing && !selected.IsEmpty){ClearSelection();ev.Use();}
             bool blocked=DrawHud(mouse) || outside;
-            if(ringTool)return;
+            if(ringTool){RingInput(ev,mouse,blocked);return;}
             if(displaced && ev.type==EventType.Repaint)CrossingFeedback();
             if(frozen)return;
             hideDraft=drawing && (blocked || moving || rotating || orbitMode);
@@ -177,6 +176,11 @@ namespace Urbanworks.Client
                 incoming=book.DrawingDirection(start);
                 return;
             }
+            if((cursor-start).Length<1e-6 && (!curve || clicks==1))
+            {
+                candidate=null;proposal=null;message="";diagnostic=null;preview.Clear();
+                return;
+            }
             Point guideAnchor=curve && clicks==2?control:start;
             bool held=guideHeld;
 
@@ -195,7 +199,10 @@ namespace Urbanworks.Client
                 }
                 if(!curve || clicks==2)
                 {
-                    proposal=book.Propose(p.id,candidate,out message,out diagnostic);
+                    long from=book.RimAt(start,1e-6,out _),to=book.RimAt(cursor,1e-6,out _);
+                    proposal=from!=0 || to!=0
+                        ?book.FromRim(from!=0?from:to,p.id,candidate,from!=0,out message,out diagnostic)
+                        :book.Propose(p.id,candidate,out message,out diagnostic);
                 }
                 if(proposal!=null)RenderProposal();
                 else {var buffers=new StripBuffers();buffers.Append(candidate,p.elements,true);buffers.Apply(preview);}
@@ -212,10 +219,12 @@ namespace Urbanworks.Client
                 JunctionMarkers();
             }
             if(!click || proposal==null)return;
+            bool finishOnRing=book.RimAt(cursor,1e-6,out _)!=0;
             Point arrival=cursor-handle;
             if(!book.Commit(proposal)){ResetDraft();return;}
             Bake();
             ResetDraft();
+            if(finishOnRing)return;
             incoming=arrival;
             start=cursor;
             clicks=1;
@@ -267,6 +276,7 @@ namespace Urbanworks.Client
                 var road=book[i];
                 UpdatePiece((false,road.Id),road,layout.Trim(road.Id,true),layout.Trim(road.Id,false));
             }
+            foreach(var pair in layout.Isolated)UpdatePiece((true,pair.Key),pair.Value,0,0);
             foreach(var pair in layout.Nodes)
             {
                 var patch=pair.Value[0].Patch;

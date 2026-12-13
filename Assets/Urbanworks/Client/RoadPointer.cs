@@ -56,6 +56,17 @@ namespace Urbanworks.Client
             snapped=false;
             if(drawing)
             {
+                if(endpoint && book.RimAt(raw,PixelRadius(pixel,14),out var contact)!=0)
+                {
+                    ClearGuideState();ResetInteraction();
+                    snapped=true;
+                    if(Event.current.type==EventType.Repaint)
+                    {
+                        Marker(contact,25,Cyan);
+                        PointerLabel(ScreenPoint(contact),L("Roundabout","Rotatória"));
+                    }
+                    return contact;
+                }
                 var gesture=clicks==0?SpatialGesture.First:!curve?SpatialGesture.Line:
                     clicks==1?SpatialGesture.CurveControl:SpatialGesture.CurveEnd;
                 result=Resolve(new SpatialQuery{Gesture=gesture,Cursor=raw,

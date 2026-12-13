@@ -59,6 +59,10 @@ namespace Urbanworks.Domain
             Math.Abs((path.End-path.Start).Dot(path.TangentAt(0).Left))<1e-7;
 
         public IReadOnlyDictionary<long,Roundabout> Rings {get;private set;}
+        private readonly Dictionary<long,JunctionPatch> isolated=new Dictionary<long,JunctionPatch>();
+        public IReadOnlyDictionary<long,JunctionPatch> Isolated=>isolated;
+        public JunctionPatch RingPatch(long id)=>isolated.TryGetValue(id,out var patch)?patch:groups[id][0].Patch;
+
         public Roundabout CircleAt(long node)=>Rings.TryGetValue(node,out var ring)?ring:null;
         public int Rebuilt {get;private set;}
         public long BuildTicks {get;private set;}
@@ -107,11 +111,27 @@ namespace Urbanworks.Domain
         {
             layout=null;error="";diagnostic=null;
             var plan=new JunctionLayout{Rules=rules??previous?.Rules??CrosswalkProfile.Default};
-            plan.Rings=rings??previous?.Rings??new Dictionary<long,Roundabout>();
+            var specs=new Dictionary<long,Roundabout>(rings??previous?.Rings??new Dictionary<long,Roundabout>());
+            plan.Rings=specs;
             foreach(var road in roads){plan.Add(road,true);plan.Add(road,false);}
-            foreach(var id in plan.Rings.Keys)
-                if(!plan.groups.TryGetValue(id,out var joint) || joint.Count<3)
-                {error="Mantenha três acessos ou remova a rotatória primeiro.";return false;}
+            foreach(var id in new List<long>(specs.Keys))
+            {
+                var spec=specs[id];
+                if(plan.groups.TryGetValue(id,out var joint))
+                {
+                    var center=joint[0].Origin;
+                    if(!spec.Center.HasValue || (center-spec.Center.Value).Length>0)specs[id]=spec.Located(center);
+                    continue;
+                }
+                if(!spec.Center.HasValue || !spec.Center.Value.Finite){error="Centro inválido";return false;}
+                if(previous!=null && previous.CircleAt(id)==spec && previous.isolated.TryGetValue(id,out var cached))
+                    plan.isolated[id]=cached;
+                else
+                {
+                    if(!JunctionPatch.Circle(new List<Arm>(),spec,out var disk,out error))return false;
+                    plan.isolated[id]=disk;
+                }
+            }
             var timer=System.Diagnostics.Stopwatch.StartNew();
             foreach(long node in new List<long>(plan.groups.Keys))
             {
@@ -134,7 +154,7 @@ namespace Urbanworks.Domain
                     if(Math.Abs(width-arm.Road.Path.Width)>1e-6)
                     {error="Largura incompatível com o perfil";return false;}
                 }
-                if(arms.Count<2)continue;
+                if(arms.Count<2 && plan.CircleAt(node)==null)continue;
                 plan.Rebuilt++;
                 arms.Sort((a,b)=>a.Angle.CompareTo(b.Angle));
                 if(plan.CircleAt(node) is Roundabout circle)

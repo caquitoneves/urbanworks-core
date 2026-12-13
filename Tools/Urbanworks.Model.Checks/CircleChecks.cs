@@ -52,6 +52,36 @@ static class CircleChecks
             Check(city.Commit(city.EditRing(id,default,null,null,null,out _)) && city.Save()[3]=='1',"restaurar UWR1");
         }
         foreach(var book in examples)Verify(book,30,2);
+        var island=new Sketchbook(catalog);
+        var center0=new Point(31,24);
+        var spec=new Roundabout(21);
+        var alone=island.EditRing(0,center0,spec,null,null,out var reason);
+        Check(alone!=null && island.Layout.Rings.Count==0 && island.Commit(alone),"anel livre "+reason);
+        long key=island.Layout.Isolated.Keys.Single();
+        Check(island.Save()[3]=='3' && Sketchbook.Open(island.Save(),catalog).Save().SequenceEqual(island.Save()),"UWR3");
+        island.Undo();Check(island.Layout.Rings.Count==0,"desfazer anel");island.Redo();
+        Check(island.EditRing(0,center0+new Point(24,0),spec,null,null,out _)==null,"anéis sobrepostos");
+        foreach(double a in new[]{.37,2.23,4.74})
+        {
+            var tip=spec.At(center0,a,110);
+            Check(island.RimAt(spec.At(center0,a,spec.Outer+.1),.5,out var edge)==key,"borda");
+            Check(Alignment.TryCreate(edge,(edge+tip)*.5,tip,12,out var axis,out _),"eixo");
+            Check(island.Commit(island.FromRim(key,local,axis,true,out reason,out _)),"acesso livre "+reason);
+            Check(island.Degree(key)==island.Count && island[island.Count-1].StartId==key,"identidade");
+            Check(Sketchbook.Open(island.Save(),catalog).Degree(key)==island.Count,"reabrir acessos");
+        }
+        island.Undo();island.Undo();island.Undo();
+        Check(island.Layout.Isolated.ContainsKey(key),"restaurar anel livre");
+        island.Redo();Check(island.Degree(key)==1,"refazer primeiro braço");
+        var reverse=Sketchbook.Open(island.Save(),catalog);
+        var outlying=spec.At(center0,3.2,120);
+        var target=spec.At(center0,3.2,spec.Outer);
+        Check(Alignment.TryCreate(outlying,(outlying+target)*.5,target,12,out var inward,out _),"traçado de chegada");
+        Check(reverse.Commit(reverse.FromRim(key,local,inward,false,out reason,out _)) && reverse[1].EndId==key,"chegada "+reason);
+        var onRoad=new Sketchbook(catalog);
+        add(onRoad,local,-90,0,90,0,null);
+        Check(onRoad.Commit(onRoad.EditRing(0,default,spec,null,null,out reason)) && onRoad.Count==2,"dividir via "+reason);
+        onRoad.Undo();Check(onRoad.Count==1 && onRoad.Layout.Rings.Count==0,"desfazer divisão");
         var eight=new Sketchbook(catalog);
         for(int i=0;i<8;i++)add(eight,local,0,0,110*Math.Cos(i*Math.PI/4),110*Math.Sin(i*Math.PI/4),null);
         Verify(eight,26,1);

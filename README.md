@@ -21,10 +21,13 @@ O laboratório usa o renderizador embutido e uma interface provisória. O catál
 
 ### Rotatórias
 
-1. Desenhe um X com braços longos. Abra **Rotatória / Roundabout** na barra inferior e clique no cruzamento. Alternativamente, marque um centro no terreno e depois de fixar o raio clique em pelo menos três pontas livres de ruas distintas.
-2. Mova o cursor e clique para fixar o raio. Clique em **R** para ajustar de novo. Os pares de botões ao lado ajustam o número de faixas e a largura individual em metros.
-3. Arraste os pontos de acesso. **Guias** alterna o encaixe angular. Se o contorno ficar vermelho, confira o diagnóstico, ajuste o raio ou separe os acessos. Confirme ou cancele.
-4. Reabra a ferramenta e clique na rotatória para editá-la ou restaurar a junção convencional. Confira desfazer, refazer e reabertura. Redes com rotatórias exigem o leitor UWR2 desta versão. [Escopo e capturas](docs/plano-operacional-de-desenvolvimento.md#pós-e--b--rotatórias-paramétricas).
+1. Clique em **Infrastructure → Roundabout**. Marque o centro no terreno, mova o mouse, clique de novo para fixar o raio e pressione **Confirm**. Zero acessos é válido. Sobre uma rua, o editor propõe dois acessos por divisão da via. Em um cruzamento, aproveita os braços existentes.
+2. Clique em **Roads**. Encoste na borda externa até aparecer **Roundabout**, clique e trace a rua para fora. O **×** encerra a sequência de desenho sem remover a rua. Repita em outro ângulo.
+3. Para editar, reabra **Roundabout** e clique no centro. Ajuste **R**, faixas e largura. Arraste os acessos ou selecione pontas livres. Confira a prévia antes de confirmar. O contorno vermelho indica conflito.
+4. O dock reúne construção, seleção múltipla e histórico. Clique de novo em **Infrastructure** para ocultá-lo. Trocar de ferramenta descarta o rascunho. **Undo / Redo** atua sobre a rede confirmada.
+5. O leitor atual abre UWR1, UWR2 e UWR3. Redes que incluem anéis isolados são gravadas em UWR3. [Escopo e capturas](docs/plano-operacional-de-desenvolvimento.md#pós-e--b--rotatórias-paramétricas).
+
+
 
 ## Escopo real
 

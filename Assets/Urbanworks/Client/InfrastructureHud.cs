@@ -7,7 +7,7 @@ namespace Urbanworks.Client
 {
     public sealed partial class SketchView
     {
-        private bool portuguese, catalogOpen;
+        private bool portuguese, catalogOpen, infrastructure;
         private int family;
         private readonly List<int> shortcuts=new List<int>();
         private readonly Dictionary<string,Texture2D> icons=new Dictionary<string,Texture2D>();
@@ -65,7 +65,7 @@ namespace Urbanworks.Client
                 case "Acessos próximos demais. Aumente o raio ou separe as entradas.":return "Approaches too close. Increase radius or spread them apart.";
                 case "Suavize a curva de acesso.":return "Ease the approach curve.";
                 case "Transição invertida. Altere o raio ou o ângulo dos braços.":return "Inverted transition. Change the radius or approach angles.";
-                case "Mantenha três acessos ou remova a rotatória primeiro.":return "Keep three approaches or remove the roundabout first.";
+                case "Aponte a via para fora da rotatória.":return "Point the road away from the roundabout.";
                 case "A rotatória invade outra superfície. Reduza o raio ou afaste as vias.":return "Overlap. Reduce the radius or move the roads apart.";
                 case "O acesso criaria outro cruzamento. Reposicione a entrada.":return "This approach would create another crossing. Move the entrance.";
                 case "Escolha um nó ou pelo menos três pontas livres.":return "Choose a junction or at least three distinct free ends.";
@@ -111,9 +111,12 @@ namespace Urbanworks.Client
         {
             bool over=r.Contains(Event.current.mousePosition);
             if(over)tip=name;
-            bool pressed=GUI.Button(r,GUIContent.none,selected?active:normal);
+            bool prior=GUI.enabled;
+            GUI.enabled=prior && enabled;
+            bool pressed=GUI.Button(r,GUIContent.none,selected && enabled?active:normal);
+            GUI.enabled=prior;
             var old=GUI.color;
-            GUI.color=selected?new Color(.025f,.13f,.18f):enabled?Color.white:new Color(.87f,.90f,.94f,.52f);
+            GUI.color=selected && enabled?new Color(.025f,.13f,.18f):enabled?Color.white:new Color(.87f,.90f,.94f,.52f);
             if(icon!=null)
             {
                 if(!icons.TryGetValue(icon,out var texture))
@@ -173,10 +176,10 @@ namespace Urbanworks.Client
             var language=new Rect(width-74,14,58,52);
             GUI.Box(top,GUIContent.none,caption);
             GUI.Label(new Rect(top.x+6,21,116,38),"URBANWORKS",normal);
-            if(Item(new Rect(top.x+123,20,154,40),"Infrastructure",L("Infrastructure","Infraestrutura"),drawing,true,true))
+            if(Item(new Rect(top.x+123,20,154,40),"Infrastructure",L("Infrastructure","Infraestrutura"),infrastructure,!groupDown && draggedNode==0 && shapingRoad==0 && ringDrag==0,true))
             {
                 orbitMode=false;
-                drawing=!drawing;
+                infrastructure=!infrastructure;drawing=ringTool=hideDraft=false;
                 catalogOpen=false;
                 ClearGroup();ClearSelection();
                 ResetDraft();
@@ -192,73 +195,100 @@ namespace Urbanworks.Client
             if(Item(new Rect(language.x+5,20,48,40),null,L("EN","PT"),false,true,true))
             {
                 portuguese=!portuguese;
-                candidate=null;
-                preview.Clear();
-                message="";
+                if(!ringTool){candidate=null;preview.Clear();message="";}
             }
 
             bool blocked=CameraPanel(mouse)||top.Contains(mouse)||language.Contains(mouse);
             blocked|=SelectionCard(mouse);
+            if(!infrastructure){GUI.matrix=matrix;return blocked;}
             float y=height-60;
-            float size=drawing?796:398;
+            const float size=736;
             var dock=new Rect((width-size)/2,y-7,size,54);
+            GUI.Box(dock,GUIContent.none,caption);
+            blocked|=dock.Contains(mouse);
+            float x=dock.x+7;
+            bool available=!groupDown && draggedNode==0 && shapingRoad==0 && ringDrag==0;
+            if(Item(new Rect(x,y,96,40),"Road",L("Roads","Vias"),drawing,available,true))
             {
-                GUI.Box(dock,GUIContent.none,caption);
-                blocked|=dock.Contains(mouse);
-                float x=dock.x+7;
-                if(drawing)
-                {
-                    Item(new Rect(x,y,96,40),"Road",L("Roads","Vias"),true,true,true);
-                    Future(x+99,y,"LotsZoning",L("Lots & Zoning","Lotes e zoneamento"));
-                    Future(x+142,y,"Transit",L("Transit","Transporte coletivo"));
-                    if(Item(new Rect(x+185,y,86,40),null,L("Roundabout","Rotatória"),false,true,true)){BeginCircle();return true;}
-                    if(Item(new Rect(x+275,y,40,40),"Plus",L("Road catalog","Catálogo de vias"),catalogOpen))
-                        catalogOpen=!catalogOpen;
-                    for(int i=0;i<shortcuts.Count;i++)
-                    {
-                        int id=shortcuts[i];
-                        var p=profiles[id];
-                        string label=p.id=="local-mao-dupla"?L("Local","Rua local"):
-                            p.id=="avenida-canteiro"?L("Avenue","Avenida"):NameOf(p);
-                        var r=new Rect(x+318+99*i,y,96,40);
-                        if(Item(r,null,label+"\n"+ProfileWidth(p.width)+" m",profile==id,true,true))
-                        {Choose(id);break;}
-                        if(r.Contains(mouse))tip=NameOf(p)+"  ·  "+ProfileWidth(p.width)+" m";
-                    }
-                    if(Item(new Rect(x+522,y,40,40),"Straight",L("Straight","Reta"),!curve)&&curve)
-                    {curve=false;ResetDraft();}
-                    if(Item(new Rect(x+565,y,40,40),"Curve",L("Curve","Curva"),curve)&&!curve)
-                    {curve=true;ResetDraft();}
-                    if(Item(new Rect(x+608,y,40,40),"Guides",L("Alignment guides","Guias de alinhamento"),magnet)){magnet=!magnet;ResetInteraction();ClearGuideState();}
-                    if(Item(new Rect(x+651,y,40,40),"Cancel",L("Cancel preview","Cancelar prévia")))ResetDraft();
-                }
-                if(!drawing)
-                {
-                    if(Item(new Rect(x+178,y,104,40),null,L("Roundabout","Rotatória"),false,!groupDown,true)){BeginCircle();return true;}
-                    string label=multi?L("Group ","Grupo ")+GroupCount:L("Multi-select","Seleção múltipla");
-                    if(Item(new Rect(x,y,174,40),null,label,multi,true,true))
-                    {
-                        bool enable=!multi;ClearGroup();ClearSelection();multi=enable;
-                    }
-                    if(multi && !groupDown && !blocked)tip=L("Click to toggle · Box select · Drag selection",
-                        "Clique para alternar · Arraste uma área ou o grupo");
-                }
-                if(Item(new Rect(dock.xMax-96,y,42,40),"Undo",L("Undo","Desfazer"),false,!groupDown && book.CanUndo))
-                {ClearGroup();book.Undo();Bake();ResetDraft();}
-                if(Item(new Rect(dock.xMax-51,y,42,40),"Redo",L("Redo","Refazer"),false,!groupDown && book.CanRedo))
-                {ClearGroup();book.Redo();Bake();ResetDraft();}
+                drawing=!drawing;ringTool=orbitMode=catalogOpen=hideDraft=false;
+                ClearSelection();ClearGroup();ResetDraft();
             }
+            if(Item(new Rect(x+100,y,130,40),null,"     "+L("Roundabout","Rotatória"),ringTool,available,true))
+            {
+                if(ringTool)EndCircle(false);else BeginCircle();
+            }
+            if(Event.current.type==EventType.Repaint)
+            {
+                var c=new Vector2(x+117,y+20);
+                var ink=ringTool?Color.black:Cyan;
+                for(int i=0;i<24;i++)
+                {
+                    Vector2 Dir(int j)=>new Vector2(Mathf.Cos(j*Mathf.PI/12),Mathf.Sin(j*Mathf.PI/12));
+                    Stroke(c+Dir(i)*7,c+Dir(i+1)*7,ink,1.6f);
+                    if(i%8==0)Stroke(c+Dir(i)*7,c+Dir(i)*11,ink,2);
+                }
+            }
+            Future(x+234,y,"LotsZoning",L("Zones","Zonas"));
+            Future(x+278,y,"Transit",L("Transit","Transporte coletivo"));
+            Future(x+322,y,"Utilities",L("Utilities","Redes de serviço"));
+            Future(x+366,y,"Landscape",L("Landscape","Paisagismo"));
+            if(Event.current.type==EventType.Repaint)
+                foreach(float offset in new[]{418f,616f})Stroke(new Vector2(x+offset,y+7),new Vector2(x+offset,y+33),new Color(1,1,1,.25f),1);
+            if(Item(new Rect(x+428,y,178,40),null,multi?L("Multi-select · ","Seleção múltipla · ")+GroupCount:L("Multi-select","Seleção múltipla"),multi,available,true))
+            {
+                bool enable=!multi;
+                drawing=ringTool=orbitMode=catalogOpen=hideDraft=false;
+                ResetDraft();ClearGroup();ClearSelection();multi=enable;
+            }
+            void History(bool redo)
+            {
+                bool groupMode=multi;
+                ClearGroup();multi=groupMode;ClearSelection();ResetDraft();
+                if(redo)book.Redo();else book.Undo();
+                Bake();
+                if(ringTool)BeginCircle();
+            }
+            if(Item(new Rect(dock.xMax-96,y,42,40),"Undo",L("Undo","Desfazer"),false,available && book.CanUndo))History(false);
+            if(Item(new Rect(dock.xMax-51,y,42,40),"Redo",L("Redo","Refazer"),false,available && book.CanRedo))History(true);
+            if(ringTool)blocked|=RingPanel(mouse,width,dock.y);
+            if(drawing)
+            {
+                var bar=new Rect(width/2-216,dock.y-60,432,54);
+                GUI.Box(bar,GUIContent.none,caption);
+                blocked|=bar.Contains(mouse);
+                x=bar.x+7;
+                float row=bar.y+7;
+                if(Item(new Rect(x,row,40,40),"Plus",L("Road catalog","Catálogo de vias"),catalogOpen))
+                    catalogOpen=!catalogOpen;
+                for(int i=0;i<shortcuts.Count;i++)
+                {
+                    int id=shortcuts[i];
+                    var p=profiles[id];
+                    string label=p.id=="local-mao-dupla"?L("Local","Rua local"):
+                        p.id=="avenida-canteiro"?L("Avenue","Avenida"):NameOf(p);
+                    var r=new Rect(x+43+99*i,row,96,40);
+                    if(Item(r,null,label+"\n"+ProfileWidth(p.width)+" m",profile==id,true,true))
+                    {Choose(id);break;}
+                    if(r.Contains(mouse))tip=NameOf(p)+"  ·  "+ProfileWidth(p.width)+" m";
+                }
+                if(Item(new Rect(x+247,row,40,40),"Straight",L("Straight","Reta"),!curve)&&curve)
+                {curve=false;ResetDraft();}
+                if(Item(new Rect(x+290,row,40,40),"Curve",L("Curve","Curva"),curve)&&!curve)
+                {curve=true;ResetDraft();}
+                if(Item(new Rect(x+333,row,40,40),"Guides",L("Alignment guides","Guias de alinhamento"),magnet)){magnet=!magnet;ResetInteraction();ClearGuideState();}
+                if(Item(new Rect(x+376,row,40,40),"Cancel",L("Cancel preview","Cancelar prévia")))ResetDraft();
+                }
             if(drawing && catalogOpen)
             {
-                var drawer=new Rect(width/2-292,dock.y-226,584,216);
+                var drawer=new Rect(width/2-292,dock.y-286,584,216);
                 DrawCatalogDrawer(drawer);
                 blocked=true;
-                if(Event.current.type==EventType.MouseDown && !drawer.Contains(mouse) && !dock.Contains(mouse) && !top.Contains(mouse) && !language.Contains(mouse))
+                if(Event.current.type==EventType.MouseDown && !drawer.Contains(mouse) && mouse.y<dock.y-60 && !dock.Contains(mouse) && !top.Contains(mouse) && !language.Contains(mouse))
                 {catalogOpen=false;Event.current.Use();}
             }
             if(!blocked && !orbitMode && drawing && clicks>0)
                 tip=curve && clicks==1?L("Place control point","Marque a alça"):LocalMessage(message);
-            if(!string.IsNullOrEmpty(tip) && Event.current.type==EventType.Repaint)
+            if(!ringTool && !string.IsNullOrEmpty(tip) && Event.current.type==EventType.Repaint)
             {
                 float w=caption.CalcSize(new GUIContent(tip)).x+24;
                 Pill(new Rect(Mathf.Clamp(mouse.x-w/2,6,width-w-6),
