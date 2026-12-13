@@ -170,6 +170,7 @@ namespace Urbanworks.Client
         {
             if(index!=profile) ResetDraft();
             profile=index;
+            if(ringTool)ApplyRingProfile(index);
             shortcuts.Remove(index);
             shortcuts.Insert(0,index);
             if(shortcuts.Count>2)shortcuts.RemoveAt(2);
@@ -347,7 +348,7 @@ namespace Urbanworks.Client
                 if(Item(new Rect(x+376,row,40,40),"Cancel",L("Cancel preview","Cancelar prévia")))ResetDraft();
                 }
             if(!catalogOpen)hoveredProfile=-1;
-            if(drawing && catalogOpen)
+            if((drawing || ringTool) && catalogOpen)
             {
                 var drawer=new Rect(width/2-336,dock.y-216,672,146);
                 DrawCatalogDrawer(drawer,mouse);

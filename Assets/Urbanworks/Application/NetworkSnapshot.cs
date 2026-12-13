@@ -11,6 +11,7 @@ namespace Urbanworks.Application
     {
         private const int Magic=0x31525755; // UWR1, little endian
         private const int GraphMagic=0x35525755; // UWR5
+        private const int ProfileMagic=0x36525755; // UWR6
         private const int ArcMagic=0x34525755; // UWR4
         private const int FreeMagic=0x33525755; // UWR3
         private const int RingMagic=0x32525755; // UWR2
@@ -23,7 +24,7 @@ namespace Urbanworks.Application
         {
             using var stream=new MemoryStream();
             using var w=new BinaryWriter(stream,Encoding.UTF8,true);
-            w.Write(Layout.Rings.Count==0?Magic:GraphMagic);
+            w.Write(Layout.Rings.Count==0?Magic:ProfileMagic);
             w.Write(nextRoad);w.Write(nextNode);w.Write(roads.Count);
             void WritePoint(Point p){w.Write(p.X);w.Write(p.Z);}
             foreach(var road in roads)
@@ -46,6 +47,7 @@ namespace Urbanworks.Application
                 {
                     var ring=Layout.CircleAt(node);
                     w.Write(node);w.Write(ring.Radius);w.Write(ring.Lanes);w.Write(ring.LaneWidth);
+                    w.Write(ring.ProfileId??Roundabout.LegacyProfileId(ring.Lanes,ring.LaneWidth));
                     WritePoint(ring.Center.Value);
                     var graph=ring.Graph;
                     w.Write(graph.Nodes.Count);
@@ -77,7 +79,8 @@ namespace Urbanworks.Application
             using var stream=new MemoryStream(bytes,0,size,false);
             using var r=new BinaryReader(stream,new UTF8Encoding(false,true));
             int format=r.ReadInt32();
-            if(format!=GraphMagic && format!=Magic && format!=RingMagic && format!=FreeMagic && format!=ArcMagic)throw new InvalidDataException("Versão de rede desconhecida.");
+            if(format!=ProfileMagic && format!=GraphMagic && format!=Magic && format!=RingMagic &&
+                format!=FreeMagic && format!=ArcMagic)throw new InvalidDataException("Versão de rede desconhecida.");
             var city=new Sketchbook(catalog,crossings) { nextRoad=r.ReadInt64(),nextNode=r.ReadInt64() };
             int count=r.ReadInt32();
             if(count<0 || count>size/100 || city.nextRoad<=0 || city.nextNode<=0 ||
@@ -129,7 +132,8 @@ namespace Urbanworks.Application
                 city.Link(road);
             }
             var rings=new Dictionary<long,Roundabout>();
-            if(format!=GraphMagic && city.nextNode>long.MaxValue-8193L-16L*(size/28)-4L*count)
+            if(format!=GraphMagic && format!=ProfileMagic &&
+                city.nextNode>long.MaxValue-8193L-16L*(size/28)-4L*count)
                 throw new InvalidDataException("Contador insuficiente para migrar a rede.");
             long savedNext=city.nextNode;
             var graphIds=new HashSet<long>();
@@ -150,12 +154,23 @@ namespace Urbanworks.Application
             {
                 if(size-stream.Position<4)throw new InvalidDataException("Rotatórias ausentes.");
                 int n=r.ReadInt32();
-                if(n<1 || n>size/28 || format!=GraphMagic && size-stream.Position!=n*(format==ArcMagic?45L:format==FreeMagic?44L:28L))
+                if(n<1 || n>size/28 ||
+                    format!=GraphMagic && format!=ProfileMagic &&
+                    size-stream.Position!=n*(format==ArcMagic?45L:format==FreeMagic?44L:28L))
                     throw new InvalidDataException("Contagem de rotatórias inválida.");
                 for(int i=0;i<n;i++)
                 {
                     long node=r.ReadInt64();
                     var ring=new Roundabout(r.ReadDouble(),r.ReadInt32(),r.ReadDouble());
+                    if(format==ProfileMagic)
+                    {
+                        var profileId=r.ReadString();
+                        if(string.IsNullOrWhiteSpace(profileId))throw new InvalidDataException("Perfil de rotatória ausente.");
+                        if(catalog!=null && !catalog.ContainsKey(profileId) &&
+                            !Roundabout.IsLegacyProfileId(profileId))
+                            throw new InvalidDataException("Perfil de rotatória desconhecido.");
+                        ring=ring.WithProfile(profileId);
+                    }
                     if(graphIds.Contains(node) || node<=0 || node>=savedNext || interior.Contains(node))throw new InvalidDataException("ID de rotatória inválido.");
                     if(format!=RingMagic)
                     {
@@ -171,7 +186,7 @@ namespace Urbanworks.Application
                         }
                     }
                     else if(!city.ends.ContainsKey(node))throw new InvalidDataException("Nó de rotatória ausente.");
-                    if(format==GraphMagic)
+                    if(format==GraphMagic || format==ProfileMagic)
                     {
                         var nodes=new Dictionary<long,double>();
                         for(int k=CountOf(16);k>0;k--)nodes.Add(GraphId(),r.ReadDouble());
@@ -184,12 +199,15 @@ namespace Urbanworks.Application
                         if(graph==null)throw new InvalidDataException("Perímetro inválido.");
                         ring=ring.WithGraph(graph);
                     }
+                    if(format==GraphMagic)
+                        ring=ring.WithProfile(Roundabout.LegacyProfileId(ring.Lanes,ring.LaneWidth));
                     if(!ring.Valid || !rings.TryAdd(node,ring))throw new InvalidDataException("Rotatória inválida ou duplicada.");
                 }
             }
             if(stream.Position!=size)throw new InvalidDataException("Conteúdo inesperado.");
             IReadOnlyDictionary<long,Roundabout> specs=rings;
-            if(!city.BindRings(city.roads,ref specs,ref city.nextNode,out string issue,format!=GraphMagic,format==GraphMagic) ||
+            if(!city.BindRings(city.roads,ref specs,ref city.nextNode,out string issue,
+                format!=GraphMagic && format!=ProfileMagic,format==GraphMagic || format==ProfileMagic) ||
                 !JunctionLayout.TryPlan(city.roads,out var layout,out issue,city.profiles,null,crossings,specs))
                 throw new InvalidDataException(issue);
             city.Layout=layout;

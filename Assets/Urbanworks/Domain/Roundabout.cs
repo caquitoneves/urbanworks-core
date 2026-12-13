@@ -9,20 +9,48 @@ namespace Urbanworks.Domain
     {
         public readonly double Radius,LaneWidth;
         public readonly int Lanes;
+        public readonly string ProfileId;
         public RingGraph Graph {get;private set;}
-        public Roundabout WithGraph(RingGraph graph)=>new Roundabout(Radius,Lanes,LaneWidth){Center=Center,Graph=graph};
+        public Roundabout WithGraph(RingGraph graph)=>new Roundabout(Radius,Lanes,LaneWidth,ProfileId){Center=Center,Graph=graph};
+        public Roundabout WithProfile(string profileId)=>new Roundabout(Radius,Lanes,LaneWidth,profileId){Center=Center,Graph=Graph};
         public const double Step=Math.PI/4;
         public bool Present(double angle)=>Graph==null ||
             Graph.ArcAt(angle)!=0 || Graph.Incidence(Graph.NodeAt(angle,1e-9))>0;
         public Point? Center {get;private set;}
-        public Roundabout Located(Point center)=>new Roundabout(Radius,Lanes,LaneWidth){Center=center,Graph=Graph};
+        public Roundabout Located(Point center)=>new Roundabout(Radius,Lanes,LaneWidth,ProfileId){Center=center,Graph=Graph};
         public double Width=>Lanes*LaneWidth;
         public double Inner=>Radius-Width*.5;
         public double Outer=>Radius+Width*.5;
         public bool Valid=>Point.IsFinite(Radius+LaneWidth) && Lanes>=1 && Lanes<=8 &&
             LaneWidth>.2 && Inner>.5 && Outer<=10000;
-        public Roundabout(double radius,int lanes=1,double laneWidth=4)
-        {Radius=radius;Lanes=lanes;LaneWidth=laneWidth;}
+        public Roundabout(double radius,int lanes=1,double laneWidth=4,string profileId=null)
+        {Radius=radius;Lanes=lanes;LaneWidth=laneWidth;ProfileId=profileId;}
+
+        public static bool TryFromProfile(string profileId,IReadOnlyList<Band> bands,double radius,
+            out Roundabout ring,out string error)
+        {
+            ring=null;error="Perfil viário inválido.";
+            if(string.IsNullOrWhiteSpace(profileId) || bands==null || bands.Count==0 ||
+                !Point.IsFinite(radius) || radius<=0)return false;
+            int lanes=0;double width=0;
+            foreach(var band in bands)
+            {
+                if(band==null || !Point.IsFinite(band.width) || band.width<=0)return false;
+                if(band.kind=="TravelLane" || band.kind=="BusLane" || band.kind=="TurnLane" ||
+                   band.kind=="BikeLane")
+                {lanes++;width+=band.width;}
+            }
+            if(lanes==0){error="Perfil sem faixa de circulação.";return false;}
+            if(lanes>8){error="Perfil excede o limite de oito faixas da rotatória.";return false;}
+            ring=new Roundabout(radius,lanes,width/lanes,profileId);
+            if(!ring.Valid){error="Perfil incompatível com o raio da rotatória.";return false;}
+            error="";return true;
+        }
+
+        public static string LegacyProfileId(int lanes,double laneWidth)=>
+            "legacy-"+lanes+"-"+laneWidth.ToString("0.######",System.Globalization.CultureInfo.InvariantCulture);
+        public static bool IsLegacyProfileId(string profileId)=>
+            !string.IsNullOrEmpty(profileId) && profileId.StartsWith("legacy-",StringComparison.Ordinal);
         public Point At(Point center,double angle,double radius)=>
             center+new Point(Math.Cos(angle),Math.Sin(angle))*radius;
     }

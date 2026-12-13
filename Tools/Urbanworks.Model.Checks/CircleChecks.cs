@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using Urbanworks.Domain;
 using Urbanworks.Application;
 
@@ -20,6 +22,28 @@ static class CircleChecks
         {
             var g=city.Layout.Rings.Values.Single().Graph;
             var bytes=city.Save();
+            using(var input=new MemoryStream(bytes))
+            using(var r=new BinaryReader(input,Encoding.UTF8,true))
+            {
+                r.ReadInt32();r.ReadInt64();r.ReadInt64();
+                int roads=r.ReadInt32();
+                for(int i=0;i<roads;i++)
+                {
+                    r.ReadInt64();r.ReadString();r.ReadDouble();
+                    r.ReadDouble();r.ReadDouble();r.ReadDouble();r.ReadDouble();r.ReadDouble();r.ReadDouble();
+                    r.ReadDouble();r.ReadDouble();r.ReadDouble();r.ReadDouble();
+                    int nodes=r.ReadInt32();
+                    for(int k=0;k<nodes;k++)r.ReadInt64();
+                }
+                r.ReadInt32();r.ReadInt64();r.ReadDouble();r.ReadInt32();r.ReadDouble();
+                long start=input.Position;
+                r.ReadString();
+                long end=input.Position;
+                bytes=bytes.Take((int)start).Concat(bytes.Skip((int)end)).ToArray();
+            }
+            bytes[3]=(byte)'5';
+            using(var legacySha=System.Security.Cryptography.SHA256.Create())
+                legacySha.ComputeHash(bytes,0,bytes.Length-32).CopyTo(bytes,bytes.Length-32);
             int length=bytes.Length-32-12-16*g.Nodes.Count-24*g.Arcs.Count-16*g.Ports.Count;
             if(version=='2')length-=16;
             if(version=='4')bytes[length++]=mask;
@@ -57,7 +81,7 @@ static class CircleChecks
             }
             Check(city.Commit(p),"confirmar");
             var bytes=city.Save();
-            Check(bytes[3]=='5' && Sketchbook.Open(bytes,catalog).Save().SequenceEqual(bytes),"reabrir");
+            Check(bytes[3]=='6' && Sketchbook.Open(bytes,catalog).Save().SequenceEqual(bytes),"reabrir");
             var v2=Sketchbook.Open(Legacy(city,'2'),catalog);
             Check(v2.Layout.CircleAt(id).Graph.Ports.Count==city.Degree(id),"migrar UWR2");
             city.Undo();Check(city.Layout.Rings.Count==0 && city.Save().Skip(20).SkipLast(32).SequenceEqual(old.Skip(20).SkipLast(32)),"undo");
@@ -195,12 +219,30 @@ static class CircleChecks
         var island=new Sketchbook(catalog);
         var center0=new Point(31,24);
         var spec=new Roundabout(21);
-        var alone=island.EditRing(0,center0,spec,null,null,out var reason);
+        string reason;
+        Check(Roundabout.TryFromProfile(local,catalog[local],20,out var localRing,out reason),
+            "adaptar perfil local "+reason);
+        Check(localRing.ProfileId==local && localRing.Lanes==2 &&
+            Math.Abs(localRing.LaneWidth-3)<1e-8,"perfil local");
+        var profileCity=new Sketchbook(catalog);
+        Check(profileCity.Commit(profileCity.EditRing(0,center0,localRing,null,null,out reason)),
+            "criar perfil local "+reason);
+        long profileRing=profileCity.Layout.Isolated.Keys.Single();
+        var profileBytes=profileCity.Save();
+        Check(profileBytes[3]=='6' && Sketchbook.Open(profileBytes,catalog).Layout.CircleAt(profileRing).ProfileId==local,
+            "persistir perfil");
+        Check(Roundabout.TryFromProfile("avenida-canteiro",catalog["avenida-canteiro"],20,
+            out var avenueRing,out reason),"adaptar avenida "+reason);
+        Check(profileCity.Commit(profileCity.EditRing(profileRing,center0,avenueRing,null,null,out reason)),
+            "trocar perfil "+reason);
+        Check(profileCity.Layout.CircleAt(profileRing).ProfileId=="avenida-canteiro" &&
+            profileCity.Layout.CircleAt(profileRing).Lanes==5,"perfil após construção");
+        var alone=island.EditRing(0,center0,spec,null,null,out reason);
         Check(alone!=null && island.Layout.Rings.Count==0 && island.Commit(alone),"anel livre "+reason);
         long key=island.Layout.Isolated.Keys.Single();
         Check(island.Layout.RingPatch(key).Faces.All(face=>(face.A.P-center0).Length>=spec.Inner-1e-6 &&
             (face.B.P-center0).Length>=spec.Inner-1e-6 && (face.C.P-center0).Length>=spec.Inner-1e-6),"centro sem preenchimento");
-        Check(island.Save()[3]=='5' && Sketchbook.Open(island.Save(),catalog).Save().SequenceEqual(island.Save()),"UWR3");
+        Check(island.Save()[3]=='6' && Sketchbook.Open(island.Save(),catalog).Save().SequenceEqual(island.Save()),"UWR6");
         var firstAccess=new Sketchbook(catalog);
         var radius20=new Roundabout(20);
         Check(firstAccess.Commit(firstAccess.EditRing(0,center0,radius20,null,null,out reason)),"anel R20 "+reason);
@@ -243,7 +285,7 @@ static class CircleChecks
         Check(partialCity.Pick(AtArc(3),1).IsEmpty && partialCity.Pick(AtArc(2),1).ArcId==Arc(2),"abertura e vizinho");
         Check(partialCity.RimAt(AtArc(3),6,out _)==0 && partialCity.Degree(key)==1,"sem encaixe no vazio");
         var oneCut=partialCity.Save();
-        Check(oneCut[3]=='5' && Sketchbook.Open(oneCut,catalog).Save().SequenceEqual(oneCut),"UWR4");
+        Check(oneCut[3]=='6' && Sketchbook.Open(oneCut,catalog).Save().SequenceEqual(oneCut),"UWR6");
         Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,Arc(1)),(key,Arc(6))},out reason)),"corte múltiplo "+reason);
         var multiple=partialCity.Save();
         partialCity.Undo();Check(partialCity.Save().SequenceEqual(oneCut),"undo arcos");

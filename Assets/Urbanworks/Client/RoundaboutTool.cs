@@ -27,6 +27,7 @@ namespace Urbanworks.Client
             ringNode=ringDrag=0;
             ringTips.Clear();ringAngles.Clear();ringArms.Clear();
             ringSpec=new Roundabout(20);
+            ApplyRingProfile(profile);
         }
 
         private void EndCircle(bool apply)
@@ -60,6 +61,16 @@ namespace Urbanworks.Client
             proposal=restoreJunction?book.EditRing(ringNode,ringCenter,null,null,null,out message):
                 book.EditRing(ringNode,ringCenter,ringSpec,ringTips,ringAngles,out message);
             RenderProposal();
+        }
+
+        private void ApplyRingProfile(int index)
+        {
+            if(index<0 || index>=profiles.Length)return;
+            var preset=profiles[index];
+            if(!Roundabout.TryFromProfile(preset.id,preset.elements,ringSpec.Radius,out var configured,out message))
+                return;
+            ringSpec=configured;
+            if(ringPlaced)PreviewCircle();
         }
 
         private void RotateEntry(Point target)
@@ -111,22 +122,15 @@ namespace Urbanworks.Client
             if(RingInvalid)hint=!r.Valid?L("Increase radius or narrow the ring","Aumente o raio ou reduza a largura"):LocalMessage(message);
             GUI.Label(Cell(6,2,656),hint,normal);
             if(Button(6,37,122,"R  "+Meters(r.Radius),!ringLocked,ringPlaced && !restoreJunction))ringLocked=false;
-            int lanes=r.Lanes;
-            double width=r.LaneWidth;
-            if(Button(132,37,32,"−",false,lanes>1 && !restoreJunction))lanes--;
-            GUI.Label(Cell(166,37,85),lanes+(lanes==1?L(" lane"," faixa"):L(" lanes"," faixas")),normal);
-            if(Button(253,37,32,"+",false,lanes<8 && !restoreJunction))lanes++;
-            if(Button(291,37,32,"−",false,width>.5 && !restoreJunction))width-=.25;
-            GUI.Label(Cell(325,37,88),width.ToString("0.##")+" m",normal);
-            if(Button(415,37,32,"+",false,!restoreJunction))width+=.25;
+            var preset=Array.Find(profiles,p=>p.id==r.ProfileId);
+            string profileLabel=preset==null?L("Legacy profile","Perfil legado"):NameOf(preset);
+            if(Button(132,37,150,profileLabel,catalogOpen,!restoreJunction))
+                catalogOpen=!catalogOpen;
+            GUI.Label(Cell(290,37,150),
+                ProfileWidth(r.Width)+" m · "+r.Lanes+(r.Lanes==1?L(" lane"," faixa"):L(" lanes"," faixas")),normal);
             if(Button(453,37,88,L("Guides","Guias"),magnet))magnet=!magnet;
             if(Button(547,37,115,L("Reset angles","Zerar ângulos"),false,ringAngles.Count>0 && !restoreJunction))
             {ringAngles.Clear();PreviewCircle();}
-            if(lanes!=r.Lanes || width!=r.LaneWidth)
-            {
-                ringSpec=new Roundabout(r.Radius,lanes,width);
-                if(ringPlaced)PreviewCircle();
-            }
             if(Button(6,74,122,L("New center","Novo centro"))){BeginCircle();return true;}
             if(Button(132,74,154,book.Degree(ringNode)==0?L("Remove ring","Remover anel"):L("Restore junction","Restaurar junção"),restoreJunction,book.Layout.CircleAt(ringNode)!=null))
             {restoreJunction=!restoreJunction;ringLocked=true;PreviewCircle();}
@@ -167,7 +171,12 @@ namespace Urbanworks.Client
                 {
                     ringNode=found?node:0;ringCenter=center;ringPlaced=true;
                     var saved=book.Layout.CircleAt(ringNode);
-                    if(saved!=null){ringSpec=saved;ringLocked=true;}
+                    if(saved!=null)
+                    {
+                        ringSpec=saved;ringLocked=true;
+                        int selected=Array.FindIndex(profiles,p=>p.id==saved.ProfileId);
+                        if(selected>=0)profile=selected;
+                    }
                     PreviewCircle();ev.Use();
                 }
                 else if(ev.type==EventType.Repaint)Marker(center,24,Cyan);
