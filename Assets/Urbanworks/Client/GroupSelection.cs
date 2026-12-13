@@ -11,10 +11,11 @@ namespace Urbanworks.Client
         private Vector2 groupOrigin;
         private NetworkPick groupPick;
         private readonly HashSet<long> groupRoads=new HashSet<long>(),groupNodes=new HashSet<long>();
-        private int GroupCount=>groupRoads.Count+groupNodes.Count;
+        private readonly HashSet<(long node,int sector)> groupArcs=new HashSet<(long,int)>();
+        private int GroupCount=>groupArcs.Count+groupRoads.Count+groupNodes.Count;
         private void ClearGroup()
         {
-            groupRoads.Clear();groupNodes.Clear();multi=groupDown=boxSelect=groupReview=false;
+            groupArcs.Clear();groupRoads.Clear();groupNodes.Clear();multi=groupDown=boxSelect=groupReview=false;
         }
 
         private void GroupInput(Event ev,bool blocked,Vector2 pixel)
@@ -23,6 +24,7 @@ namespace Urbanworks.Client
             {
                 if(!displaced)
                 {
+                    foreach(var arc in groupArcs)HighlightArc(arc.node,arc.sector);
                     foreach(long id in groupRoads)
                     {
                         var road=book.Road(id);
@@ -58,6 +60,17 @@ namespace Urbanworks.Client
             bool release=ev.type==EventType.MouseUp;
             ev.Use();
             if(blocked){if(release)EndMove();return;}
+            if(groupPick.Kind==PickKind.Arc)
+            {
+                if(release)
+                {
+                    groupDown=false;
+                    var keyArc=(groupPick.NodeId,groupPick.Span);
+                    if(!groupArcs.Add(keyArc))groupArcs.Remove(keyArc);
+                    actionNote=null;
+                }
+                return;
+            }
             var set=groupPick.Kind==PickKind.Road?groupRoads:groupNodes;
             long key=groupPick.Kind==PickKind.Road?groupPick.RoadId:groupPick.NodeId;
             if(!displaced && (pixel-groupOrigin).sqrMagnitude<16)
@@ -65,7 +78,7 @@ namespace Urbanworks.Client
                 if(release)
                 {
                     groupDown=false;
-                    if(boxSelect){groupNodes.Clear();groupRoads.Clear();}
+                    if(boxSelect){groupArcs.Clear();groupNodes.Clear();groupRoads.Clear();}
                     else if(!set.Add(key))set.Remove(key);
                 }
                 return;
@@ -74,6 +87,13 @@ namespace Urbanworks.Client
             {
                 if(!release)return;
                 var rect=Box();
+                foreach(var pair in book.Layout.Rings)
+                {
+                    var ring=pair.Value;
+                    for(int k=0;k<8;k++)
+                        if(ring.Has(k) && rect.Contains(ScreenPoint(ring.At(ring.Center.Value,k*Roundabout.Step,ring.Radius))))
+                            groupArcs.Add((pair.Key,k));
+                }
                 for(int i=0;i<book.Count;i++)
                 {
                     var r=book[i];
@@ -88,6 +108,7 @@ namespace Urbanworks.Client
                 }
                 groupDown=false;return;
             }
+            if(groupArcs.Count!=0){if(release)groupDown=false;return;}
             if(!set.Contains(key))set.Add(key);
             displaced=true;
             proposal=book.MoveGroup(groupRoads,groupNodes,Project(pixel)-Project(groupOrigin),out message,out diagnostic);

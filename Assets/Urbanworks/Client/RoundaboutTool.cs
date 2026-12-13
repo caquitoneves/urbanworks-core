@@ -124,7 +124,7 @@ namespace Urbanworks.Client
             {ringAngles.Clear();PreviewCircle();}
             if(lanes!=r.Lanes || width!=r.LaneWidth)
             {
-                ringSpec=new Roundabout(r.Radius,lanes,width);
+                ringSpec=new Roundabout(r.Radius,lanes,width,r.Mask);
                 if(ringPlaced)PreviewCircle();
             }
             if(Button(6,74,122,L("New center","Novo centro"))){BeginCircle();return true;}
@@ -174,7 +174,7 @@ namespace Urbanworks.Client
                 double radius=Math.Max(.5,Math.Round((world-ringCenter).Length*10)/10);
                 if(radius!=ringSpec.Radius)
                 {
-                    ringSpec=new Roundabout(radius,ringSpec.Lanes,ringSpec.LaneWidth);
+                    ringSpec=new Roundabout(radius,ringSpec.Lanes,ringSpec.LaneWidth,ringSpec.Mask);
                     PreviewCircle();
                 }
                 if(click){ringLocked=true;ev.Use();return;}
@@ -214,7 +214,7 @@ namespace Urbanworks.Client
                 for(int i=1;i<=steps;i++)
                 {
                     var p=ScreenPoint(ringSpec.At(ringCenter,i*Math.PI*2/steps,radius));
-                    if(!dashed || i%2==0)Stroke(previous,p,tint,dashed?1:2);
+                    if(ringSpec.Present((i-.5)*Math.PI*2/steps) && (!dashed || i%2==0))Stroke(previous,p,tint,dashed?1:2);
                     previous=p;
                 }
             }

@@ -9,21 +9,30 @@ namespace Urbanworks.Domain
     {
         public readonly double Radius,LaneWidth;
         public readonly int Lanes;
+        // Identidade persistente = ID do centro + setor, sem renumerar após cortes.
+        public const double Step=Math.PI/4;
+        public readonly byte Mask;
+        public static int Sector(double angle)=>((int)Math.Floor(angle/Step+.5))&7;
+        public bool Has(int sector)=>sector>=0 && sector<8 && (Mask&(1<<sector))!=0;
+        public bool Present(double angle)=>Has(Sector(angle));
+        public Roundabout WithMask(byte mask)=>new Roundabout(Radius,Lanes,LaneWidth,mask){Center=Center};
         public Point? Center {get;private set;}
-        public Roundabout Located(Point center)=>new Roundabout(Radius,Lanes,LaneWidth){Center=center};
+        public Roundabout Located(Point center)=>new Roundabout(Radius,Lanes,LaneWidth,Mask){Center=center};
         public double Width=>Lanes*LaneWidth;
         public double Inner=>Radius-Width*.5;
         public double Outer=>Radius+Width*.5;
-        public bool Valid=>Point.IsFinite(Radius+LaneWidth) && Lanes>=1 && Lanes<=8 &&
+        public bool Valid=>Mask!=0 && Point.IsFinite(Radius+LaneWidth) && Lanes>=1 && Lanes<=8 &&
             LaneWidth>.2 && Inner>.5 && Outer<=10000;
-        public Roundabout(double radius,int lanes=1,double laneWidth=4)
-        {Radius=radius;Lanes=lanes;LaneWidth=laneWidth;}
+        public Roundabout(double radius,int lanes=1,double laneWidth=4,byte mask=255)
+        {Mask=mask;Radius=radius;Lanes=lanes;LaneWidth=laneWidth;}
         public Point At(Point center,double angle,double radius)=>
             center+new Point(Math.Cos(angle),Math.Sin(angle))*radius;
     }
 
     public sealed partial class JunctionPatch
     {
+        public double OpenArea {get;private set;}
+
         private sealed class Entry
         {
             public int Mouth;
@@ -107,10 +116,43 @@ namespace Urbanworks.Domain
             {
                 surface.Triangle(a,b,c,kind);surface.Triangle(a,c,d,kind);
             }
-            void Slice(double a,double b,Side p,Side q)
+            double uncovered=0;
+            void Slice(double a,double b,Side p,Side q,bool approach=false)
             {
+                // O recorte ocorre no raio exato do limite, mesmo se a amostragem
+                // adaptativa da concordância não contiver esse ângulo.
+                double cut=(Math.Floor(a/Roundabout.Step+.5+1e-10)+.5)*Roundabout.Step;
+                if(cut<b-1e-10)
+                {
+                    var ray=new Point(Math.Cos(cut),Math.Sin(cut));
+                    Vertex Intersect(Vertex x,Vertex y)
+                    {
+                        var edge=y.P-x.P;
+                        double det=Cross(ray,edge);
+                        double t=Math.Abs(det)<1e-12?(cut-a)/(b-a):Cross(ray,origin-x.P)/det;
+                        return new Vertex(x.P+edge*Math.Clamp(t,0,1),0);
+                    }
+                    var mid=approach?new Side(Intersect(p.Inner,q.Inner),Intersect(p.Outer,q.Outer)):
+                        new Side(Polar(cut,ring.Outer),Polar(cut,(p.Outer.P-origin).Length+
+                            ((q.Outer.P-origin).Length-(p.Outer.P-origin).Length)*(cut-a)/(b-a)));
+                    Slice(a,cut,p,mid,approach);Slice(cut,b,mid,q,approach);
+                    return;
+                }
+                surface.contour.Add(p.Outer.P);
+                if(!ring.Present((a+b)*.5))
+                {
+                    // O acesso conserva sua boca até o limite externo do anel.
+                    if(approach)
+                    {
+                        uncovered+=.5*ring.Outer*ring.Outer*Math.Sin(b-a);
+                        Quad(Polar(a,ring.Outer),p.Inner,q.Inner,Polar(b,ring.Outer),"TravelLane");
+                        Quad(p.Inner,p.Outer,q.Outer,q.Inner,"Sidewalk");
+                    }
+                    else uncovered+=.5*Cross(p.Outer.P-origin,q.Outer.P-origin);
+                    return;
+                }
                 double radius=ring.Inner;
-                surface.Triangle(surface.center,Polar(a,radius),Polar(b,radius),"Median");
+                uncovered+=.5*radius*radius*Math.Sin(b-a);
                 void BandTo(double next,string kind)
                 {
                     Quad(Polar(a,radius),Polar(a,next),Polar(b,next),Polar(b,radius),kind);
@@ -124,7 +166,6 @@ namespace Urbanworks.Domain
                 BandTo(ring.Outer,"TravelLane");
                 Quad(Polar(a,ring.Outer),p.Inner,q.Inner,Polar(b,ring.Outer),"TravelLane");
                 Quad(p.Inner,p.Outer,q.Outer,q.Inner,"Sidewalk");
-                surface.contour.Add(p.Outer.P);
             }
             if(entries.Count==0)
             {
@@ -160,7 +201,7 @@ namespace Urbanworks.Domain
                         var s=new Side(Lerp(from.Inner,to.Inner),Lerp(from.Outer,to.Outer));
                         double f=k==count?angle:Angle(s.Inner.P);
                         if(f<first-1e-8)f+=turn;
-                        Slice(a,f,prior,s);prior=s;a=f;
+                        Slice(a,f,prior,s,true);prior=s;a=f;
                     }
                     if(j==e.Mouth)
                     {
@@ -179,7 +220,8 @@ namespace Urbanworks.Domain
             double area=0;
             for(int i=0;i<surface.contour.Count;i++)
                 area+=Cross(surface.contour[i]-origin,surface.contour[(i+1)%surface.contour.Count]-origin)*.5;
-            if(surface.inverted || Math.Abs(area-surface.Area)>1e-7*Math.Max(area,1)){error="Transição invertida. Altere o raio ou o ângulo dos braços.";return false;}
+            surface.OpenArea=uncovered;
+            if(surface.inverted || Math.Abs(area-surface.Area-uncovered)>1e-7*Math.Max(area,1)){error="Transição invertida. Altere o raio ou o ângulo dos braços.";return false;}
             error="";return true;
         }
     }

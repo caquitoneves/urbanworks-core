@@ -241,6 +241,7 @@ namespace Urbanworks.Client
         private bool SelectionCard(Vector2 mouse)
         {
             RefreshSelection();
+            if(!drawing && !displaced && (selected.Kind==PickKind.Arc || groupArcs.Count!=0))return ArcCard(mouse);
             if(selected.IsEmpty || drawing || displaced)return false;
             var lines=Describe(out string title);
             if(lines.Count==0){ClearSelection();return false;}
@@ -295,9 +296,58 @@ namespace Urbanworks.Client
             return box.Contains(mouse);
         }
 
+        private bool ArcCard(Vector2 mouse)
+        {
+            bool several=groupArcs.Count!=0;
+            var box=new Rect(16,80,314,string.IsNullOrEmpty(actionNote)?106:142);
+            GUI.Box(box,GUIContent.none,caption);
+            string label;
+            if(several)label=groupArcs.Count+L(" circular segments"," arcos selecionados");
+            else
+            {
+                var ring=book.Layout.CircleAt(selected.NodeId);
+                label=L("Ring #","Anel #")+selected.NodeId+"  /  "+L("Arc ","Arco ")+(selected.Span+1)+"   ·   45°   ·   R "+Meters(ring.Radius);
+            }
+            GUI.Label(new Rect(box.x+8,box.y+5,298,35),label,normal);
+            if(!string.IsNullOrEmpty(actionNote))GUI.Label(new Rect(box.x+6,box.y+39,302,36),actionNote,normal);
+            var old=GUI.color;GUI.color=Coral;
+            var removeBox=new Rect(box.x+9,box.yMax-55,186,42);
+            GUI.DrawTexture(new Rect(removeBox.x+4,removeBox.y+11,3,20),Texture2D.whiteTexture);
+            bool remove=GUI.Button(removeBox,L("Remove arc","Remover arco")+(several?" × "+groupArcs.Count:""),normal) && !groupDown;
+            GUI.color=old;
+            if(remove)
+            {
+                IEnumerable<(long,int)> keys=several?groupArcs:new[]{(selected.NodeId,selected.Span)};
+                var change=book.RemoveArcs(keys,out string reason);
+                if(change!=null && book.Commit(change)){ClearSelection();groupArcs.Clear();Bake();}
+                else actionNote=LocalMessage(reason);
+                return true;
+            }
+            if(Item(new Rect(box.x+202,box.yMax-55,102,42),null,L("Clear","Limpar"),false,true,true))
+            {ClearSelection();groupArcs.Clear();}
+            return box.Contains(mouse);
+        }
+
+        private void HighlightArc(long node,int sector)
+        {
+            var ring=book.Layout.CircleAt(node);
+            if(ring==null || !ring.Has(sector))return;
+            var center=ring.Center.Value;
+            var glow=new Color(.02f,.66f,1,.38f);
+            Vector2 At(double t,double r)=>ScreenPoint(ring.At(center,(sector-.5+t)*Roundabout.Step,r));
+            void Edge(Vector2 a,Vector2 b){Stroke(a,b,glow,6);Stroke(a,b,Cyan,2);}
+            for(int i=0;i<32;i++)
+            {
+                double a=i/32d,b=(i+1)/32d;
+                Edge(At(a,ring.Inner),At(b,ring.Inner));Edge(At(a,ring.Outer),At(b,ring.Outer));
+            }
+            Edge(At(0,ring.Inner),At(0,ring.Outer));Edge(At(1,ring.Inner),At(1,ring.Outer));
+        }
+
         private void DrawSelection()
         {
             if(selected.IsEmpty || drawing || shapingRoad!=0 || Event.current.type!=EventType.Repaint)return;
+            if(selected.Kind==PickKind.Arc){HighlightArc(selected.NodeId,selected.Span);return;}
             var glow=new Color(.02f,.66f,1,.34f);
             var line=new Color(.62f,.96f,1);
             void Path(IReadOnlyList<Point> points,bool closed,float width=2)

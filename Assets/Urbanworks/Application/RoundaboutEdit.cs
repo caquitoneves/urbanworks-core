@@ -6,6 +6,31 @@ namespace Urbanworks.Application
 {
     public sealed partial class Sketchbook
     {
+        public Change RemoveArcs(IEnumerable<(long node,int sector)> selection,out string error)
+        {
+            error="Seleção inválida";
+            var rings=new Dictionary<long,Roundabout>(Layout.Rings);
+            var roadsById=new SortedDictionary<long,PhysicalRoad>();
+            bool changed=false;
+            foreach(var (node,sector) in selection)
+            {
+                if(!rings.TryGetValue(node,out var ring) || !ring.Has(sector))return null;
+                byte mask=(byte)(ring.Mask&~(1<<sector));
+                if(mask==0)
+                {
+                    if(Degree(node)>0){error="Remova os acessos antes do último arco.";return null;}
+                    rings.Remove(node);
+                }
+                else rings[node]=ring.WithMask(mask);
+                var arms=Layout.ArmsAt(node);
+                if(arms!=null)foreach(var arm in arms)roadsById[arm.Road.Id]=arm.Road;
+                changed=true;
+            }
+            if(!changed)return null;
+            var affected=new List<PhysicalRoad>(roadsById.Values).ToArray();
+            return CheckedChange(affected,affected,nextNode,out error,0,out _,null,rings);
+        }
+
         public long RimAt(Point cursor,double tolerance,out Point contact)
         {
             long id=0;
@@ -16,7 +41,7 @@ namespace Urbanworks.Application
                 var center=ring.Center.Value;
                 var offset=cursor-center;
                 double d=offset.Length,miss=Math.Abs(d-ring.Outer);
-                if(d<1e-6 || miss>tolerance || (id!=0 && miss==tolerance && pair.Key>id))continue;
+                if(!ring.Present(Math.Atan2(offset.Z,offset.X)) || d<1e-6 || miss>tolerance || (id!=0 && miss==tolerance && pair.Key>id))continue;
                 tolerance=miss;id=pair.Key;
                 contact=center+offset*(ring.Outer/d);
             }
@@ -35,7 +60,7 @@ namespace Urbanworks.Application
             var edge=atStart?visible.Start:visible.End;
             var far=atStart?visible.End:visible.Start;
             var radial=edge-center;
-            if(Math.Abs(radial.Length-circle.Outer)>1e-5 || radial.Dot(visible.Control-edge)<=0)return null;
+            if(!circle.Present(Math.Atan2(radial.Z,radial.X)) || Math.Abs(radial.Length-circle.Outer)>1e-5 || radial.Dot(visible.Control-edge)<=0)return null;
             double t=circle.Outer/(circle.Outer+2*(visible.Control-edge).Length);
             var control=center+(radial-(far-center)*(t*t))*(.5/(t*(1-t)));
             if(!Alignment.TryCreate(atStart?center:far,control,atStart?far:center,visible.Width,visible.Grade,out var path,out error))return null;

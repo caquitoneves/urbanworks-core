@@ -321,6 +321,7 @@ namespace Urbanworks.Client
         }
         private void OnDestroy()
         {
+            foreach(var texture in thumbnails.Values)Destroy(texture);
             foreach(var piece in pieces.Values)Destroy(piece.Mesh);
             Destroy(approaches);Destroy(draftMaterial);Destroy(ground);Destroy(preview);Destroy(surface);
             Destroy(panel);Destroy(hover);Destroy(accent);Destroy(node);Destroy(lightDot);Destroy(beamFade);

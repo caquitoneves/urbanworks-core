@@ -25,9 +25,14 @@ O laboratório usa o renderizador embutido e uma interface provisória. O catál
 2. Clique em **Roads**. Encoste na borda externa até aparecer **Roundabout**, clique e trace a rua para fora. O **×** encerra a sequência de desenho sem remover a rua. Repita em outro ângulo.
 3. Para editar, reabra **Roundabout** e clique no centro. Ajuste **R**, faixas e largura. Arraste os acessos ou selecione pontas livres. Confira a prévia antes de confirmar. O contorno vermelho indica conflito.
 4. O dock reúne construção, seleção múltipla e histórico. Clique de novo em **Infrastructure** para ocultá-lo. Trocar de ferramenta descarta o rascunho. **Undo / Redo** atua sobre a rede confirmada.
-5. O leitor atual abre UWR1, UWR2 e UWR3. Redes que incluem anéis isolados são gravadas em UWR3. [Escopo e capturas](docs/plano-operacional-de-desenvolvimento.md#pós-e--b--rotatórias-paramétricas).
+5. Fora do desenho, clique na pista circular para selecionar um dos oito arcos. **Multi-select** permite marcar vários por clique ou caixa. **Remover arco** recorta os trechos marcados numa operação. O terreno do centro fica exposto. Para remover o último arco, retire antes os acessos.
+6. O leitor abre UWR1 até UWR4. Anéis com aberturas requerem UWR4. [Escopo e capturas](docs/plano-operacional-de-desenvolvimento.md#pós-e--b--rotatórias-paramétricas).
 
 
+
+### Categorias e catálogo
+
+O topo reúne Infraestrutura, Governo, Operações e Análises. Passe o ponteiro pelos ícones ou use **Alt + 1** a **Alt + 4**. Clicar outra vez na categoria ativa fecha o dock e descarta a prévia. Governo e Operações anunciam recursos futuros. Análises mostra as contagens da rede. Em **Vias → +**, escolha a família, mantenha o ponteiro sobre uma miniatura para conferir a seção e clique para selecionar.
 
 ## Escopo real
 

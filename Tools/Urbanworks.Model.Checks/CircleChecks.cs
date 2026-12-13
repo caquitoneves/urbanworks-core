@@ -30,7 +30,7 @@ static class CircleChecks
                 var a=patch.Contour[i];var b=patch.Contour[(i+1)%patch.Contour.Count];
                 area+=a.Left.Dot(b)*.5;
             }
-            Check(Math.Abs(area-patch.Area)<.00001,"área fechada "+area+" / "+patch.Area);
+            Check(patch.OpenArea>0 && Math.Abs(area-patch.Area-patch.OpenArea)<.00001,"área fechada "+area+" / "+patch.Area);
             foreach(var arm in p.PreviewLayout.ArmsAt(id))
             {
                 var cut=JunctionLayout.Section(arm.Road.Path,arm.Station);
@@ -58,6 +58,8 @@ static class CircleChecks
         var alone=island.EditRing(0,center0,spec,null,null,out var reason);
         Check(alone!=null && island.Layout.Rings.Count==0 && island.Commit(alone),"anel livre "+reason);
         long key=island.Layout.Isolated.Keys.Single();
+        Check(island.Layout.RingPatch(key).Faces.All(face=>(face.A.P-center0).Length>=spec.Inner-1e-6 &&
+            (face.B.P-center0).Length>=spec.Inner-1e-6 && (face.C.P-center0).Length>=spec.Inner-1e-6),"centro sem preenchimento");
         Check(island.Save()[3]=='3' && Sketchbook.Open(island.Save(),catalog).Save().SequenceEqual(island.Save()),"UWR3");
         island.Undo();Check(island.Layout.Rings.Count==0,"desfazer anel");island.Redo();
         Check(island.EditRing(0,center0+new Point(24,0),spec,null,null,out _)==null,"anéis sobrepostos");
@@ -73,6 +75,36 @@ static class CircleChecks
         island.Undo();island.Undo();island.Undo();
         Check(island.Layout.Isolated.ContainsKey(key),"restaurar anel livre");
         island.Redo();Check(island.Degree(key)==1,"refazer primeiro braço");
+        var partialCity=Sketchbook.Open(island.Save(),catalog);
+        Point AtArc(int slot)=>spec.At(center0,slot*Roundabout.Step,spec.Radius);
+        var pick=partialCity.Pick(AtArc(3),1);
+        Check(pick.Kind==PickKind.Arc && pick.NodeId==key && pick.Span==3,"identidade do arco");
+        Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,3)},out reason)),"abrir arco "+reason);
+        Check(partialCity.Pick(AtArc(3),1).IsEmpty && partialCity.Pick(AtArc(2),1).Span==2,"abertura e vizinho");
+        Check(partialCity.RimAt(AtArc(3),6,out _)==0 && partialCity.Degree(key)==1,"sem encaixe no vazio");
+        var oneCut=partialCity.Save();
+        Check(oneCut[3]=='4' && Sketchbook.Open(oneCut,catalog).Save().SequenceEqual(oneCut),"UWR4");
+        Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,1),(key,6)},out reason)),"corte múltiplo "+reason);
+        var multiple=partialCity.Save();
+        partialCity.Undo();Check(partialCity.Save().SequenceEqual(oneCut),"undo arcos");
+        partialCity.Redo();Check(partialCity.Save().SequenceEqual(multiple),"redo arcos");
+        Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,0)},out reason)) && partialCity.Degree(key)==1,"braço preservado "+reason);
+        var arcs=new Sketchbook(catalog);
+        Check(arcs.Commit(arcs.EditRing(0,center0,spec,null,null,out _)),"segundo anel livre");
+        long tag=arcs.Layout.Isolated.Keys.Single();
+        Check(arcs.Commit(arcs.RemoveArcs(new[]{(tag,0),(tag,4)},out _)),"arcos opostos");
+        foreach(var face in arcs.Layout.RingPatch(tag).Faces)
+        {
+            var d=(face.A.P+face.B.P+face.C.P)*(1d/3)-center0;
+            Check(arcs.Layout.CircleAt(tag).Present(Math.Atan2(d.Z,d.X)),"nenhuma face nas aberturas");
+        }
+        var restored=Sketchbook.Open(arcs.Save(),catalog);
+        Check(restored.Layout.Isolated.ContainsKey(tag) && restored.Layout.CircleAt(tag).Mask==238,"dois arcos isolados");
+        var edge2=spec.At(center0,Math.PI/2,spec.Outer);
+        var far2=spec.At(center0,Math.PI/2,120);
+        Check(Alignment.TryCreate(edge2,(edge2+far2)*.5,far2,12,out var path2,out _),"eixo no arco");
+        Check(restored.Commit(restored.FromRim(tag,local,path2,true,out reason,out _)) &&
+            restored.Layout.CircleAt(tag).Mask==238,"conectar sem fechar "+reason);
         var reverse=Sketchbook.Open(island.Save(),catalog);
         var outlying=spec.At(center0,3.2,120);
         var target=spec.At(center0,3.2,spec.Outer);

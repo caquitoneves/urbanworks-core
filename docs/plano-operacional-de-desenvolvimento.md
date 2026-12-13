@@ -390,6 +390,16 @@ O leitor aceita UWR1, UWR2 e UWR3. Sem rotatórias a gravação usa UWR1. Com to
 
 **Validação no Unity 6000.7.0f1 em Play**, em cópia temporária, com cliques na aba Game. O dock abriu ao ativar Infrastructure. Confirm ficou indisponível com raio insuficiente e criou um anel isolado de raio 27,7 m após fixação. Duas ruas locais de 12 m partiram da borda em direções diferentes. Undo e Redo retiraram e restauraram o segundo acesso. Uma segunda rotatória de 17,9 m foi confirmada sobre a primeira rua com dois acessos. Multi-select ficou ativo e fechar Infrastructure ocultou o dock. O aviso de comprimento zero logo após o clique e a indicação da divisão foram ajustados depois desta execução.
 
+### HUD contextual, catálogo e arcos independentes
+
+A categoria ativa controla o dock. Desativar ou trocar de categoria limpa rascunhos e seleções, mantendo perfil e preferências de desenho. Infraestrutura contém as ferramentas de edição. Governo e Operações exibem funções planejadas e Análises lê as contagens da rede. O catálogo gera miniaturas isométricas em memória com as bandas ordenadas do perfil. As larguras relativas são do perfil e a escala de enquadramento varia entre miniaturas.
+
+O centro da rotatória fica sem malha. Cada anel tem oito setores de 45° identificados pelo ID do centro e índice angular fixo. Os acessos continuam em posições livres. O recorte das faces usa o limite angular do setor, independentemente da subdivisão de desenho. A seleção usa NetworkPick e Multi-select. Uma remoção em grupo percorre a mesma validação transacional das vias. A abertura não recebe encaixe de novos acessos. Uma boca existente permanece até o limite externo mesmo se o arco adjacente for retirado. Para apagar o último arco é preciso remover os acessos primeiro. A referência comum de centro não define conectividade de tráfego entre arcos separados.
+
+Arquivos com cortes usam UWR4, que acrescenta um byte por anel à tabela com centros explícitos. Sem cortes, a escolha entre UWR1, UWR2 e UWR3 permanece. Leitores anteriores não conhecem UWR4. CircleChecks cobre o centro livre, identidade do vizinho, corte no acesso, duas aberturas opostas, conexão posterior, histórico e reabertura.
+
+**Verificação automatizada no Unity Player** em cópia temporária com estados e ponteiro simulados. Capturas de [arteriais](evidencias/hud-arcos/arteriais.png), [detalhes](evidencias/hud-arcos/detalhes.png), [seleção](evidencias/hud-arcos/selecao.png), [multisseleção](evidencias/hud-arcos/multisselecao.png) e [governo após cortes](evidencias/hud-arcos/governo.png). A interação manual desta revisão ainda precisa ser verificada em Play.
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |

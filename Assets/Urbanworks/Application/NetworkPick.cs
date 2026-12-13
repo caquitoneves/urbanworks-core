@@ -4,7 +4,7 @@ using Urbanworks.Domain;
 
 namespace Urbanworks.Application
 {
-    public enum PickKind { None, Node, Junction, Road }
+    public enum PickKind { None, Node, Junction, Road, Arc }
 
     // Resultado de consulta em planta. Não guarda referências mutáveis da rede:
     // identidades persistentes e medidas no estado canônico da revisão consultada.
@@ -43,6 +43,14 @@ namespace Urbanworks.Application
         // A consulta é em planta; desníveis sobrepostos não são distinguidos.
         public NetworkPick Pick(Point p,double nodeRadius)
         {
+            foreach(var pair in Layout.Rings)
+            {
+                var ring=pair.Value;
+                var d=p-ring.Center.Value;
+                int slot=Roundabout.Sector(Math.Atan2(d.Z,d.X));
+                if(d.Length>=ring.Inner && d.Length<=ring.Outer && ring.Has(slot))
+                    return new NetworkPick(PickKind.Arc,pair.Key,0,slot,-1,null,0,0,0,Revision,p);
+            }
             long nodeId=0;
             double nearest=nodeRadius*nodeRadius;
             Point nodeAt=default;

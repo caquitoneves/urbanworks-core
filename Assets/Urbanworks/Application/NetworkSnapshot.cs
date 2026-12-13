@@ -10,6 +10,7 @@ namespace Urbanworks.Application
     public sealed partial class Sketchbook
     {
         private const int Magic=0x31525755; // UWR1, little endian
+        private const int ArcMagic=0x34525755; // UWR4
         private const int FreeMagic=0x33525755; // UWR3
         private const int RingMagic=0x32525755; // UWR2
         public const int MaxFileBytes=64*1024*1024;
@@ -21,8 +22,10 @@ namespace Urbanworks.Application
         {
             using var stream=new MemoryStream();
             using var w=new BinaryWriter(stream,Encoding.UTF8,true);
-            bool free=Layout.Isolated.Count>0;
-            w.Write(free?FreeMagic:Layout.Rings.Count==0?Magic:RingMagic);
+            bool arcs=false;
+            foreach(var r in Layout.Rings.Values)if(r.Mask!=255)arcs=true;
+            bool free=arcs || Layout.Isolated.Count>0;
+            w.Write(arcs?ArcMagic:free?FreeMagic:Layout.Rings.Count==0?Magic:RingMagic);
             w.Write(nextRoad);w.Write(nextNode);w.Write(roads.Count);
             void WritePoint(Point p){w.Write(p.X);w.Write(p.Z);}
             foreach(var road in roads)
@@ -46,6 +49,7 @@ namespace Urbanworks.Application
                     var ring=Layout.CircleAt(node);
                     w.Write(node);w.Write(ring.Radius);w.Write(ring.Lanes);w.Write(ring.LaneWidth);
                     if(free)WritePoint(ring.Center.Value);
+                    if(arcs)w.Write(ring.Mask);
                 }
                 if(stream.Length>MaxFileBytes-ChecksumBytes)throw new InvalidDataException("Rede muito grande.");
             }
@@ -68,7 +72,7 @@ namespace Urbanworks.Application
             using var stream=new MemoryStream(bytes,0,size,false);
             using var r=new BinaryReader(stream,new UTF8Encoding(false,true));
             int format=r.ReadInt32();
-            if(format!=Magic && format!=RingMagic && format!=FreeMagic)throw new InvalidDataException("Versão de rede desconhecida.");
+            if(format!=Magic && format!=RingMagic && format!=FreeMagic && format!=ArcMagic)throw new InvalidDataException("Versão de rede desconhecida.");
             var city=new Sketchbook(catalog,crossings) { nextRoad=r.ReadInt64(),nextNode=r.ReadInt64() };
             int count=r.ReadInt32();
             if(count<0 || count>size/100 || city.nextRoad<=0 || city.nextNode<=0 ||
@@ -120,23 +124,24 @@ namespace Urbanworks.Application
                 city.Link(road);
             }
             var rings=new Dictionary<long,Roundabout>();
-            if(format==RingMagic || format==FreeMagic)
+            if(format==RingMagic || format==FreeMagic || format==ArcMagic)
             {
                 if(size-stream.Position<4)throw new InvalidDataException("Rotatórias ausentes.");
                 int n=r.ReadInt32();
-                if(n<1 || size-stream.Position!=n*(format==FreeMagic?44L:28L))
+                if(n<1 || size-stream.Position!=n*(format==ArcMagic?45L:format==FreeMagic?44L:28L))
                     throw new InvalidDataException("Contagem de rotatórias inválida.");
                 for(int i=0;i<n;i++)
                 {
                     long node=r.ReadInt64();
                     var ring=new Roundabout(r.ReadDouble(),r.ReadInt32(),r.ReadDouble());
                     if(node<=0 || node>=city.nextNode || interior.Contains(node))throw new InvalidDataException("ID de rotatória inválido.");
-                    if(format==FreeMagic)
+                    if(format==FreeMagic || format==ArcMagic)
                     {
                         var center=ReadPoint();
                         if(!center.Finite || (city.ends.TryGetValue(node,out var endpoint) && (endpoint.Point-center).Length>1e-7))
                             throw new InvalidDataException("Centro de rotatória inválido.");
                         ring=ring.Located(center);
+                        if(format==ArcMagic)ring=ring.WithMask(r.ReadByte());
                     }
                     else if(!city.ends.ContainsKey(node))throw new InvalidDataException("Nó de rotatória ausente.");
                     if(!ring.Valid || !rings.TryAdd(node,ring))throw new InvalidDataException("Rotatória inválida ou duplicada.");
