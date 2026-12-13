@@ -54,8 +54,11 @@ namespace Urbanworks.Client
             }
             previousPointer=mouse;
             if(Input.GetMouseButton(cameraButton))return;
+            // Clique curto sem arraste seleciona; o mesmo gesto arrastado desloca a câmera.
+            if(cameraButton==0 && moving && !drawing && !orbitMode && (mouse-press).sqrMagnitude<16)Select(mouse);
             if(cameraButton==1 && !rotated && !frozen && Input.GetMouseButtonUp(1))
             {
+                if(!drawing && !orbitMode)ClearSelection();
                 if(orbitMode)orbitMode=false;
                 else if(drawing){ResetDraft();drawing=false;catalogOpen=false;}
             }

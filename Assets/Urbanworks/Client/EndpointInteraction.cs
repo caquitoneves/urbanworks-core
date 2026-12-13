@@ -117,7 +117,9 @@ namespace Urbanworks.Client
             if(ev.type==EventType.MouseUp && ev.button==0)
             {
                 if(displaced && !blocked)MovePreview(Project(pixel)+grabOffset);
+                bool tap=!blocked && !displaced;
                 if(blocked || !displaced || proposal==null)EndMove();
+                if(tap)Select(dragOrigin);
                 else frozen=true;
                 ev.Use();
             }

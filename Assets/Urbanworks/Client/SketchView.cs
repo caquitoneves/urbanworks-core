@@ -143,6 +143,9 @@ namespace Urbanworks.Client
                 return;
             }
             bool outside=mouse.x<0 || mouse.y<0 || mouse.x>=Screen.width || mouse.y>=Screen.height;
+            RefreshSelection();
+            DrawSelection();
+            if(ev.type==EventType.KeyDown && ev.keyCode==KeyCode.Escape && !drawing && !selected.IsEmpty){ClearSelection();ev.Use();}
             bool blocked=DrawHud(mouse) || outside;
             hideDraft=drawing && (blocked || moving || rotating || orbitMode);
             if(orbitMode){CameraGesture(ev,mouse,blocked);return;}

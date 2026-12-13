@@ -150,6 +150,7 @@ namespace Urbanworks.Client
                 orbitMode=false;
                 drawing=!drawing;
                 catalogOpen=false;
+                ClearSelection();
                 ResetDraft();
             }
             void Future(float x,float y,string icon,string name)
@@ -169,6 +170,7 @@ namespace Urbanworks.Client
             }
 
             bool blocked=CameraPanel(mouse)||top.Contains(mouse)||language.Contains(mouse);
+            blocked|=SelectionCard(mouse);
             float y=height-60;
             float size=drawing?796:104;
             var dock=new Rect((width-size)/2,y-7,size,54);

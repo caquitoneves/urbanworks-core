@@ -161,5 +161,40 @@ internal static class JunctionChecks
         timings.Sort();
         Console.WriteLine("Nó compartilhado deslocado: "+Quality(t.Layout.Groups.Single(g=>g.Any(a=>a.Road==t[0])&&g.Count==3)[0].Patch,"Nó deslocado"));
         Console.WriteLine($"31 junções, 50 prévias, 1 reconstruída por operação. Mediana {timings[25]:F3} ms, p95 {timings[47]:F3} ms");
+        Picking(catalog,Add);
+    }
+
+    // Seleção contextual: nó > junção > seção da via, sobre o estado canônico.
+    static void Picking(Dictionary<string,Band[]> catalog,Action<Sketchbook,string,double,double,double,double,Point?> add)
+    {
+        var city=new Sketchbook(catalog);
+        add(city,"avenida-canteiro",-100,0,100,0,null);
+        add(city,"local-mao-dupla",0,0,0,-250,null);
+        var node=city.Pick(new Point(.2,-.1),.5);
+        Assert(node.Kind==PickKind.Node && node.Arms==3,"Seleção do nó em T");
+        long localId=-1;
+        for(int i=0;i<city.Count;i++)if(city[i].ProfileId=="local-mao-dupla")localId=city[i].Id;
+        var lane=city.Pick(new Point(1.5,-200),.5);
+        Assert(lane.Kind==PickKind.Road && lane.RoadId==localId && lane.Span==2 && lane.BandKind=="TravelLane" &&
+            Math.Abs(lane.Station-200)<1e-6 && Math.Abs(lane.Offset-1.5)<1e-6,"Seleção de faixa e segmento");
+        Assert(city.Pick(new Point(-5,-200),.5).BandKind=="Sidewalk","Calçada da via local");
+        Assert(city.Pick(new Point(60,1),.5).BandKind=="Median","Canteiro central");
+        Assert(city.Pick(new Point(60,-9),.5).BandKind=="BikeLane","Ciclovia");
+        Assert(city.Pick(new Point(60,-12),.5).BandKind=="Sidewalk","Calçada da avenida");
+        Assert(city.Pick(new Point(60,40),.5).IsEmpty,"Fora da rede");
+        var patch=city.Layout.Groups.Single(g=>g.Count==3)[0].Patch;
+        var corner=patch.Corners[0];
+        int mid=corner.Curb.Length/2;
+        var sidewalk=city.Pick((corner.Curb[mid]+corner.Back[mid])*.5,.5);
+        Assert(sidewalk.Kind==PickKind.Junction && sidewalk.BandKind=="Sidewalk" && sidewalk.Arms==3,"Calçada da esquina");
+        var common=city.Pick(new Point(1.5,-2.5),.5);
+        Assert(common.Kind==PickKind.Junction && common.BandKind=="TravelLane","Leito da junção");
+        long revision=city.Revision;
+        city.Undo();
+        var after=city.Pick(new Point(1.5,-2.5),.5);
+        Assert(after.Kind==PickKind.Road && after.Revision!=revision,"Seleção após desfazer");
+        city.Redo();
+        Assert(city.Pick(new Point(1.5,-2.5),.5).SameTarget(common),"Seleção após refazer");
+        Console.WriteLine("Seleção contextual: nó, junção, esquina, faixa, segmento, desfazer e refazer.");
     }
 }

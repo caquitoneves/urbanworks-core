@@ -52,6 +52,23 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
   - Os canteiros centrais terminam retos na boca, sem nariz arredondado.
   - Inspeção em Play pelo dono pendente.
 
+**U06 · Seleção contextual (13/12/2026, Claude).**
+
+- **Comportamento.** Fora da ferramenta de desenho, um clique curto seleciona e um clique arrastado continua movendo a câmera. Há quatro alvos, nesta ordem de prioridade:
+  - nó (extremidade ou intermediário);
+  - superfície da junção (leito comum, calçada da esquina ou faixa na boca);
+  - faixa da via, com o segmento.
+- **Domínio e aplicação.** A consulta `Sketchbook.Pick` ([NetworkPick](../Assets/Urbanworks/Application/NetworkPick.cs)) devolve identidades persistentes e medidas, sem referências mutáveis. A [seleção](../Assets/Urbanworks/Client/SelectionPanel.cs) é refeita a cada revisão e desaparece se o alvo deixar de existir.
+- **Interface.** O cartão mostra perfil, extensão, largura, segmento, estaca, faixa e sentido do perfil, ou o tipo da junção, o menor ângulo e a área. O realce contorna a via com a faixa no segmento, a junção ou só a esquina escolhida. Esc, o botão direito ou × limpam a seleção.
+- **Evidência.**
+  - Casos automatizados: nó em T, faixa e segmento com estaca e afastamento, calçada, canteiro, ciclofaixa, ponto fora da rede, calçada da esquina, leito comum, desfazer e refazer.
+  - Compilação na Unity 6000.7.0f1 sem erros.
+  - Capturas de um player Windows gerado numa cópia isolada, com a HUD: faixa, canteiro, esquina, leito e nó.
+- **Pendências.**
+  - Inspeção em Play pelo dono.
+  - A consulta é em planta e não distingue desníveis sobrepostos.
+  - Seleção múltipla, alças e edição a partir da seleção ficam para a Etapa B.
+
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 
 **Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.
