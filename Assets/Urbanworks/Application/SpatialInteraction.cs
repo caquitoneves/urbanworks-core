@@ -66,7 +66,8 @@ namespace Urbanworks.Application
                 var offset=q.Cursor-center;
                 bool held=previous.RingId==pair.Key;
                 double limit=held?21:14;
-                if(offset.Length<1e-7 || Math.Abs(offset.Length-ring.Outer)>q.Radius*limit/14)continue;
+                if(offset.Length<1e-7)continue;
+                bool nearOuter=Math.Abs(offset.Length-ring.Outer)<=q.Radius*limit/14;
                 var axis=center+offset*(ring.Outer/offset.Length);
                 var g=ring.Graph;
                 long node=0;
@@ -80,7 +81,7 @@ namespace Urbanworks.Application
                     node=n.Key;nearest=d;axis=pos;
                 }
                 double angle=Math.Atan2(offset.Z,offset.X);
-                if(node==0 && (!ring.Present(angle) || pixels(axis)>limit))continue;
+                if(node==0 && (!nearOuter || !ring.Present(angle) || pixels(axis)>limit))continue;
                 double cost=pixels(axis)-(node!=0?100:0);
                 if(cost>=score)continue;
                 score=cost;
@@ -330,6 +331,16 @@ namespace Urbanworks.Application
         // curva. A tangente sob a ponta móvel pode ser totalmente diferente.
         public Point? DrawingDirection(Point anchor)
         {
+            foreach(var pair in Layout.Rings)
+                foreach(var ringNode in pair.Value.Graph.Nodes)
+                {
+                    var point=pair.Value.At(pair.Value.Center.Value,ringNode.Value,pair.Value.Radius);
+                    if((point-anchor).Length<1e-6)
+                    {
+                        var radial=point-pair.Value.Center.Value;
+                        return radial*(1/radial.Length);
+                    }
+                }
             long ring=RimAt(anchor,1e-6,out _);
             if(ring!=0)
             {

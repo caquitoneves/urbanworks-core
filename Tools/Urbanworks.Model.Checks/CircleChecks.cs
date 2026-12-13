@@ -106,6 +106,52 @@ static class CircleChecks
             star.Redo();Check(star.Layout.CircleAt(ringId).Graph==result.Graph,"redo contato");
             if(star.Count==6)Check(Sketchbook.Open(star.Save(),catalog).Layout.CircleAt(ringId).Graph.Ports.Count==6,"seis ruas");
         }
+        var starRing=star.Layout.CircleAt(ringId);
+        var portNode=starRing.Graph.Ports.Values.First();
+        var portAngle=starRing.Graph.Nodes[portNode];
+        var portPosition=starRing.At(center,portAngle,starRing.Radius);
+        var portDirection=star.DrawingDirection(portPosition);
+        Check(portDirection.HasValue &&
+            (portDirection.Value-new Point(Math.Cos(portAngle),Math.Sin(portAngle))).Length<1e-8,
+            "direção radial na centerline");
+        var nodeHit=interaction.Resolve(star,new SpatialQuery{Gesture=SpatialGesture.First,
+            Cursor=portPosition,Enabled=true,Radius=3},p=>(p-portPosition).Length*4);
+        Check(nodeHit.RimNode==portNode && (nodeHit.Position-portPosition).Length<1e-8,
+            "encaixe na centerline");
+        var guideBook=new Sketchbook(catalog);
+        var guideSpec=new Roundabout(42);
+        Check(guideBook.Commit(guideBook.EditRing(0,center,guideSpec,null,null,out problem)),
+            "anel para alinhamento longo "+problem);
+        long guideRing=guideBook.Layout.Isolated.Keys.Single();
+        var guideEdge=guideSpec.At(center,0,guideSpec.Outer);
+        var guideFar=guideSpec.At(center,0,170);
+        Check(Alignment.TryCreate(guideEdge,(guideEdge+guideFar)*.5,guideFar,12,out var guidePath,out _),
+            "eixo para alinhamento longo");
+        Check(guideBook.Commit(guideBook.FromRim(guideRing,local,guidePath,true,out problem,out _)),
+            "acesso para alinhamento longo "+problem);
+        var guideCircle=guideBook.Layout.CircleAt(guideRing);
+        var guideNode=guideCircle.Graph.Ports.Values.Single();
+        var guideAngle=guideCircle.Graph.Nodes[guideNode];
+        var guidePosition=guideCircle.At(center,guideAngle,guideCircle.Radius);
+        var guideDirection=guideBook.DrawingDirection(guidePosition).Value;
+        var longInteraction=new SpatialInteraction();
+        Point LongHit(double angle,double distance)
+        {
+            var radial=guideDirection*Math.Cos(angle)+guideDirection.Left*Math.Sin(angle);
+            var perpendicular=guideDirection*-Math.Sin(angle)+guideDirection.Left*Math.Cos(angle);
+            var target=guidePosition+radial*distance;
+            var raw=target+perpendicular*2;
+            var hit=longInteraction.Resolve(guideBook,new SpatialQuery{Gesture=SpatialGesture.Line,
+                Anchor=guidePosition,Incoming=guideDirection,Cursor=raw,Enabled=true,Radius=3},
+                p=>(p-raw).Length*4);
+            Check(hit.Guide.HasValue && hit.Guide.Value.Angle==(angle==Math.PI*.5?90:45),
+                "guia longa "+angle);
+            Check((hit.Position-target).Length<1e-6,"posição longa "+angle);
+            return hit.Position;
+        }
+        LongHit(Math.PI*.5,170);
+        longInteraction.Reset();
+        LongHit(Math.PI*.25,170);
         var mixed=new Sketchbook(catalog);
         Check(mixed.Commit(mixed.EditRing(0,center,circle,null,null,out problem)),"assimétrica");
         long mixedId=mixed.Layout.Rings.Keys.Single();

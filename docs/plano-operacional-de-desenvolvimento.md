@@ -416,6 +416,8 @@ A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, proje
 
 **Preview do nó e primeiro acesso · 13/12/2026.** O hover fora da ferramenta passou a mostrar o nó do perímetro na centerline quando o cursor coincide com ele. O `RoadFootprint` deixou de comparar o próprio acesso com a superfície da rotatória: a boca já é parte da superfície gerada, e a comparação antiga podia produzir um falso conflito no primeiro acesso. `CircleChecks` cobre o primeiro acesso de uma rua de 12 m a um anel de raio 20 m, além das recusas reais de sobreposição. A suíte completa do modelo passou. A compilação da Unity e a inspeção manual em Play permanecem pendentes.
 
+**Alinhamento longo a partir da rotatória · 13/12/2026.** `SpatialInteraction` passou a reconhecer nó de perímetro na centerline, não só o contato externo. `DrawingDirection` conserva a direção radial do nó quando a rua começa nele. `CircleChecks` cobre encaixe do nó, direção radial e guias de 45°/90° a 170 m, mantendo a posição longa exata. A suíte completa do modelo passou. Compilação da Unity e validação manual em Play permanecem pendentes.
+
 **Play.** Criar um anel de raio 42 m. Clicar em um arco, dividir e selecionar o novo nó. Desfazer a divisão. Com alinhamento ativo, desenhar as seis saídas e conferir as cotas ao aproximar e afastar o cursor. Alternar reta e Bézier. Remover dois arcos livres por seleção múltipla, testar uma abertura e conferir Undo/Redo e reabertura.
 
 ## 2. Sequência proposta dentro dos marcos existentes
