@@ -1,0 +1,64 @@
+# Documentação do Urbanworks
+
+Ponto de entrada da biblioteca documental. Cada categoria tem uma finalidade própria, e **só os documentos
+fundamentais e os ADRs são fontes de decisão**: especificações detalham decisões já tomadas, e referências são
+material de apoio, nunca decisão.
+
+## Ponto de partida · Unity 6 · 13/12/2026
+
+O [guia de abertura](../README.md) explica como iniciar o laboratório em C#. O [plano operacional](plano-operacional-de-desenvolvimento.md) registra o que existe, o que falta verificar e qual é a próxima entrega. A [estrutura do projeto](01-estrutura-do-projeto.md) mapeia os arquivos.
+
+A base contém um estudo de traçado em plano. Nenhum marco de implementação anterior transfere aceite para esta base. Os documentos dos sistemas definem objetivos e contratos. A [transição para Unity](decisoes/0006-unity.md) explica como interpretar o histórico.
+
+- [Engenharia e mobilidade](03-engenharia-viaria.md) · [Catálogo de infraestrutura](produto/infraestrutura/00-catalogo-mestre-infraestrutura.md) · [Integração com o editor](planos/plano-reestruturacao-editor-viario-hud.md)
+- [Interface e interação](especificacoes/interface-e-hud.md) · [Artes de referência](hud%20images/) · [Cenários de regressão](planos/registro-de-bugs-editor-viario.md)
+- [Propriedade dos dados](referencias/matriz-de-propriedade-de-dados.md) · [Contratos entre sistemas](referencias/matriz-de-integracao.md)
+
+[Orientação para continuidade](planos/prompt-continuacao.md)
+
+## Fundamentais: fontes de autoridade
+
+| Documento | Autoridade sobre |
+|---|---|
+| [Modelo de Produto](02-modelo-de-produto.md) (v1.6) | O que é o Urbanworks: visão, experiência, pilares, escopo, Early Access e evolução. Decisões **de produto** |
+| [Plano Estratégico](00-plano-estrategico.md) (v1.3) | Como ele é construído: arquitetura, modelo de dados, fases, critérios de aceite, limites técnicos. Decisões **técnicas** |
+| [Estrutura do Projeto](01-estrutura-do-projeto.md) | Organização do código e do repositório, responsabilidades técnicas, ordem dos passos da Fase 1 |
+| [Engenharia Viária](03-engenharia-viaria.md) | Referência transversal do sistema viário e sua evolução técnica, da Fase 1 em diante |
+
+Em conflito: produto vem do Modelo de Produto; técnica vem do Plano Estratégico ou de um ADR. Nenhum documento altera
+outro em silêncio.
+
+## [Roadmap de desenvolvimento](roadmap-de-desenvolvimento.md): documento orientador
+
+Organiza marcos (0 a 6), trilhas de trabalho, dependências e entregas, com correspondência às fases do Plano Estratégico. É **subordinado** ao Plano Estratégico, ao Modelo de Produto, aos ADRs e às decisões arquiteturais aprovadas: não redefine decisões e, em divergência, é ele que deve ser corrigido.
+
+## [Decisões arquiteturais (ADRs)](decisoes/README.md)
+
+Decisões técnicas aprovadas, com contexto, decisão e consequências. Um ADR aceito não é reescrito: uma decisão nova
+que o substitua registra a relação.
+
+## [Sistemas urbanos](sistemas/00-visao-geral.md)
+
+O catálogo dos 13 sistemas que compõem a simulação (numeração oficial), com fase, prioridade e situação da
+documentação. Cinco sistemas têm documentos mestres e oito têm propostas completas em revisão. Consulte [01 — Ciclo de vida das construções](sistemas/01-ciclo-de-vida-das-construcoes.md), [04 — Mobilidade e Transporte](sistemas/04-mobilidade-e-transporte.md), [05 — Obras e licenciamento](sistemas/05-obras-e-licenciamento.md), [06 — Infraestrutura e serviços urbanos](sistemas/06-infraestrutura-e-servicos-urbanos.md) e [07 — Impacto de vizinhança](sistemas/07-impacto-de-vizinhanca.md).
+
+## [Especificações complementares](especificacoes/README.md)
+
+Diretrizes aprovadas que complementam os documentos fundamentais e os sistemas urbanos sobre ocupação de
+lotes (Lot Layout), reconfiguração fundiária, ciclo de vida da construção.
+
+## [Referências](referencias/README.md)
+
+Estudos, referências técnicas, regionais e visuais. Orientam o trabalho; não são decisão aprovada.
+
+## [Futuras expansões](futuras-expansoes/README.md)
+
+Material de planejamento para expansões regionais depois do Early Access (hoje: Brasil), sem compromisso de
+implementação nem data. Não é decisão aprovada e não se mistura com o pacote ativo (`packs/usa`, US-First).
+
+## Convenções
+
+- Nomes curtos, descritivos e em português; termos técnicos consagrados mantidos (Lot Layout, ADR, CTM).
+- Os quatro fundamentais têm número (00–03); ADRs têm número próprio (0001…); sistemas têm o número oficial (01–13);
+  especificações, referências e futuras expansões não têm número.
+- Links sempre relativos. Cada documento declara no início seu papel e sua relação com os demais.

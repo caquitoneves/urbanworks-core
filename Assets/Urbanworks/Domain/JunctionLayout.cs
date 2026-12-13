@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+
+namespace Urbanworks.Domain
+{
+    // Recortes derivados. O eixo e as estações persistidas continuam inteiros.
+    public sealed class JunctionLayout
+    {
+        public sealed class Arm
+        {
+            internal Band[] Bands;
+            public JunctionPatch Patch {get;internal set;}
+            public PhysicalRoad Road {get;}
+            public bool Start {get;}
+            public Point Origin=>Start?Road.Path.Start:Road.Path.End;
+            public double Angle {get;}
+            public double Trim {get;internal set;}
+            public double Station=>Start?Trim:Road.Path.Length-Trim;
+            public Arm(PhysicalRoad road,bool start)
+            {
+                Road=road;Start=start;
+                var d=road.Outward(start?road.StartId:road.EndId);
+                Angle=Math.Atan2(d.Z,d.X);
+            }
+            public double GapTo(Arm other)
+            {
+                double gap=other.Angle-Angle;
+                return gap<0?gap+2*Math.PI:gap;
+            }
+        }
+
+        private readonly Dictionary<long,List<Arm>> groups=new Dictionary<long,List<Arm>>();
+        private readonly Dictionary<(long,bool),Arm> ends=new Dictionary<(long,bool),Arm>();
+        public IEnumerable<IReadOnlyList<Arm>> Groups=>groups.Values;
+        public double Trim(long road,bool start)=>ends[(road,start)].Trim;
+
+        public static (Point left,Point right,double distance) Section(Alignment path,double distance)
+        {
+            double t=path.ParameterAtDistance(distance);
+            var p=path.At(t);
+            var offset=path.TangentAt(t).Left*(path.Width*.5);
+            return (p+offset,p-offset,distance);
+        }
+
+        // Compartilhado entre o recorte físico e a malha da Unity.
+        public static void FillSections(Alignment path,double startTrim,double endTrim,
+            List<(Point left,Point right,double distance)> rows)
+        {
+            rows.Clear();
+            double last=path.Length-endTrim;
+            rows.Add(Section(path,startTrim));
+            for(int k=1;k<path.Axis.Count-1;k++)
+                if(path.Distances[k]>startTrim && path.Distances[k]<last)
+                    rows.Add((path.LeftEdge[k],path.RightEdge[k],path.Distances[k]));
+            rows.Add(Section(path,last));
+        }
+
+        public static bool Straight(Alignment path)=>
+            Math.Abs((path.End-path.Start).Dot(path.TangentAt(0).Left))<1e-7;
+
+        public int Rebuilt {get;private set;}
+        public long BuildTicks {get;private set;}
+        public IEnumerable<KeyValuePair<long,List<Arm>>> Nodes=>groups;
+
+        private bool Reuse(long node,List<Arm> arms,JunctionLayout previous)
+        {
+            if(previous==null || !previous.groups.TryGetValue(node,out var old) || old.Count!=arms.Count)return false;
+            foreach(var a in arms)
+                if(!previous.ends.TryGetValue((a.Road.Id,a.Start),out var cached) || cached.Road!=a.Road)return false;
+            groups[node]=old;
+            foreach(var a in old)ends[(a.Road.Id,a.Start)]=a;
+            return true;
+        }
+
+        private static bool Compatible(Arm a,Arm b)
+        {
+            if(a.Bands.Length!=b.Bands.Length)return false;
+            bool reversed=a.Start==b.Start;
+            for(int i=0;i<a.Bands.Length;i++)
+            {
+                var x=a.Bands[i];var y=b.Bands[reversed?b.Bands.Length-1-i:i];
+                string dir=y.direction;
+                if(reversed && dir=="Forward")dir="Backward";
+                else if(reversed && dir=="Backward")dir="Forward";
+                if(x.kind!=y.kind || Math.Abs(x.width-y.width)>1e-6 || x.direction!=dir)return false;
+            }
+            return true;
+        }
+
+        private void Add(PhysicalRoad road,bool start)
+        {
+            long id=start?road.StartId:road.EndId;
+            if(!groups.TryGetValue(id,out var arms))groups.Add(id,arms=new List<Arm>());
+            var arm=new Arm(road,start);
+            arms.Add(arm);
+            ends.Add((road.Id,start),arm);
+        }
+
+        public static bool TryPlan(IReadOnlyList<PhysicalRoad> roads,out JunctionLayout layout,out string error,
+            IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null)
+        {
+            layout=null;error="";
+            var plan=new JunctionLayout();
+            foreach(var road in roads){plan.Add(road,true);plan.Add(road,false);}
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            foreach(long node in new List<long>(plan.groups.Keys))
+            {
+                var arms=plan.groups[node];
+                if(plan.Reuse(node,arms,previous))continue;
+                foreach(var arm in arms)
+                {
+                    if(profiles==null)arm.Bands=new[]{new Band{kind="TravelLane",width=arm.Road.Path.Width}};
+                    else if(!profiles.TryGetValue(arm.Road.ProfileId,out arm.Bands) || arm.Bands==null)
+                    {error="Perfil ausente";return false;}
+                    double width=0;
+                    for(int i=0;i<arm.Bands.Length;i++)
+                    {
+                        var band=arm.Bands[i];
+                        if(band==null || !Point.IsFinite(band.width) || band.width<=0 || string.IsNullOrEmpty(band.kind) ||
+                           (band.kind=="Sidewalk" && i!=0 && i!=arm.Bands.Length-1))
+                        {error="Elemento de perfil inválido";return false;}
+                        width+=band.width;
+                    }
+                    if(Math.Abs(width-arm.Road.Path.Width)>1e-6)
+                    {error="Largura incompatível com o perfil";return false;}
+                }
+                if(arms.Count<2)continue;
+                plan.Rebuilt++;
+                arms.Sort((a,b)=>a.Angle.CompareTo(b.Angle));
+                for(int i=0;i<arms.Count;i++)
+                {
+                    var a=arms[i];var b=arms[(i+1)%arms.Count];
+                    double gap=a.GapTo(b);
+                    if(gap<1e-7){error="Saída já ocupada";return false;}
+                    if(gap>=Math.PI-1e-8)continue;
+                    // Interseção das duas bordas externas. A reserva para arredondar
+                    // a esquina pertence ao nó e não muda a largura de nenhum braço.
+                    double wa=a.Road.Path.Width*.5,wb=b.Road.Path.Width*.5;
+                    double cos=Math.Cos(gap),sin=Math.Sin(gap);
+                    double reserve=2.8;
+                    double reach=Math.Max(wa,wb)/Math.Tan(gap*.5);
+                    double cutA=gap>Math.PI*.75?reach:(wb+wa*cos)/sin;
+                    double cutB=gap>Math.PI*.75?reach:(wa+wb*cos)/sin;
+                    a.Trim=Math.Max(a.Trim,Math.Max(0,cutA)+reserve);
+                    b.Trim=Math.Max(b.Trim,Math.Max(0,cutB)+reserve);
+
+                }
+                if(arms.Count==2 && arms[0].Trim==0)
+                {
+                    if(!Compatible(arms[0],arms[1]))
+                    {error="Perfis em linha exigem transição explícita";return false;}
+                    continue;
+                }
+                foreach(var arm in arms)
+                    if(arm.Trim>=arm.Road.Path.Length-.001)
+                    {error="Espaço insuficiente entre esquinas";return false;}
+                if(!JunctionPatch.Build(arms,out var patch))
+                {error="Contorno inválido. Afaste a curva ou abra o ângulo.";return false;}
+                foreach(var arm in arms)arm.Patch=patch;
+            }
+            foreach(var road in roads)
+                if(plan.Trim(road.Id,true)+plan.Trim(road.Id,false)>=road.Path.Length-.001)
+                {error="Espaço insuficiente entre esquinas";return false;}
+            plan.BuildTicks=timer.ElapsedTicks;
+            layout=plan;
+            return true;
+        }
+    }
+}

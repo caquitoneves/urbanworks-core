@@ -1,0 +1,12 @@
+{
+  "id": "texas",
+  "name": "Texas",
+  "illustrative": true,
+  "note": "Simplified approximation for gameplay. No state individual income tax; state sales tax 6.25%; property tax around 1.8% (varies by jurisdiction, appraisal and taxing units); school funding from local property tax plus state aid.",
+  "schoolFunding": "hybrid",
+  "rates": {
+    "property-tax": 0.018,
+    "state-sales-tax": 0.0625
+  },
+  "disabledRevenues": ["state-income-tax"]
+}

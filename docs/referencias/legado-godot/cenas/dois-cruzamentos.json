@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 2,
+  "generator": "Urbanworks.Core",
+  "geoOrigin": null,
+  "region": null,
+  "terrain": {
+    "kind": "flat",
+    "elevation": 0,
+    "attachment": null
+  },
+  "ids": {
+    "nextRoad": 9,
+    "nextNode": 7,
+    "nextLot": 1,
+    "nextBuilding": 1,
+    "nextUnit": 1,
+    "nextEstablishment": 1,
+    "nextParking": 1
+  },
+  "lotRules": {
+    "minArea": 125,
+    "minFrontageLength": 5,
+    "frontSetback": 3,
+    "sideSetback": 1.5,
+    "backSetback": 2,
+    "frontageTolerance": 0.5
+  },
+  "roadProfiles": [
+    {
+      "id": "local-mao-dupla",
+      "name": "Rua local de m\u00E3o dupla",
+      "speedLimitKmh": 40,
+      "capacityPerLane": 800,
+      "minCurveRadius": 12,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 3,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 3,
+          "direction": "None"
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "position": [
+        300,
+        0
+      ]
+    },
+    {
+      "id": 3,
+      "position": [
+        -20,
+        20
+      ]
+    },
+    {
+      "id": 4,
+      "position": [
+        320,
+        20
+      ]
+    },
+    {
+      "id": 5,
+      "position": [
+        12.67158765021413,
+        19.999999999999993
+      ]
+    },
+    {
+      "id": 6,
+      "position": [
+        127.25479543882382,
+        19.999999999999993
+      ]
+    }
+  ],
+  "roads": [
+    {
+      "id": 3,
+      "profile": "local-mao-dupla",
+      "start": 1,
+      "end": 5,
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          4.223862550071377,
+          7.602952590128479
+        ],
+        [
+          8.447725100142755,
+          14.242490378794603
+        ],
+        [
+          12.67158765021413,
+          19.999999999999993
+        ]
+      ]
+    },
+    {
+      "id": 4,
+      "profile": "local-mao-dupla",
+      "start": 5,
+      "end": 6,
+      "curve": [
+        [
+          12.67158765021413,
+          19.999999999999993
+        ],
+        [
+          50.865990246417354,
+          72.06245180021689
+        ],
+        [
+          89.06039284262057,
+          52.00380341964894
+        ],
+        [
+          127.25479543882382,
+          19.999999999999993
+        ]
+      ]
+    },
+    {
+      "id": 5,
+      "profile": "local-mao-dupla",
+      "start": 6,
+      "end": 2,
+      "curve": [
+        [
+          127.25479543882382,
+          19.999999999999993
+        ],
+        [
+          184.83653029254924,
+          -28.24881128011579
+        ],
+        [
+          242.41826514627462,
+          -103.64712273670571
+        ],
+        [
+          300,
+          0
+        ]
+      ]
+    },
+    {
+      "id": 6,
+      "profile": "local-mao-dupla",
+      "start": 3,
+      "end": 5,
+      "curve": [
+        [
+          -20,
+          20
+        ],
+        [
+          -9.109470783261957,
+          20
+        ],
+        [
+          1.7810584334760868,
+          20
+        ],
+        [
+          12.67158765021413,
+          19.999999999999993
+        ]
+      ]
+    },
+    {
+      "id": 7,
+      "profile": "local-mao-dupla",
+      "start": 5,
+      "end": 6,
+      "curve": [
+        [
+          12.67158765021413,
+          19.999999999999993
+        ],
+        [
+          50.86599024641736,
+          20
+        ],
+        [
+          89.06039284262059,
+          20
+        ],
+        [
+          127.25479543882382,
+          19.999999999999993
+        ]
+      ]
+    },
+    {
+      "id": 8,
+      "profile": "local-mao-dupla",
+      "start": 6,
+      "end": 4,
+      "curve": [
+        [
+          127.25479543882382,
+          19.999999999999993
+        ],
+        [
+          191.5031969592159,
+          20
+        ],
+        [
+          255.75159847960794,
+          20
+        ],
+        [
+          320,
+          20
+        ]
+      ]
+    }
+  ],
+  "lots": [],
+  "construction": {
+    "buildings": [],
+    "units": [],
+    "establishments": [],
+    "parking": []
+  }
+}

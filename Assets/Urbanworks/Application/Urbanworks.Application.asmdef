@@ -1,0 +1,8 @@
+{
+  "name": "Urbanworks.Application",
+  "rootNamespace": "Urbanworks.Application",
+  "references": [
+    "Urbanworks.Domain"
+  ],
+  "noEngineReferences": true
+}

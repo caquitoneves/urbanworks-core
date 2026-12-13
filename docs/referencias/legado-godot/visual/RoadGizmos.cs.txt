@@ -1,0 +1,231 @@
+using Godot;
+using Urbanworks.Core.Editing;
+using Urbanworks.Core.Mathematics;
+using Urbanworks.Core.Geometry.Curves;
+using Urbanworks.Core.Network;
+
+namespace Urbanworks.Game.World;
+
+public partial class RoadEditor
+{
+    // UV.x carrega a energia: acima de 1 alimenta o Glow seletivo (HdrThreshold 1,1).
+    private const string GizmoShader = """
+        shader_type spatial;
+        render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, shadows_disabled;
+        // Sem HDR (Compatibility), normaliza para não saturar o matiz (verde virando ciano).
+        vec3 hdr(vec3 c) {
+        #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+            return c / max(1.0, max(c.r, max(c.g, c.b)));
+        #else
+            return c;
+        #endif
+        }
+        void fragment() {
+            ALBEDO = hdr(COLOR.rgb * UV.x);
+            ALPHA = COLOR.a;
+        }
+        """;
+
+    private readonly MeshInstance3D _gizmos = new() {
+        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        MaterialOverride = new ShaderMaterial { RenderPriority = 3, Shader = new Shader { Code = GizmoShader } }
+    };
+
+    // Prévia holográfica: ciano translúcido, faixas lidas pela luminância, varredura só com animação.
+    private readonly ShaderMaterial _hologram = new() {
+        RenderPriority = 1,
+        Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
+            uniform vec4 tint : source_color = vec4(0.22, 0.74, 0.97, 1.0);
+            uniform bool animate = true;
+            vec3 hdr(vec3 c) {
+            #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+                return c / max(1.0, max(c.r, max(c.g, c.b)));
+            #else
+                return c;
+            #endif
+            }
+            void fragment() {
+                float paint = dot(COLOR.rgb, vec3(0.3, 0.59, 0.11));
+                float sweep = animate ? 0.5 + 0.5 * sin((UV.x + UV.y) * 9.0 - TIME * 2.2) : 0.5;
+                // Faixa ciano uniforme, como na arte aprovada: as marcas só insinuam a seção.
+                ALBEDO = hdr(tint.rgb * (1.05 + 0.18 * paint + 0.12 * sweep));
+                ALPHA = 0.46 + 0.08 * paint + 0.05 * sweep;
+            }
+            """ }
+    };
+
+    private static readonly Color Slate = new("94a3b8");
+    private Handle? _hoverHandle;
+
+    private static bool Same(Handle? a, Handle b) => a is { } x && (x.Kind, x.Id, x.Index) == (b.Kind, b.Id, b.Index);
+
+    /// <summary>Estado visual da proposta ativa: inválida, com aviso de lotes ou válida.</summary>
+    private Color ProposalTint(EditSession view)
+    {
+        if (_demolishing != null) return Coral;
+        if (!_valid && (_candidate != null || _snapResult != null)) return Coral;
+        bool warning = _valid && view.State.Lots.All.Any(l => _session.State.Lots.Contains(l.Id) &&
+            l.LostFrontages.Count > _session.State.Lots.Get(l.Id).LostFrontages.Count);
+        return warning ? Amber : Sky;
+    }
+
+    private void UpdateGizmos(EditSession view)
+    {
+        using var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        bool painted = false;
+        void Vertex(Vector3 p, Color color, float energy)
+        {
+            painted = true;
+            tool.SetColor(color);
+            tool.SetUV(new Vector2(energy, 0));
+            tool.AddVertex(p);
+        }
+        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color, float energy = 1, float? fade = null)
+        {
+            var end = fade is float opacity ? new Color(color, opacity) : color;
+            Vertex(a, color, energy); Vertex(b, color, energy); Vertex(c, end, energy);
+            Vertex(a, color, energy); Vertex(c, end, energy); Vertex(d, end, energy);
+        }
+        var tint = ProposalTint(view);
+        _hologram.SetShaderParameter("tint", tint);
+        _hologram.SetShaderParameter("animate", Quality.Animate);
+
+        // Anéis no plano do terreno: cada vértice toma a cota do relevo, então o gizmo deita na encosta.
+        void Ring(Vec2 p, Color color, bool small, bool emphasis)
+        {
+            var origin = Point(p, .3f);
+            if (!_camera.IsPositionInFrustum(origin)) return;
+            double radius = origin.DistanceTo(_camera.GlobalPosition) * (small ? .0075 : .0115) * (emphasis ? 1.22 : 1);
+            float glow = emphasis ? 1.9f : 1.45f;
+            const int steps = 40;
+            Vec2 Offset(int i) => new Vec2(Math.Cos(i * Math.Tau / steps), Math.Sin(i * Math.Tau / steps)) * radius;
+            var core = new Color(color.Lerp(Colors.White, .65f), .98f);
+            for (int i = 0; i < steps; i++)
+            {
+                var u = Offset(i);
+                var v = Offset(i + 1);
+                void Band(double r, double s, Color c, float energy) => Quad(
+                    Point(p + u * r, .3f), Point(p + v * r, .3f), Point(p + v * s, .3f), Point(p + u * s, .3f), c, energy);
+                if (small)
+                {
+                    // Alça de curva: anel fino e vazado, como na referência.
+                    Band(.84, 1, new Color(color.Lerp(Colors.White, .4f), .95f), glow);
+                    continue;
+                }
+                Band(0, 1.5, new Color(color, .1f), 1);   // halo de contato
+                Band(.6, 1, new Color(color, .97f), glow); // anel interno
+                Band(0, .26, core, glow + .5f);           // centro luminoso
+                Band(1.28, 1.38, new Color(color, .8f), glow); // anel externo
+            }
+            // Pontos no anel da alça e feixe vertical fino, com fade até a ponta.
+            if (small)
+                foreach (double angle in new[] { Math.PI / 2, Math.PI, 3 * Math.PI / 2 })
+                    Disc(p + new Vec2(Math.Cos(angle), Math.Sin(angle)) * radius, radius * .2, core, glow + .4f);
+            var beam = Vector3.Up * (float)radius * (small ? 5f : 9f) * (emphasis ? 1.25f : 1);
+            var side = (_camera.GlobalBasis.X * (float)radius * .05f);
+            var foot = Point(p, .3f);
+            Quad(foot - side, foot + side, foot + side + beam, foot - side + beam, new Color(color.Lerp(Colors.White, .5f), .9f), glow + .3f, 0);
+        }
+
+        void Disc(Vec2 center, double r, Color color, float energy)
+        {
+            const int steps = 14;
+            for (int i = 0; i < steps; i++)
+            {
+                var u = new Vec2(Math.Cos(i * Math.Tau / steps), Math.Sin(i * Math.Tau / steps)) * r;
+                var v = new Vec2(Math.Cos((i + 1) * Math.Tau / steps), Math.Sin((i + 1) * Math.Tau / steps)) * r;
+                var c = Point(center, .32f);
+                Vertex(c, color, energy); Vertex(Point(center + u, .32f), color, energy); Vertex(Point(center + v, .32f), color, energy);
+            }
+        }
+
+        foreach (var h in Markers(view))
+        {
+            if (h.Position == _start || h.Position == _candidate?.P3) continue;
+            bool active = Same(_selection, h);
+            bool related = h.Kind == HandleKind.RoadControlPoint ||
+                (_selection is { } s && view.State.Network.RoadsAt(new Urbanworks.Core.Ids.NodeId(h.Id))
+                    .Any(r => SelectedRoad(view, r.Id.Value)));
+            var color = active ? (_draft != null ? tint : Sky) : related || Same(_hoverHandle, h) ? Sky : Slate;
+            Ring(h.Position, color, h.Kind != HandleKind.Node, active && _dragging || Same(_hoverHandle, h));
+        }
+        if (_start is { } start) Ring(start, Sky, false, true);
+        if ((_bend ?? _guideEnd) is { } control) Ring(control, Sky, true, _bend == null);
+        if (_candidate != null)
+        {
+            Ring(_candidate.P3, tint, false, true);
+            // Nós de passagem previstos pela subdivisão em trechos iguais.
+            if (_pieces > 1)
+                foreach (var piece in _candidate.SplitEqualLengths(_pieces).Take(_pieces - 1))
+                    Ring(piece.P3, tint, false, false);
+        }
+        if (!_valid && _snapResult != null) Ring(_snapResult.Point, Coral, false, true);
+
+        void Line(Vec2 a, Vec2 b, float width, Color color, float energy)
+        {
+            var d = b - a;
+            if (d.Length < .0001) return;
+            var n = new Vec2(-d.Y, d.X) * (width / d.Length);
+            Quad(Point(a + n, .5f), Point(a - n, .5f), Point(b - n, .5f), Point(b + n, .5f), color, energy);
+        }
+        void Edges(IReadOnlyList<BandGeometry> bands, CubicBezier axis, Color color, bool preview)
+        {
+            if (bands.Count == 0) return;
+            // Espessura constante em pixels: cresce com a distância da câmera.
+            float zoom = Math.Max(1, Point(axis.PointAt(.5)).DistanceTo(_camera.GlobalPosition) / 70);
+            var bright = new Color(color.Lerp(Colors.White, .55f), .98f);
+            foreach (var edge in new[] { bands[0].LeftEdge, bands[^1].RightEdge })
+                for (int i = 1; i < edge.Count; i++)
+                {
+                    if (preview) Line(edge[i - 1], edge[i], .5f * zoom, new Color(color, .28f), 1.2f);
+                    Line(edge[i - 1], edge[i], .14f * zoom, preview ? bright : Sky, preview ? 1.9f : 1.3f);
+                }
+            // Linha central tracejada da prévia, em traços longos.
+            double dash = 3.2 * zoom;
+            int samples = Math.Max(2, (int)Math.Ceiling(axis.Length / dash));
+            for (int i = 0; i < samples; i += 2)
+                Line(axis.PointAt((double)i / samples), axis.PointAt((i + 1d) / samples), .11f * zoom,
+                    preview ? bright : Colors.White, preview ? 1.7f : 1);
+        }
+        var network = view.State.Network;
+        bool Changed(Road road) => !_session.State.Network.Contains(road.Id) ||
+            !_session.State.Network.GetRoad(road.Id).Curve.Equals(road.Curve) ||
+            !_session.State.Network.GetRoad(road.Id).Profile.Equals(road.Profile);
+        foreach (var road in network.Roads)
+        {
+            bool preview = _valid && Changed(road);
+            if (!preview && !SelectedRoad(view, road.Id.Value)) continue;
+            Edges(RoadGeometry.DisplayBands(network, road, 2), road.Curve, preview ? tint : Sky, preview);
+        }
+        // Junção sob o cursor: destaca os braços ligados ao nó.
+        if (_hoverHandle is { Kind: HandleKind.Node } hovered && _draft == null && !_creating &&
+            network.Contains(new Urbanworks.Core.Ids.NodeId(hovered.Id)))
+            foreach (var arm in network.RoadsAt(new Urbanworks.Core.Ids.NodeId(hovered.Id)))
+                if (!SelectedRoad(view, arm.Id.Value))
+                    Edges(RoadGeometry.DisplayBands(network, arm, 2), arm.Curve, new Color(Sky, .75f), false);
+        // Área afetada pela demolição: a via atual em coral, com a linha central tracejada.
+        if (_demolishing is { } doomed && _session.State.Network.Contains(doomed))
+        {
+            var road = _session.State.Network.GetRoad(doomed);
+            Edges(RoadGeometry.DisplayBands(_session.State.Network, road, 2), road.Curve, Coral, true);
+        }
+        foreach (var node in network.Nodes)
+            if (RoadGeometry.Bend(network, node.Id) is { } bend &&
+                network.RoadsAt(node.Id).Any(r => _valid && Changed(r) || SelectedRoad(view, r.Id.Value)))
+                Edges(RoadGeometry.Bands(bend.Curve, bend.Profile, 0, bend.Curve.Length, 1), bend.Curve,
+                    _valid ? tint : Sky, _valid);
+        _gizmos.Mesh = painted ? tool.Commit() : null;
+    }
+
+    private void UpdateHover(Vector2 pixel)
+    {
+        var hover = Markers(_session).Where(h => Screen(h.Position).DistanceTo(pixel) <= HitRadius)
+            .OrderBy(h => Screen(h.Position).DistanceSquaredTo(pixel)).Cast<Handle?>().FirstOrDefault();
+        if (hover is { } h && Same(_hoverHandle, h) || hover == null && _hoverHandle == null) return;
+        _hoverHandle = hover;
+        _map.QueueRedraw();
+    }
+}

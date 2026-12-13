@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+
+namespace Urbanworks.Domain
+{
+    public readonly struct RoadOverlap
+    {
+        public readonly long First,Second;
+        public readonly Point Location;
+        internal RoadOverlap(long first,long second,Point location)
+        {First=first;Second=second;Location=location;}
+    }
+
+    // Consulta transitória de uma proposta em planta. As seções são geradas
+    // apenas para pares cujas caixas dos polígonos de controle se aproximam.
+    public sealed class RoadFootprint
+    {
+        private const double Epsilon=1e-6;
+        private readonly JunctionLayout layout;
+        private readonly Dictionary<long,Cell[]> cache=new Dictionary<long,Cell[]>();
+        private readonly Point[] input=new Point[12],output=new Point[12];
+        public RoadFootprint(JunctionLayout layout){this.layout=layout;}
+
+        private readonly struct Bounds
+        {
+            private readonly double minX,maxX,minZ,maxZ;
+            public Bounds(Point a,Point b,Point c,Point d,double pad=0)
+            {
+                minX=Math.Min(Math.Min(a.X,b.X),Math.Min(c.X,d.X))-pad;
+                maxX=Math.Max(Math.Max(a.X,b.X),Math.Max(c.X,d.X))+pad;
+                minZ=Math.Min(Math.Min(a.Z,b.Z),Math.Min(c.Z,d.Z))-pad;
+                maxZ=Math.Max(Math.Max(a.Z,b.Z),Math.Max(c.Z,d.Z))+pad;
+            }
+            public bool Meets(Bounds other)=>maxX>other.minX+Epsilon && minX<other.maxX-Epsilon &&
+                maxZ>other.minZ+Epsilon && minZ<other.maxZ-Epsilon;
+            public static Bounds Of(Alignment p)=>new Bounds(p.Start,p.Control,p.End,p.End,p.Width*.5);
+        }
+
+        private readonly struct Cell
+        {
+            public readonly Bounds Box;
+            private readonly Point a,b,c,d;
+            public Cell(Point a,Point b,Point c,Point d)
+            {
+                this.a=a;this.b=b;this.c=c;this.d=d;
+                Box=new Bounds(a,b,c,d);
+            }
+            public Point this[int i]=>i==0?a:i==1?b:i==2?c:d;
+        }
+
+        private Cell[] Cells(PhysicalRoad road)
+        {
+            if(cache.TryGetValue(road.Id,out var cells))return cells;
+            var rows=new List<(Point left,Point right,double distance)>();
+            JunctionLayout.FillSections(road.Path,layout.Trim(road.Id,true),layout.Trim(road.Id,false),rows);
+            cells=new Cell[rows.Count-1];
+            for(int i=0;i<cells.Length;i++)
+                cells[i]=new Cell(rows[i].left,rows[i].right,rows[i+1].right,rows[i+1].left);
+            cache.Add(road.Id,cells);
+            return cells;
+        }
+
+        // Recorte de Sutherland-Hodgman. O centro dos vértices do polígono
+        // convexo dá um ponto dentro da invasão. Contato de borda é permitido.
+        private bool Clip(Cell a,Cell b,out Point location)
+        {
+            location=default;
+            var src=input;var dst=output;
+            int count=4;
+            for(int i=0;i<4;i++)src[i]=a[i];
+            for(int i=0;i<4;i++)
+            {
+                Point origin=b[i],normal=(b[(i+1)%4]-origin).Left;
+                int n=0;
+                Point prev=src[count-1];
+                double prior=(prev-origin).Dot(normal);
+                for(int k=0;k<count;k++)
+                {
+                    Point p=src[k];
+                    double distance=(p-origin).Dot(normal);
+                    if((distance>0 && prior<0) || (distance<0 && prior>0))
+                        dst[n++]=prev+(p-prev)*(prior/(prior-distance));
+                    if(distance>=0)dst[n++]=p;
+                    prev=p;prior=distance;
+                }
+                if(n<3)return false;
+                count=n;
+                var temp=src;src=dst;dst=temp;
+            }
+            double area2=0,perimeter=0;
+            for(int i=0;i<count;i++)
+            {
+                Point p=src[i],q=src[(i+1)%count];
+                area2+=(p-src[0]).Left.Dot(q-src[0]);
+                perimeter+=(p-q).Length;
+                location+=p;
+            }
+            location=location*(1d/count);
+            return Math.Abs(area2)>Epsilon*perimeter;
+        }
+
+        public bool Intersects(PhysicalRoad first,PhysicalRoad second,out RoadOverlap overlap)
+        {
+            overlap=default;
+            if(!Bounds.Of(first.Path).Meets(Bounds.Of(second.Path)))return false;
+            var a=Cells(first);var b=Cells(second);
+            foreach(var x in a)
+                foreach(var y in b)
+                    if(x.Box.Meets(y.Box) && Clip(x,y,out var p))
+                    {
+                        overlap=new RoadOverlap(first.Id,second.Id,p);
+                        return true;
+                    }
+            return false;
+        }
+    }
+}

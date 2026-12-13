@@ -1,0 +1,11 @@
+{
+  "note": "Income bands relative to the area median income (AMI), in the style used by US housing programs. Structure only: households and incomes arrive in Phase 5.",
+  "incomeClasses": [
+    { "id": "extremely-low", "name": "Extremely Low Income", "maxShareOfMedian": 0.3 },
+    { "id": "very-low", "name": "Very Low Income", "maxShareOfMedian": 0.5 },
+    { "id": "low", "name": "Low Income", "maxShareOfMedian": 0.8 },
+    { "id": "moderate", "name": "Moderate Income", "maxShareOfMedian": 1.2 },
+    { "id": "middle", "name": "Middle Income", "maxShareOfMedian": 2.0 },
+    { "id": "upper", "name": "Upper Income", "maxShareOfMedian": null }
+  ]
+}

@@ -1,0 +1,8 @@
+namespace Urbanworks.Presentation;
+
+public static class Tokens
+{
+    public const string Surface="261d16cc", Border="fff5eb2e", Primary="fff6ec", Secondary="eadfd4",
+        Accent="38bdf8", OnAccent="08222b", Attention="ffb347", Invalid="ffa79c", Valid="4ade80", Focus="ffdc93";
+    public const int Edge=24, Target=44, Bar=52, ButtonRadius=12, PanelRadius=16;
+}

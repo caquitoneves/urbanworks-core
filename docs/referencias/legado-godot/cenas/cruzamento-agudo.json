@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 2,
+  "generator": "Urbanworks.Core",
+  "geoOrigin": null,
+  "region": null,
+  "terrain": {
+    "kind": "flat",
+    "elevation": 0,
+    "attachment": null
+  },
+  "ids": {
+    "nextRoad": 7,
+    "nextNode": 6,
+    "nextLot": 1,
+    "nextBuilding": 1,
+    "nextUnit": 1,
+    "nextEstablishment": 1,
+    "nextParking": 1
+  },
+  "lotRules": {
+    "minArea": 125,
+    "minFrontageLength": 5,
+    "frontSetback": 3,
+    "sideSetback": 1.5,
+    "backSetback": 2,
+    "frontageTolerance": 0.5
+  },
+  "roadProfiles": [
+    {
+      "id": "avenida-canteiro",
+      "name": "Avenida com canteiro central",
+      "speedLimitKmh": 60,
+      "capacityPerLane": 1800,
+      "minCurveRadius": 30,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 4,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "Median",
+          "width": 4,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "BikeLane",
+          "width": 2,
+          "direction": "None"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 4,
+          "direction": "None"
+        }
+      ]
+    },
+    {
+      "id": "local-mao-dupla",
+      "name": "Rua local de m\u00E3o dupla",
+      "speedLimitKmh": 40,
+      "capacityPerLane": 800,
+      "minCurveRadius": 12,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 3,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 3,
+          "direction": "None"
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "position": [
+        -130,
+        -10
+      ]
+    },
+    {
+      "id": 2,
+      "position": [
+        130,
+        -10
+      ]
+    },
+    {
+      "id": 3,
+      "position": [
+        -79.35,
+        -17.96
+      ]
+    },
+    {
+      "id": 4,
+      "position": [
+        79.35,
+        42.96
+      ]
+    },
+    {
+      "id": 5,
+      "position": [
+        0,
+        12.5
+      ]
+    }
+  ],
+  "roads": [
+    {
+      "id": 3,
+      "profile": "avenida-canteiro",
+      "start": 1,
+      "end": 5,
+      "curve": [
+        [
+          -130,
+          -10
+        ],
+        [
+          -87.5,
+          5
+        ],
+        [
+          -43.75,
+          12.5
+        ],
+        [
+          0,
+          12.5
+        ]
+      ]
+    },
+    {
+      "id": 4,
+      "profile": "avenida-canteiro",
+      "start": 5,
+      "end": 2,
+      "curve": [
+        [
+          0,
+          12.5
+        ],
+        [
+          43.75,
+          12.5
+        ],
+        [
+          87.5,
+          5
+        ],
+        [
+          130,
+          -10
+        ]
+      ]
+    },
+    {
+      "id": 5,
+      "profile": "local-mao-dupla",
+      "start": 3,
+      "end": 5,
+      "curve": [
+        [
+          -79.35,
+          -17.96
+        ],
+        [
+          -52.89999999999999,
+          -7.806666666666667
+        ],
+        [
+          -26.44999999999999,
+          2.3466666666666676
+        ],
+        [
+          0,
+          12.5
+        ]
+      ]
+    },
+    {
+      "id": 6,
+      "profile": "local-mao-dupla",
+      "start": 5,
+      "end": 4,
+      "curve": [
+        [
+          0,
+          12.5
+        ],
+        [
+          26.450000000000006,
+          22.653333333333332
+        ],
+        [
+          52.9,
+          32.806666666666665
+        ],
+        [
+          79.35,
+          42.96
+        ]
+      ]
+    }
+  ],
+  "lots": [],
+  "construction": {
+    "buildings": [],
+    "units": [],
+    "establishments": [],
+    "parking": []
+  }
+}

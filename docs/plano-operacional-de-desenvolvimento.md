@@ -1,0 +1,57 @@
+# Plano operacional de desenvolvimento · Unity
+
+**Posição em 13/12/2026.** A implementação começou do zero. Há código para um laboratório em plano. A primeira versão abriu em Play. O usuário relatou resultado positivo nas primeiras junções e dificuldades de câmera. Nenhuma fase está aceita nesta base. As pendências do [Marco 0](roadmap-de-desenvolvimento.md) permanecem abertas até evidência específica.
+
+## 1. Ponto de partida
+
+**U01 · Evidência do usuário, 13/12/2026.** A captura inicial mostra a aba Game em Play com três estudos e uma falha diagonal no chão. Foi corrigida a ordem dos índices da segunda face. A nova versão acrescenta zoom junto ao cursor, deslocamento e órbita. A verificação manual destas alterações está pendente.
+
+**U02 · Implementação parcial.** O [eixo](../Assets/Urbanworks/Domain/Alignment.cs) usa integração por quadratura, inversão por distância e subdivisão adaptativa com tolerância de 2,5 cm para eixo, bordas e [greide](../Assets/Urbanworks/Domain/VerticalProfile.cs). O perfil vertical de Hermite usa distância horizontal, alturas e inclinações nas pontas. A malha lê a altura. A edição visual segue plana.
+
+**U03 · Primeira integração, sem aceite.** A [via física](../Assets/Urbanworks/Domain/PhysicalRoad.cs) conserva perfil, eixo, IDs de pontas e passagens. [Propostas e histórico](../Assets/Urbanworks/Application/Sketchbook.cs) trabalham sobre uma revisão da sessão. Mover uma ponta recalcula os braços incidentes. Cancelar não consome IDs. Mudanças de quantidade de subdivisões substituem as passagens internas. Um cruzamento pode promover uma passagem a extremo compartilhado. A busca de pontas é linear. A malha consolidada é reconstruída após edições.
+
+O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra geometria, greide, perfil por ID e largura, vínculos e contadores de IDs. A soma SHA-256 detecta corrupção acidental. Abrir reconstrói outra sessão e confere perfil e largura antes da troca. Mudanças internas do catálogo que mantenham o mesmo ID e largura não são detectadas.
+
+**U05 · Parcial, sem aceite.** Na criação, [encontros em nível](../Assets/Urbanworks/Application/RoadConnections.cs) dividem os eixos em uma transação. O [recorte](../Assets/Urbanworks/Domain/JunctionLayout.cs) reserva espaço para esquinas, T e X e a [superfície](../Assets/Urbanworks/Client/JunctionSurface.cs) é derivada na prévia e após confirmar. O arraste não subdivide vias. A detecção usa cordas com refinamento nas curvas. Faltam validar tangências, curvas próximas, perfis mistos e conflitos globais de borda. Sem migração de sobreposições antigas ou conexões operacionais. Casos automatizados e inspeção em Play das novas prévias pendentes.
+
+**U06 · Interação parcial (13/12/2026).** [Câmera](../Assets/Urbanworks/Client/CameraGestures.cs) com perspectiva e planta, deslocamento, órbita e zoom ancorado no cursor. [Ponteiro](../Assets/Urbanworks/Client/RoadPointer.cs) com realce, largura e encaixe. Ao atravessar duas ruas em nível, esperar dois X antes do clique, sem alterar a rede. Confirmar, desfazer e revisar um nó com a câmera girada. O C# compilou externamente com referências da Unity 6000.7.0f1, sem erros ou avisos. Shader, gestos e resultado visual aguardam Play. A prévia é uma sobreposição sobre a malha atual. Travessias de pedestres e movimentos operacionais continuam fora dessa entrega.
+
+**U05/U06 · Guias e marcadores (13/12/2026).** Os anéis recebem núcleo claro, halo de contato e feixe atenuado em perspectiva. As marcas menores têm três pontos. Com guias ativas, testar uma segunda rua ao lado de uma reta oblíqua, conferir a distância entre eixos e iniciar um ramal perpendicular. O encaixe direto no nó ou eixo tem precedência. Em B-05, testar duas vias de 12 m a 11 m e 12 m entre eixos. Espera-se recusa no primeiro caso e contato admitido no segundo. A verificação cobre os retângulos de trechos retos após recorte, sem validar o interior das junções, curvas próximas ou desníveis. C# compilado externamente sem erros ou avisos. Casos automatizados e inspeção visual desta rodada pendentes.
+
+**U06 · Encaixe de precisão (13/12/2026).** Com o ímã ativo, aproximar o cursor de um nó intermediário ou do ponto a meia distância do eixo. O segundo é uma referência virtual até confirmar. Testar uma via de 200 m com ramal central e uma curva de três subdivisões, onde metade do comprimento difere dos nós internos. Conferir o ID da passagem em T e X (B-08). Ao chegar com uma reta em outra reta, a sugestão de 45° ou 90° cede à posição do nó ou do meio. Conferir a saída diagonal em relação à tangente local. C# compilado externamente, sem execução dos casos ou inspeção em Play nesta rodada.
+
+**U05/U06 · Diagnóstico espacial em planta (13/12/2026).** [RoadFootprint](../Assets/Urbanworks/Domain/RoadFootprint.cs) substitui o teste exclusivo de retas. A criação e o movimento verificam a largura total dos trechos editados contra a rede proposta. A validação e a malha compartilham as seções já aparadas. O recorte de células convexas localiza a primeira invasão e admite contato de bordas. A prévia exibe X, legenda e orientação para afastar os eixos. Em B-05, ensaiar uma curva de 12 m cuja distância mínima ao eixo reto de outra via de 12 m seja 10 m e repetir com 13 m. Esperam-se recusa sem mutação e aceitação, respectivamente. C# compilado externamente sem avisos ou erros. Casos automatizados e Play pendentes. A aproximação depende da amostragem. Não cobre a superfície interna das junções, autointerseções de um mesmo trecho ou volumes em desnível.
+
+**Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
+
+**Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.
+
+**HUD do laboratório.** A barra Infrastructure, Operations, Analytics e Governance e o dock Roads estão no cliente. O catálogo lê as famílias USA. Apenas vias permitem desenho. As demais categorias e modos são reservados. Integração visual e mudança de idioma aguardam conferência manual em Play.
+
+**Próximas evidências.** Conferir terreno inteiro, órbita, guias, zoom e manutenção da medida numa curva. Verificar 350 m em quatro partes de 87,5 m, desfazer em um passo e confirmar ausência de quina. Validar os [casos quantitativos](../Tools/Urbanworks.Model.Checks/Program.cs). Em Play, conectar duas vias, mover a ponta compartilhada, cancelar, confirmar, desfazer, refazer e reabrir. Nenhuma dessas verificações foi executada nesta rodada.
+
+## 2. Sequência proposta dentro dos marcos existentes
+
+| Entrega | Dependência e resultado verificável |
+|---|---|
+| U01 · Laboratório | Em preparação. Abrir a cena, projetar o cursor e verificar a mesma distância em diferentes níveis de zoom. |
+| U02 · Traçado | Medir por comprimento de arco, validar bordas e separar greide de planta. Dividir 350 m livres em quatro partes iguais sem quina. |
+| U03 · Rede física | Identidades persistentes, histórico e transações. Mover uma ponta compartilhada atualiza os braços juntos. Recusar sem consumir IDs definitivos. Reabrir o mesmo estado. |
+| U04 · Seções | Interpretar faixas, sentidos, calçadas e canteiros do catálogo. Uma troca de perfil recalcula a área ocupada e as transições vizinhas. |
+| U05 · Junções | Construir T, X, esquina, bifurcação e passagem em nível. Verificar perfis mistos, ângulos agudos, separação de bordas e cruzamento sobre nó existente. |
+| U06 · Interação | Expor a rede pelo mouse, com seleção, alças, cotas, confirmação, cancelamento e consequências. Manter as ferramentas utilizáveis a cada entrega anterior. |
+| U07 · Terreno | Relevo de teste e validação volumétrica. Escalonar estruturas elevadas e subterrâneas conforme os marcos, com terreno real na Fase 3.5. |
+| U08 · Quarteirão | Lotes livres, recuos, frentes, acessos e implantação configurável. Avaliar a demonstração do [Modelo §12.9](02-modelo-de-produto.md). Reservar garagens subterrâneas para a Fase 4. |
+| U09 · Operação | Derivar movimentos e restrições da rede física. A Fase 2 prepara os dados. A operação inicia na Fase 3. |
+| U10 · Mobilidade | Medir demanda agregada, oferta, filas, transferências e demanda não atendida. Modelos e calibração seguem abertos. |
+| U11 · Integração | Relacionar acessibilidade, atividade econômica e efeitos sociais respeitando a autoridade dos 13 sistemas e o mínimo jogável do EA. |
+
+A numeração U organiza dependências locais. As fases oficiais, os portões de aceite e o recorte de lançamento permanecem no [roadmap](roadmap-de-desenvolvimento.md). O terreno, as parcelas e os contratos de acesso precisam ser considerados já no projeto do eixo. Uma entrega parcial não antecipa o aceite de uma fase.
+
+## 3. Evidência por incremento
+
+Registrar versão, cenário, entrada, resultado esperado, observado, regressões e pendências. Separar verificação de domínio, integração Unity e avaliação visual. Usar os [casos de regressão](planos/registro-de-bugs-editor-viario.md) quando a capacidade correspondente existir. Medir antes de otimizar. Não usar resultados de outra base como evidência.
+
+## 4. Decisões em aberto
+
+Consultar as divergências do roadmap, as [pendências de desempenho](decisoes/0003-pendencias-fase2.md) e a [matriz de propriedade](referencias/matriz-de-propriedade-de-dados.md). Permanecem em avaliação a tecnologia definitiva do HUD, a renderização, o orçamento por plataforma e a persistência. Não há meta de FPS, população ou precisão calibrada nesta entrega.

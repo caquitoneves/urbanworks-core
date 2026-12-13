@@ -1,0 +1,18 @@
+{
+  "note": "Minimal archetype catalog for Phase 1. Categories are functional labels for the game, not legal classes.",
+  "archetypes": [
+    { "id": "single-family-detached", "name": "Single-Family Detached House", "category": "Single-Family Detached",
+      "standard": "standard", "floors": 2, "unitsPerFloor": 1, "multiStoryUnits": true, "unitKind": "residential", "efficiency": 0.85,
+      "parkingKind": "integrated", "parkingSpacesPerUnit": 2, "zones": ["R-1"],
+      "note": "Attached two-car garage." },
+    { "id": "garden-apartments", "name": "Garden Apartments", "category": "Multifamily",
+      "standard": "economic", "floors": 3, "unitsPerFloor": 4, "unitKind": "residential", "efficiency": 0.8,
+      "parkingKind": "lateral", "parkingSpacesPerUnit": 1.5, "zones": ["R-3", "MU"],
+      "note": "Walk-up apartments with a side parking lot." },
+    { "id": "mixed-use-midrise", "name": "Mixed-Use Mid-Rise", "category": "Apartment Building",
+      "standard": "standard", "floors": 5, "unitsPerFloor": 4, "unitKind": "residential", "efficiency": 0.8,
+      "groundFloorKind": "commercial", "groundFloorSector": "retail",
+      "parkingKind": "underground", "parkingSpacesPerUnit": 1, "zones": ["MU", "C-1"],
+      "note": "Retail at street level, apartments above, underground garage." }
+  ]
+}

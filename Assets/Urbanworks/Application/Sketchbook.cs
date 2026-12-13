@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using Urbanworks.Domain;
+
+namespace Urbanworks.Application
+{
+    // Uma proposta pertence à sessão e à revisão que a produziu. Seus IDs são
+    // tentativos até Commit. Undo não devolve IDs ao contador.
+    public sealed partial class Sketchbook
+    {
+        private readonly Dictionary<string,Band[]> profiles;
+        public JunctionLayout Layout {get;private set;}
+        public Sketchbook(IReadOnlyDictionary<string,Band[]> catalog=null)
+        {
+            if(catalog!=null)
+            {
+                profiles=new Dictionary<string,Band[]>();
+                foreach(var pair in catalog)
+                    profiles[pair.Key]=Array.ConvertAll(pair.Value,b=>new Band{kind=b.kind,direction=b.direction,width=b.width});
+            }
+            JunctionLayout.TryPlan(Array.Empty<PhysicalRoad>(),out var empty,out _,profiles);
+            Layout=empty;
+        }
+
+        public sealed class Change
+        {
+            internal readonly Sketchbook Owner;
+            internal JunctionLayout Proposed;
+            public int Rebuilt {get;}
+            public long BuildTicks {get;}
+            internal readonly long Version, NextNode;
+            internal readonly PhysicalRoad[] Before;
+            public IReadOnlyList<PhysicalRoad> After { get; }
+            public IReadOnlyList<IReadOnlyList<JunctionLayout.Arm>> Junctions {get;}
+            internal Change(Sketchbook owner,PhysicalRoad[] before,PhysicalRoad[] after,long next,
+                List<IReadOnlyList<JunctionLayout.Arm>> junctions,JunctionLayout layout)
+            {
+                Proposed=layout;Rebuilt=layout.Rebuilt;BuildTicks=layout.BuildTicks;
+                Owner=owner;Version=owner.Revision;Before=before;
+                Junctions=junctions.AsReadOnly();After=Array.AsReadOnly(after);NextNode=next;
+            }
+        }
+
+        private sealed class Junction
+        {
+            public readonly Point Point;
+            public readonly double Height;
+            public readonly HashSet<long> Arms=new HashSet<long>();
+            public Junction(Point point,double height){Point=point;Height=height;}
+        }
+
+        private readonly Dictionary<long,Junction> ends=new Dictionary<long,Junction>();
+        private readonly Dictionary<long,int> slots=new Dictionary<long,int>();
+        private readonly List<PhysicalRoad> roads=new List<PhysicalRoad>();
+        private readonly List<Change> history=new List<Change>();
+        private int cursor;
+        private long nextNode=1,nextRoad=1;
+        public long Revision {get; private set;}
+        public int Count=>roads.Count;
+        public bool CanUndo=>cursor>0;
+        public bool CanRedo=>cursor<history.Count;
+        public PhysicalRoad this[int index]=>roads[index];
+        public int Degree(long id)=>ends.TryGetValue(id,out var node)?node.Arms.Count:0;
+
+        public long NearestEndpoint(Point point,double height,double radius,out Point snapped)
+        {
+            snapped=point;
+            long best=0;
+            double limit=radius*radius;
+            foreach(var pair in ends)
+            {
+                var node=pair.Value;
+                if(Math.Abs(node.Height-height)>1e-6)continue;
+                var delta=node.Point-point;
+                double distance=delta.Dot(delta);
+                if(distance>limit || (distance==limit && best!=0 && pair.Key>best))continue;
+                limit=distance;best=pair.Key;snapped=node.Point;
+            }
+            return best;
+        }
+
+        private static long[] Allocate(Alignment path,long a,long b,ref long next,PhysicalRoad previous=null)
+        {
+            var ids=new long[path.Spans.Count+1];
+            ids[0]=a;
+            ids[ids.Length-1]=b;
+            for(int i=1;i<ids.Length-1;i++)
+                ids[i]=previous!=null && previous.NodeIds.Count==ids.Length?previous.NodeIds[i]:next++;
+            return ids;
+        }
+
+        // Coincidência das tangentes na mesma direção cria braços sobrepostos.
+        private bool Overlap(long node,Point direction,long except=0)
+        {
+            if(!ends.TryGetValue(node,out var joint))return false;
+            foreach(long id in joint.Arms)
+                if(id!=except && (roads[slots[id]].Outward(node)-direction).Length<1e-8)return true;
+            return false;
+        }
+
+        private long ConnectionId(Point point,double height)
+        {
+            long id=NearestEndpoint(point,height,0,out _);
+            if(id!=0)return id;
+            foreach(var road in roads)
+                for(int i=1;i<road.NodeIds.Count-1;i++)
+                    if((road.Position(i)-point).Length<1e-8 && Math.Abs(road.Elevation(i)-height)<1e-6)
+                        return road.NodeIds[i];
+            return 0;
+        }
+
+        public Change Propose(string profile,Alignment path,out string error)
+            =>Propose(profile,path,out error,out _);
+
+        public Change Propose(string profile,Alignment path,out string error,out RoadOverlap? conflict)
+        {
+            conflict=null;
+            error="Perfil ou traçado inválido";
+            if(path==null || string.IsNullOrWhiteSpace(profile))return null;
+            long next=nextNode;
+            long a=ConnectionId(path.Start,path.Grade.StartHeight);
+            long b=ConnectionId(path.End,path.Grade.EndHeight);
+            if(a==0)a=next++;
+            if(b==0)b=next++;
+            if(a==b || Overlap(a,path.TangentAt(0)) || Overlap(b,path.TangentAt(1)*-1))
+            {error="Saída já ocupada";return null;}
+            return SplitAtCrossings(profile,path,a,b,next,out error,out conflict);
+        }
+
+        public Change Move(long node,Point target,out string error)
+            =>Move(node,target,out error,out _);
+
+        public Change Move(long node,Point target,out string error,out RoadOverlap? conflict)
+        {
+            conflict=null;
+            error="Ponta indisponível";
+            if(!target.Finite || !ends.TryGetValue(node,out var anchor))return null;
+            if((target-anchor.Point).Length<1e-6)return null;
+            if(NearestEndpoint(target,anchor.Height,1e-6,out _)!=0)
+            {error="A fusão requer uma junção";return null;}
+
+            var arms=new List<long>(anchor.Arms);
+            arms.Sort();
+            var before=new PhysicalRoad[arms.Count];
+            var after=new PhysicalRoad[arms.Count];
+            long next=nextNode;
+            for(int i=0;i<arms.Count;i++)
+            {
+                var road=roads[slots[arms[i]]];
+                if(!road.MoveEndpoint(node,target,out var path,out error))return null;
+                var ids=Allocate(path,road.StartId,road.EndId,ref next,road);
+                var moved=new PhysicalRoad(road.Id,road.ProfileId,path,ids);
+                long other=node==road.StartId?road.EndId:road.StartId;
+                if(Overlap(other,moved.Outward(other),road.Id))
+                {error="Saída já ocupada";return null;}
+                for(int j=0;j<i;j++)
+                    if((after[j].Outward(node)-moved.Outward(node)).Length<1e-8)
+                    {error="Saída já ocupada";return null;}
+                before[i]=road;after[i]=moved;
+            }
+            error="";
+            // Arrastar preserva a topologia. A subdivisão é exclusiva da criação.
+            for(int i=0;i<after.Length;i++)
+            {
+                foreach(var other in roads)
+                    if(!anchor.Arms.Contains(other.Id) && NewContact(after[i],other))
+                    {error="O movimento criaria outro cruzamento";return null;}
+                for(int j=0;j<i;j++)
+                    if(NewContact(after[i],after[j]))
+                    {error="O movimento criaria outro cruzamento";return null;}
+            }
+            return CheckedChange(before,after,next,out error,0,out conflict);
+        }
+
+        private void Link(PhysicalRoad road)
+        {
+            void Attach(long id,Point point,double height)
+            {
+                if(!ends.TryGetValue(id,out var node))ends.Add(id,node=new Junction(point,height));
+                node.Arms.Add(road.Id);
+            }
+            Attach(road.StartId,road.Path.Start,road.Path.Grade.StartHeight);
+            Attach(road.EndId,road.Path.End,road.Path.Grade.EndHeight);
+        }
+
+        private void Unlink(PhysicalRoad road)
+        {
+            void Detach(long id)
+            {
+                if(ends[id].Arms.Remove(road.Id) && ends[id].Arms.Count==0)ends.Remove(id);
+            }
+            Detach(road.StartId);
+            Detach(road.EndId);
+        }
+
+        // Primeiro vêm as substituições com ID preservado, depois os novos
+        // trechos. Desfazer remove só o sufixo da operação e restaura os originais.
+        private void Apply(Change change,bool forward)
+        {
+            int existing=change.Before.Length;
+            if(!forward)
+                for(int i=change.After.Count-1;i>=existing;i--)
+                {
+                    var road=change.After[i];
+                    Unlink(road);slots.Remove(road.Id);roads.RemoveAt(roads.Count-1);
+                }
+            for(int i=0;i<existing;i++)Unlink(roads[slots[change.Before[i].Id]]);
+            for(int i=0;i<existing;i++)
+            {
+                var road=forward?change.After[i]:change.Before[i];
+                roads[slots[road.Id]]=road;
+                Link(road);
+            }
+            if(forward)
+                for(int i=existing;i<change.After.Count;i++)
+                {
+                    var road=change.After[i];
+                    slots.Add(road.Id,roads.Count);roads.Add(road);Link(road);
+                }
+            if(forward && change.Proposed!=null)Layout=change.Proposed;
+            else
+            {
+                if(!JunctionLayout.TryPlan(roads,out var restored,out string error,profiles,Layout))
+                    throw new InvalidOperationException(error);
+                Layout=restored;
+            }
+            change.Proposed=null;
+            Revision++;
+        }
+
+        public bool Commit(Change change)
+        {
+            if(change==null || change.Owner!=this || change.Version!=Revision)return false;
+            Apply(change,true);
+            history.RemoveRange(cursor,history.Count-cursor);
+            history.Add(change);cursor++;
+            nextNode=change.NextNode;
+            nextRoad+=change.After.Count-change.Before.Length;
+            return true;
+        }
+
+        public void Undo(){if(CanUndo)Apply(history[--cursor],false);}
+        public void Redo(){if(CanRedo)Apply(history[cursor++],true);}
+    }
+}

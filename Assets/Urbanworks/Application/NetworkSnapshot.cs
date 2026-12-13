@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using Urbanworks.Domain;
+
+namespace Urbanworks.Application
+{
+    public sealed partial class Sketchbook
+    {
+        private const int Magic=0x31525755; // UWR1, little endian
+        public const int MaxFileBytes=64*1024*1024;
+        private const int ChecksumBytes=32;
+
+        // Apenas estado confirmado. Amostras, materiais e pilhas de edição
+        // ficam fora do arquivo. Um leitor novo reconstrói o índice de pontas.
+        public byte[] Save()
+        {
+            using var stream=new MemoryStream();
+            using var w=new BinaryWriter(stream,Encoding.UTF8,true);
+            w.Write(Magic);
+            w.Write(nextRoad);w.Write(nextNode);w.Write(roads.Count);
+            void WritePoint(Point p){w.Write(p.X);w.Write(p.Z);}
+            foreach(var road in roads)
+            {
+                var path=road.Path;
+                w.Write(road.Id);
+                w.Write(road.ProfileId);
+                w.Write(path.Width);
+                WritePoint(path.Start);WritePoint(path.Control);WritePoint(path.End);
+                w.Write(path.Grade.StartHeight);w.Write(path.Grade.EndHeight);
+                w.Write(path.Grade.StartSlope);w.Write(path.Grade.EndSlope);
+                w.Write(road.NodeIds.Count);
+                foreach(long id in road.NodeIds)w.Write(id);
+                if(stream.Length>MaxFileBytes-ChecksumBytes)throw new InvalidDataException("Rede muito grande.");
+            }
+            w.Flush();
+            using var sha=SHA256.Create();
+            var checksum=sha.ComputeHash(stream.GetBuffer(),0,(int)stream.Length);
+            w.Write(checksum);w.Flush();
+            return stream.ToArray();
+        }
+
+        public static Sketchbook Open(byte[] bytes,IReadOnlyDictionary<string,Band[]> catalog=null)
+        {
+            if(bytes==null || bytes.Length<24+ChecksumBytes || bytes.Length>MaxFileBytes)
+                throw new InvalidDataException("Tamanho de arquivo inválido.");
+            int size=bytes.Length-ChecksumBytes;
+            using var sha=SHA256.Create();
+            byte[] digest=sha.ComputeHash(bytes,0,size);
+            for(int i=0;i<digest.Length;i++)
+                if(bytes[size+i]!=digest[i])throw new InvalidDataException("Arquivo incompleto ou alterado.");
+            using var stream=new MemoryStream(bytes,0,size,false);
+            using var r=new BinaryReader(stream,new UTF8Encoding(false,true));
+            if(r.ReadInt32()!=Magic)throw new InvalidDataException("Versão de rede desconhecida.");
+            var city=new Sketchbook(catalog) { nextRoad=r.ReadInt64(),nextNode=r.ReadInt64() };
+            int count=r.ReadInt32();
+            if(count<0 || count>size/100 || city.nextRoad<=0 || city.nextNode<=0 ||
+                city.nextRoad==long.MaxValue || city.nextNode>long.MaxValue-8193)
+                throw new InvalidDataException("Contadores inválidos.");
+            var interior=new HashSet<long>();
+            var positions=new Dictionary<(double,double,double),long>();
+            Point ReadPoint()=>new Point(r.ReadDouble(),r.ReadDouble());
+            for(int i=0;i<count;i++)
+            {
+                long roadId=r.ReadInt64();
+                string profile=r.ReadString();
+                double width=r.ReadDouble();
+                Point a=ReadPoint(),control=ReadPoint(),b=ReadPoint();
+                var grade=new VerticalProfile(r.ReadDouble(),r.ReadDouble(),r.ReadDouble(),r.ReadDouble());
+                if(!Alignment.TryCreate(a,control,b,width,grade,out var path,out string reason))
+                    throw new InvalidDataException(reason);
+                int n=r.ReadInt32();
+                if(n!=path.Spans.Count+1 || city.slots.ContainsKey(roadId) || roadId>=city.nextRoad)
+                    throw new InvalidDataException("Identidade ou divisão incompatível.");
+                long[] ids=new long[n];
+                for(int k=0;k<n;k++)
+                {
+                    long id=ids[k]=r.ReadInt64();
+                    if(id<=0 || id>=city.nextNode || interior.Contains(id))
+                        throw new InvalidDataException("Nó inválido.");
+                    if(k>0 && k<n-1)
+                    {
+                        if(city.ends.ContainsKey(id))throw new InvalidDataException("Passagem usada como ponta.");
+                        interior.Add(id);
+                    }
+                }
+                var road=new PhysicalRoad(roadId,profile,path,ids);
+                void Validate(long id,Point p,double h)
+                {
+                    if(city.ends.TryGetValue(id,out var joint) &&
+                        (joint.Point.X!=p.X || joint.Point.Z!=p.Z || joint.Height!=h))
+                        throw new InvalidDataException("Posições incompatíveis para a mesma ponta.");
+                    var key=(p.X,p.Z,h);
+                    if(positions.TryGetValue(key,out long other) && other!=id ||
+                        city.Overlap(id,road.Outward(id)))
+                        throw new InvalidDataException("Ponta ou saída duplicada.");
+                    positions[key]=id;
+                }
+                Validate(road.StartId,a,grade.StartHeight);
+                Validate(road.EndId,b,grade.EndHeight);
+                city.slots.Add(roadId,i);
+                city.roads.Add(road);
+                city.Link(road);
+            }
+            if(stream.Position!=size)throw new InvalidDataException("Conteúdo inesperado.");
+            if(!JunctionLayout.TryPlan(city.roads,out var layout,out string issue,city.profiles))
+                throw new InvalidDataException(issue);
+            city.Layout=layout;
+            return city;
+        }
+    }
+}

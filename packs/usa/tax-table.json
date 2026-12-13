@@ -1,0 +1,45 @@
+{
+  "note": "Default (national template) rates; state profiles override them. Rates are fractions. Who levies, who collects and who receives are separate: the county may assess and collect the property tax and distribute it among the city, the school district and special districts. Federal taxes never count as municipal revenue; federal and state money reaches the city as transfers.",
+  "jurisdictions": [
+    { "id": "federal", "name": "Federal Government", "level": "federal" },
+    { "id": "state", "name": "State Government", "level": "state" },
+    { "id": "county", "name": "County", "level": "county" },
+    { "id": "city", "name": "City", "level": "municipal" },
+    { "id": "school-district", "name": "Independent School District", "level": "schoolDistrict" },
+    { "id": "special-district", "name": "Special District", "level": "specialDistrict", "note": "Placeholder for water, fire, library, transit and similar districts." }
+  ],
+  "revenues": [
+    { "id": "federal-income-tax", "name": "Federal Income Tax", "kind": "tax", "base": "income", "leviedBy": "federal", "collectedBy": "federal",
+      "rate": 0.22, "beneficiaries": [ { "jurisdiction": "federal", "share": 1.0 } ],
+      "note": "Illustrative single marginal rate. Not municipal revenue." },
+    { "id": "federal-grants", "name": "Federal Grants", "kind": "transfer", "base": "intergovernmental", "leviedBy": "federal", "collectedBy": "federal",
+      "rate": null, "beneficiaries": [ { "jurisdiction": "city", "share": 1.0 } ],
+      "note": "Intergovernmental transfer (infrastructure, housing, community development). Amount is decided in Phase 3." },
+    { "id": "state-income-tax", "name": "State Income Tax", "kind": "tax", "base": "income", "leviedBy": "state", "collectedBy": "state",
+      "rate": 0.05, "beneficiaries": [ { "jurisdiction": "state", "share": 1.0 } ],
+      "note": "Not every state has one; profiles disable it." },
+    { "id": "state-sales-tax", "name": "State Sales Tax", "kind": "tax", "base": "sales", "leviedBy": "state", "collectedBy": "state",
+      "rate": 0.04, "beneficiaries": [ { "jurisdiction": "state", "share": 0.8 }, { "jurisdiction": "city", "share": 0.2 } ],
+      "note": "Illustrative revenue sharing: part of the state sales tax is returned to the city." },
+    { "id": "state-transfers", "name": "State Transfers", "kind": "transfer", "base": "intergovernmental", "leviedBy": "state", "collectedBy": "state",
+      "rate": null, "beneficiaries": [ { "jurisdiction": "city", "share": 1.0 } ] },
+    { "id": "state-school-aid", "name": "State School Aid", "kind": "transfer", "base": "intergovernmental", "leviedBy": "state", "collectedBy": "state",
+      "rate": null, "beneficiaries": [ { "jurisdiction": "school-district", "share": 1.0 } ],
+      "note": "Goes to the school district, not to the city." },
+    { "id": "property-tax", "name": "Property Tax", "kind": "tax", "base": "property", "leviedBy": "city", "collectedBy": "county",
+      "rate": 0.01,
+      "beneficiaries": [
+        { "jurisdiction": "school-district", "share": 0.5 },
+        { "jurisdiction": "city", "share": 0.3 },
+        { "jurisdiction": "county", "share": 0.15 },
+        { "jurisdiction": "special-district", "share": 0.05 }
+      ],
+      "note": "Combined effective rate on assessed value. Shares are illustrative: half funds the school district, which is not a city expense." },
+    { "id": "municipal-sales-tax", "name": "Municipal Sales Tax", "kind": "tax", "base": "sales", "leviedBy": "city", "collectedBy": "state",
+      "rate": 0.01, "beneficiaries": [ { "jurisdiction": "city", "share": 1.0 } ],
+      "note": "Local add-on collected by the state together with the state sales tax and remitted to the city." },
+    { "id": "fees-licenses", "name": "Fees & Licenses", "kind": "fee", "base": "activity", "leviedBy": "city", "collectedBy": "city",
+      "rate": null, "beneficiaries": [ { "jurisdiction": "city", "share": 1.0 } ],
+      "note": "Business licenses, building permits, inspections. Charged per service, no rate." }
+  ]
+}

@@ -1,0 +1,31 @@
+shader_type canvas_item;
+render_mode unshaded;
+
+// A primeira leitura captura o fundo. Os painéis seguintes usam a mesma cópia.
+uniform sampler2D backdrop : hint_screen_texture, repeat_disable, filter_linear;
+uniform vec2 extent;
+uniform float blur = 1.0;
+varying vec2 local;
+
+void vertex() {
+    local = VERTEX;
+}
+
+void fragment() {
+    vec2 px = SCREEN_PIXEL_SIZE * blur;
+    vec3 scene = texture(backdrop, SCREEN_UV).rgb * 0.12;
+    // Amostras em espiral com raio limitado ao entorno do painel.
+    for (int i=0; i<16; i++) {
+        float a = float(i) * 2.399963;
+        vec2 offset = vec2(cos(a),sin(a)) * sqrt(float(i)+0.5) * 2.35;
+        scene += texture(backdrop, SCREEN_UV + px * offset).rgb * 0.055;
+    }
+    float y = clamp(local.y/max(extent.y,1.0),0.0,1.0);
+    vec2 q = abs(local-extent*0.5)-extent*0.5+16.0;
+    float edge = length(max(q,vec2(0.0))) + min(max(q.x,q.y),0.0)-16.0;
+    // Tinta da referência: rgba(38,29,22,.64), levemente mais clara no topo.
+    vec3 tint = mix(vec3(.176,.137,.106),vec3(.149,.114,.086),y);
+    vec3 base = scene*.36 + tint*.64;
+    float rim = smoothstep(-1.6,-.2,edge) * mix(.38,.10,y);
+    COLOR = vec4(base+vec3(rim),COLOR.a);
+}

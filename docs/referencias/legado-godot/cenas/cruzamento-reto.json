@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 2,
+  "generator": "Urbanworks.Core",
+  "geoOrigin": null,
+  "region": null,
+  "terrain": {
+    "kind": "flat",
+    "elevation": 0,
+    "attachment": null
+  },
+  "ids": {
+    "nextRoad": 7,
+    "nextNode": 6,
+    "nextLot": 1,
+    "nextBuilding": 1,
+    "nextUnit": 1,
+    "nextEstablishment": 1,
+    "nextParking": 1
+  },
+  "lotRules": {
+    "minArea": 125,
+    "minFrontageLength": 5,
+    "frontSetback": 3,
+    "sideSetback": 1.5,
+    "backSetback": 2,
+    "frontageTolerance": 0.5
+  },
+  "roadProfiles": [
+    {
+      "id": "local-mao-dupla",
+      "name": "Rua local de m\u00E3o dupla",
+      "speedLimitKmh": 40,
+      "capacityPerLane": 800,
+      "minCurveRadius": 12,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 3,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 3,
+          "direction": "None"
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "position": [
+        -60,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "position": [
+        60,
+        0
+      ]
+    },
+    {
+      "id": 3,
+      "position": [
+        0,
+        -60
+      ]
+    },
+    {
+      "id": 4,
+      "position": [
+        0,
+        60
+      ]
+    },
+    {
+      "id": 5,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "roads": [
+    {
+      "id": 3,
+      "profile": "local-mao-dupla",
+      "start": 1,
+      "end": 5,
+      "curve": [
+        [
+          -60,
+          0
+        ],
+        [
+          -40,
+          0
+        ],
+        [
+          -20,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": 4,
+      "profile": "local-mao-dupla",
+      "start": 5,
+      "end": 2,
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          20,
+          0
+        ],
+        [
+          40,
+          0
+        ],
+        [
+          60,
+          0
+        ]
+      ]
+    },
+    {
+      "id": 5,
+      "profile": "local-mao-dupla",
+      "start": 3,
+      "end": 5,
+      "curve": [
+        [
+          0,
+          -60
+        ],
+        [
+          0,
+          -40
+        ],
+        [
+          0,
+          -20
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": 6,
+      "profile": "local-mao-dupla",
+      "start": 5,
+      "end": 4,
+      "curve": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          20
+        ],
+        [
+          0,
+          40
+        ],
+        [
+          0,
+          60
+        ]
+      ]
+    }
+  ],
+  "lots": [],
+  "construction": {
+    "buildings": [],
+    "units": [],
+    "establishments": [],
+    "parking": []
+  }
+}

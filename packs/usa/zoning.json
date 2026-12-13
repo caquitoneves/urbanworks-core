@@ -1,0 +1,21 @@
+{
+  "note": "Generic Euclidean zoning, illustrative. There is no national zoning table in the US; real codes are local. Values in meters (feet in README.md). lotRules apply to every lot in Phase 1; district setbacks and limits apply per lot from Phase 2 (Lot Layout).",
+  "lotRules": {
+    "minArea": 232.26,
+    "minFrontageLength": 7.62,
+    "frontageTolerance": 0.5,
+    "setbacks": { "front": 6.1, "side": 1.52, "back": 6.1 }
+  },
+  "districts": [
+    { "id": "R-1", "name": "Single-Family Residential", "category": "residential", "allowedUses": ["residential"],
+      "maxFloors": 3, "maxLotCoverage": 0.4, "minLotArea": 464.52, "setbacks": { "front": 7.62, "side": 1.52, "back": 6.1 } },
+    { "id": "R-3", "name": "Multifamily Residential", "category": "residential", "allowedUses": ["residential"],
+      "maxFloors": 4, "maxLotCoverage": 0.5, "minLotArea": 557.42, "setbacks": { "front": 6.1, "side": 3.05, "back": 6.1 } },
+    { "id": "C-1", "name": "Neighborhood Commercial", "category": "commercial", "allowedUses": ["commercial", "office"],
+      "maxFloors": 3, "maxLotCoverage": 0.7, "setbacks": { "front": 3.05, "side": 0, "back": 3.05 } },
+    { "id": "MU", "name": "Mixed Use", "category": "mixedUse", "allowedUses": ["residential", "commercial", "office"],
+      "maxFloors": 6, "maxLotCoverage": 0.8, "setbacks": { "front": 0, "side": 0, "back": 3.05 } },
+    { "id": "I-1", "name": "Light Industrial", "category": "industrial", "allowedUses": ["industrial", "office"],
+      "maxFloors": 3, "maxLotCoverage": 0.6, "setbacks": { "front": 7.62, "side": 3.05, "back": 6.1 } }
+  ]
+}

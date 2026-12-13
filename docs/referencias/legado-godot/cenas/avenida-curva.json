@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "generator": "Urbanworks.Core",
+  "geoOrigin": null,
+  "region": null,
+  "terrain": {
+    "kind": "flat",
+    "elevation": 0,
+    "attachment": null
+  },
+  "ids": {
+    "nextRoad": 2,
+    "nextNode": 3,
+    "nextLot": 1,
+    "nextBuilding": 1,
+    "nextUnit": 1,
+    "nextEstablishment": 1,
+    "nextParking": 1
+  },
+  "lotRules": {
+    "minArea": 125,
+    "minFrontageLength": 5,
+    "frontSetback": 3,
+    "sideSetback": 1.5,
+    "backSetback": 2,
+    "frontageTolerance": 0.5
+  },
+  "roadProfiles": [
+    {
+      "id": "avenida-canteiro",
+      "name": "Avenida com canteiro central",
+      "speedLimitKmh": 60,
+      "capacityPerLane": 1800,
+      "minCurveRadius": 30,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 4,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "Median",
+          "width": 4,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "BikeLane",
+          "width": 2,
+          "direction": "None"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 4,
+          "direction": "None"
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "position": [
+        -130,
+        -10
+      ]
+    },
+    {
+      "id": 2,
+      "position": [
+        130,
+        -10
+      ]
+    }
+  ],
+  "roads": [
+    {
+      "id": 1,
+      "profile": "avenida-canteiro",
+      "start": 1,
+      "end": 2,
+      "curve": [
+        [
+          -130,
+          -10
+        ],
+        [
+          -45,
+          20
+        ],
+        [
+          45,
+          20
+        ],
+        [
+          130,
+          -10
+        ]
+      ]
+    }
+  ],
+  "lots": [],
+  "construction": {
+    "buildings": [],
+    "units": [],
+    "establishments": [],
+    "parking": []
+  }
+}

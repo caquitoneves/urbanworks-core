@@ -1,0 +1,17 @@
+# Decisões arquiteturais (ADRs)
+
+Decisões técnicas aprovadas. Cada ADR registra contexto, decisão, consequências e situação. **Um ADR aceito não é
+alterado em silêncio:** uma atualização fica numa seção própria e datada, e uma decisão que substitua outra registra a
+relação nos dois documentos.
+
+| ADR | Decisão | Situação |
+|---|---|---|
+| [0001](0001-dotnet-10.md) | .NET 10 em vez de .NET 8 | Escopo limitado pelo ADR 0006 |
+| [0002](0002-terreno-real.md) | Globo e terreno real na v1 | Aceita (11/12/2026) |
+| [0003](0003-desempenho-e-escalabilidade.md) | Desempenho adaptativo e escalabilidade | Aceita (11/12/2026) |
+| [0003 — pendências](0003-pendencias-fase2.md) | Anexo do 0003: lacunas a resolver na Fase 2 (não é um ADR) | Nota de pendências |
+| [0004](0004-pacote-usa.md) | Pacote regional dos EUA como validação da Fase 1 | Aceita (12/12/2026) |
+| [0005](0005-validade-geometrica-e-viabilidade-viaria.md) | Validade geométrica separada de viabilidade viária; 10° provisório | Aceita (12/12/2026) |
+| [0006](0006-unity.md) | Unity e domínio C# independente | Direção de plataforma, 13/12/2026 |
+
+Os registros originais mantêm seu contexto histórico. Para a plataforma atual, aplicar a atualização 0006. A próxima numeração é 0007.

@@ -1,0 +1,12 @@
+{
+  "id": "generic",
+  "name": "Generic US State",
+  "illustrative": true,
+  "note": "Plausible profile, not a real state. It does not represent Ohio, Texas or any other state, nor the statistical average of the 50 states. Moderate property tax, a state sales tax and school funding shared between local property tax and state aid. Gameplay parameters for technical validation.",
+  "schoolFunding": "hybrid",
+  "rates": {
+    "property-tax": 0.010,
+    "state-sales-tax": 0.040,
+    "state-income-tax": 0.05
+  }
+}

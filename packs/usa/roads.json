@@ -1,0 +1,753 @@
+{
+  "note": "US-First reference catalog: an initial sample, not the limit of the catalog. 'family' organizes catalog navigation (like INF-01 to INF-04 of the infrastructure master catalog) and is not a functional classification. 'dimensions: Experimental' means the total widths follow the restructuring brief while internal composition, speeds, capacities and minimum radii are provisional test parameters with no technical source yet. 'icon' names a presentation pictogram supplied with the game (ui/icons/roads); several profiles may share one. Elements run left to right looking along the road axis (P0 to P3); traffic keeps right, so right-side lanes are Forward.",
+  "profiles": [
+    {
+      "id": "alley",
+      "name": "Alley",
+      "family": "Local",
+      "dimensions": "Experimental",
+      "icon": "alley",
+      "width": 5,
+      "speedLimitKmh": 24,
+      "capacityPerLane": 300,
+      "minCurveRadius": 8,
+      "elements": [
+        {
+          "kind": "TravelLane",
+          "width": 2.5,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 2.5,
+          "direction": "Forward"
+        }
+      ],
+      "status": "Experimental",
+      "note": "Simplified representation: a narrow two-way street. A real alley gives rear and service access to lots, which the engine does not model yet."
+    },
+    {
+      "id": "suburban-street",
+      "name": "Suburban Street",
+      "family": "Local",
+      "dimensions": "Experimental",
+      "icon": "local",
+      "width": 9,
+      "speedLimitKmh": 40,
+      "capacityPerLane": 600,
+      "minCurveRadius": 10,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 1.5
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 1.5
+        }
+      ]
+    },
+    {
+      "id": "local-mao-dupla",
+      "name": "Standard Local Street",
+      "family": "Local",
+      "dimensions": "Experimental",
+      "icon": "local",
+      "width": 12,
+      "speedLimitKmh": 40,
+      "capacityPerLane": 800,
+      "minCurveRadius": 12,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 3
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 3
+        }
+      ],
+      "note": "Mesmo ID e composição das cenas de teste: saves antigos continuam válidos."
+    },
+    {
+      "id": "tree-lined-local",
+      "name": "Tree-Lined Local Street",
+      "family": "Local",
+      "dimensions": "Experimental",
+      "icon": "tree-lined",
+      "width": 14,
+      "speedLimitKmh": 40,
+      "capacityPerLane": 700,
+      "minCurveRadius": 14,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 2
+        },
+        {
+          "kind": "Verge",
+          "width": 1.5
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.5,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.5,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Verge",
+          "width": 1.5
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 2
+        }
+      ]
+    },
+    {
+      "id": "shared-street",
+      "name": "Shared Street",
+      "family": "Local",
+      "dimensions": "Experimental",
+      "icon": "alley",
+      "width": 11,
+      "speedLimitKmh": 16,
+      "capacityPerLane": 300,
+      "minCurveRadius": 10,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 1
+        },
+        {
+          "kind": "TravelLane",
+          "width": 4.5,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 4.5,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 1
+        }
+      ],
+      "status": "Experimental",
+      "note": "Simplified representation: drawn as a conventional two-way street. A real shared street needs a flush shared surface and priority rules that the engine does not model yet."
+    },
+    {
+      "id": "bike-collector",
+      "name": "Bike Collector",
+      "family": "Collector",
+      "dimensions": "Experimental",
+      "icon": "bike",
+      "width": 15,
+      "speedLimitKmh": 48,
+      "capacityPerLane": 900,
+      "minCurveRadius": 30,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 2.3
+        },
+        {
+          "kind": "BikeLane",
+          "width": 1.8,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.4,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.4,
+          "direction": "Forward"
+        },
+        {
+          "kind": "BikeLane",
+          "width": 1.8,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 2.3
+        }
+      ]
+    },
+    {
+      "id": "main-street",
+      "name": "Commercial Main Street",
+      "family": "Collector",
+      "dimensions": "Experimental",
+      "icon": "main-street",
+      "width": 18,
+      "speedLimitKmh": 40,
+      "capacityPerLane": 800,
+      "minCurveRadius": 25,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 3.3
+        },
+        {
+          "kind": "Parking",
+          "width": 2.4
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Parking",
+          "width": 2.4
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 3.3
+        }
+      ]
+    },
+    {
+      "id": "one-way-collector",
+      "name": "One-Way Collector",
+      "family": "Collector",
+      "dimensions": "Experimental",
+      "icon": "one-way",
+      "width": 15,
+      "speedLimitKmh": 48,
+      "capacityPerLane": 900,
+      "minCurveRadius": 25,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 2
+        },
+        {
+          "kind": "Parking",
+          "width": 2.4
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "BikeLane",
+          "width": 1.8,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 2.2
+        }
+      ]
+    },
+    {
+      "id": "four-lane-arterial",
+      "name": "4-Lane Arterial",
+      "family": "Arterial",
+      "dimensions": "Experimental",
+      "icon": "arterial",
+      "width": 20,
+      "speedLimitKmh": 56,
+      "capacityPerLane": 1200,
+      "minCurveRadius": 60,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 2
+        },
+        {
+          "kind": "Verge",
+          "width": 1
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.5,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.5,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.5,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.5,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Verge",
+          "width": 1
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 2
+        }
+      ]
+    },
+    {
+      "id": "five-lane-stroad",
+      "name": "5-Lane Stroad with Center Turn Lane",
+      "family": "Arterial",
+      "dimensions": "Experimental",
+      "icon": "turn-lane",
+      "width": 23,
+      "speedLimitKmh": 64,
+      "capacityPerLane": 1200,
+      "minCurveRadius": 80,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 2.2
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TurnLane",
+          "width": 4.2
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 2.2
+        }
+      ]
+    },
+    {
+      "id": "avenida-canteiro",
+      "name": "Divided Avenue",
+      "family": "Arterial",
+      "dimensions": "Experimental",
+      "icon": "divided",
+      "width": 27.2,
+      "speedLimitKmh": 60,
+      "capacityPerLane": 1800,
+      "minCurveRadius": 30,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 4
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "Median",
+          "width": 4
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "BikeLane",
+          "width": 2
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 4
+        }
+      ],
+      "note": "Mesmo ID e composição das cenas de teste: saves antigos continuam válidos."
+    },
+    {
+      "id": "transit-avenue",
+      "name": "Transit/Bus Avenue",
+      "family": "Arterial",
+      "dimensions": "Experimental",
+      "icon": "transit",
+      "width": 31,
+      "speedLimitKmh": 56,
+      "capacityPerLane": 1500,
+      "minCurveRadius": 80,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 3
+        },
+        {
+          "kind": "BusLane",
+          "width": 3.5,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "Median",
+          "width": 4.8
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "BusLane",
+          "width": 3.5,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 3
+        }
+      ]
+    },
+    {
+      "id": "grand-boulevard",
+      "name": "Grand Boulevard",
+      "family": "Arterial",
+      "dimensions": "Experimental",
+      "icon": "boulevard",
+      "width": 38,
+      "speedLimitKmh": 56,
+      "capacityPerLane": 1500,
+      "minCurveRadius": 100,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 3.5
+        },
+        {
+          "kind": "Verge",
+          "width": 2
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "Median",
+          "width": 7.2
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Verge",
+          "width": 2
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 3.5
+        }
+      ]
+    },
+    {
+      "id": "one-way-arterial",
+      "name": "One-Way Arterial",
+      "family": "Arterial",
+      "dimensions": "Experimental",
+      "icon": "one-way",
+      "width": 23,
+      "speedLimitKmh": 56,
+      "capacityPerLane": 1400,
+      "minCurveRadius": 60,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 2.3
+        },
+        {
+          "kind": "Parking",
+          "width": 2.4
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.4,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.4,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.4,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.4,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Parking",
+          "width": 2.4
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 2.3
+        }
+      ]
+    },
+    {
+      "id": "urban-expressway",
+      "name": "Urban Expressway",
+      "family": "Highway",
+      "dimensions": "Experimental",
+      "icon": "freeway",
+      "width": 26,
+      "speedLimitKmh": 88,
+      "capacityPerLane": 1900,
+      "minCurveRadius": 250,
+      "elements": [
+        {
+          "kind": "Shoulder",
+          "width": 3
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Backward"
+        },
+        {
+          "kind": "Shoulder",
+          "width": 2.4
+        },
+        {
+          "kind": "Barrier",
+          "width": 0.8
+        },
+        {
+          "kind": "Shoulder",
+          "width": 2.4
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Shoulder",
+          "width": 3
+        }
+      ],
+      "lotAccess": false
+    },
+    {
+      "id": "two-lane-highway",
+      "name": "Two-Lane Highway",
+      "family": "Highway",
+      "dimensions": "Experimental",
+      "icon": "highway",
+      "width": 15,
+      "speedLimitKmh": 88,
+      "capacityPerLane": 1600,
+      "minCurveRadius": 200,
+      "elements": [
+        {
+          "kind": "Verge",
+          "width": 0.9
+        },
+        {
+          "kind": "Shoulder",
+          "width": 3
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Shoulder",
+          "width": 3
+        },
+        {
+          "kind": "Verge",
+          "width": 0.9
+        }
+      ]
+    },
+    {
+      "id": "interstate-freeway",
+      "name": "Interstate Freeway",
+      "family": "Highway",
+      "dimensions": "Experimental",
+      "icon": "freeway",
+      "width": 32,
+      "speedLimitKmh": 105,
+      "capacityPerLane": 2000,
+      "minCurveRadius": 400,
+      "elements": [
+        {
+          "kind": "Shoulder",
+          "width": 3
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Backward"
+        },
+        {
+          "kind": "Shoulder",
+          "width": 1.8
+        },
+        {
+          "kind": "Barrier",
+          "width": 0.8
+        },
+        {
+          "kind": "Shoulder",
+          "width": 1.8
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.6,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Shoulder",
+          "width": 3
+        }
+      ],
+      "lotAccess": false
+    }
+  ]
+}

@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 2,
+  "generator": "Urbanworks.Core",
+  "geoOrigin": null,
+  "region": null,
+  "terrain": {
+    "kind": "flat",
+    "elevation": 0,
+    "attachment": null
+  },
+  "ids": {
+    "nextRoad": 3,
+    "nextNode": 5,
+    "nextLot": 1,
+    "nextBuilding": 1,
+    "nextUnit": 1,
+    "nextEstablishment": 1,
+    "nextParking": 1
+  },
+  "lotRules": null,
+  "roadProfiles": [
+    {
+      "id": "avenida-canteiro",
+      "name": "Avenida com canteiro central",
+      "speedLimitKmh": 60,
+      "capacityPerLane": 1800,
+      "minCurveRadius": 30,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 4,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "Median",
+          "width": 4,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3.3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "BikeLane",
+          "width": 2,
+          "direction": "None"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 4,
+          "direction": "None"
+        }
+      ]
+    },
+    {
+      "id": "local-mao-dupla",
+      "name": "Rua local de m\u00E3o dupla",
+      "speedLimitKmh": 40,
+      "capacityPerLane": 800,
+      "minCurveRadius": 12,
+      "elements": [
+        {
+          "kind": "Sidewalk",
+          "width": 3,
+          "direction": "None"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Backward"
+        },
+        {
+          "kind": "TravelLane",
+          "width": 3,
+          "direction": "Forward"
+        },
+        {
+          "kind": "Sidewalk",
+          "width": 3,
+          "direction": "None"
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "position": [
+        -100,
+        -20
+      ]
+    },
+    {
+      "id": 2,
+      "position": [
+        110,
+        0
+      ]
+    },
+    {
+      "id": 3,
+      "position": [
+        -53.87,
+        14.94
+      ]
+    },
+    {
+      "id": 4,
+      "position": [
+        91.04,
+        82.78
+      ]
+    }
+  ],
+  "roads": [
+    {
+      "id": 1,
+      "profile": "avenida-canteiro",
+      "start": 1,
+      "end": 2,
+      "curve": [
+        [
+          -100,
+          -20
+        ],
+        [
+          -30,
+          60
+        ],
+        [
+          40,
+          60
+        ],
+        [
+          110,
+          0
+        ]
+      ]
+    },
+    {
+      "id": 2,
+      "profile": "local-mao-dupla",
+      "start": 3,
+      "end": 4,
+      "curve": [
+        [
+          -53.87,
+          14.94
+        ],
+        [
+          -5.56666666666667,
+          37.553333333333335
+        ],
+        [
+          42.73666666666666,
+          60.166666666666664
+        ],
+        [
+          91.04,
+          82.78
+        ]
+      ]
+    }
+  ],
+  "lots": [],
+  "construction": {
+    "buildings": [],
+    "units": [],
+    "establishments": [],
+    "parking": []
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "california",
+  "name": "California",
+  "illustrative": true,
+  "note": "Simplified approximation for gameplay. State income tax (single illustrative rate); state sales tax 7.25% (local add-ons raise the total); property tax around 0.7% (state limits on assessment and rate). Seismic and wildfire building rules are future work.",
+  "schoolFunding": "hybrid",
+  "rates": {
+    "property-tax": 0.007,
+    "state-sales-tax": 0.0725,
+    "state-income-tax": 0.09
+  }
+}

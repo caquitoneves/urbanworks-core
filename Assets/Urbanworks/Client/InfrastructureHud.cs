@@ -1,0 +1,232 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+
+namespace Urbanworks.Client
+{
+    public sealed partial class SketchView
+    {
+        private bool portuguese, catalogOpen;
+        private int family;
+        private readonly List<int> shortcuts=new List<int>();
+        private readonly Dictionary<string,Texture2D> icons=new Dictionary<string,Texture2D>();
+        private readonly string[] families={"Local","Collector","Arterial","Highway"};
+        private string tip;
+        private string L(string en,string pt)=>portuguese?pt:en;
+        private static string Number(double value)=>Math.Round(value,MidpointRounding.AwayFromZero).ToString("0",CultureInfo.InvariantCulture);
+        private string ProfileWidth(double value)=>value.ToString("0.#",CultureInfo.InvariantCulture).Replace('.',portuguese?',':'.');
+
+        private void PrepareHud()
+        {
+            var face=Resources.Load<Font>("UrbanHud/Figtree");
+            if(face)normal.font=active.font=caption.font=face;
+            shortcuts.Add(profile);
+            int avenue=Array.FindIndex(profiles,x=>x.id=="avenida-canteiro");
+            if(avenue>=0 && avenue!=profile)shortcuts.Add(avenue);
+        }
+
+        private string NameOf(Profile p)
+        {
+            if(!portuguese)return p.name;
+            switch(p.id)
+            {
+                case "alley":return "Viela";
+                case "suburban-street":return "Rua suburbana";
+                case "local-mao-dupla":return "Rua local";
+                case "tree-lined-local":return "Rua arborizada";
+                case "shared-street":return "Rua compartilhada";
+                case "bike-collector":return "Coletora com ciclovia";
+                case "main-street":return "Rua comercial";
+                case "one-way-collector":return "Coletora de mão única";
+                case "four-lane-arterial":return "Arterial de 4 faixas";
+                case "five-lane-stroad":return "5 faixas com conversão central";
+                case "avenida-canteiro":return "Avenida com canteiro";
+                case "transit-avenue":return "Avenida com corredor";
+                case "grand-boulevard":return "Grande bulevar";
+                case "one-way-arterial":return "Arterial de mão única";
+                case "urban-expressway":return "Via expressa";
+                case "two-lane-highway":return "Rodovia de duas faixas";
+                case "interstate-freeway":return "Rodovia interestadual";
+                default:return p.name;
+            }
+        }
+
+        private string LocalMessage(string value)
+        {
+            if(portuguese)return value;
+            switch(value)
+            {
+                case "Ponta indisponível":return "Choose a new endpoint position";
+                case "O movimento criaria outro cruzamento":return "Moving this node would create another crossing";
+                case "Espaço insuficiente entre esquinas":return "Not enough room between junctions";
+                case "Desnível sem estrutura validada":return "Grade separation requires a validated structure";
+                case "Pontas incompatíveis":return "Incompatible endpoints";
+                case "As vias se sobrepõem. Afaste os eixos.":return "Roads overlap. Move the centerlines apart.";
+                case "Perfis em linha exigem transição explícita":return "These profiles require an explicit transition";
+                case "Contorno inválido. Afaste a curva ou abra o ângulo.":return "Invalid junction. Move the bend away or widen the angle.";
+                case "Elemento de perfil inválido":return "Invalid cross-section element";
+                case "Largura incompatível com o perfil":return "Road width does not match the cross-section";
+                case "Perfil ausente":return "Missing road profile";
+                case "Saída já ocupada":return "This direction is already occupied";
+                case "A fusão requer uma junção":return "Merging requires a junction";
+                case "Coordenadas ou largura inválidas":return "Invalid coordinates or width";
+                case "Afaste os pontos ou reposicione a alça":return "Move the points apart or adjust the handle";
+                case "A borda interna se dobra. Abra a curva":return "Inner edge folds. Widen the curve";
+                case "Extensão excede a precisão desta prévia":return "Preview precision exceeded";
+                case "Traçado fora da extensão deste laboratório":return "Outside the study area";
+                default:return value;
+            }
+        }
+
+        private bool Item(Rect r,string icon,string name,bool selected=false,bool enabled=true,bool show=false)
+        {
+            bool over=r.Contains(Event.current.mousePosition);
+            if(over)tip=name;
+            bool pressed=GUI.Button(r,GUIContent.none,selected?active:normal);
+            var old=GUI.color;
+            GUI.color=selected?new Color(.025f,.13f,.18f):enabled?Color.white:new Color(.87f,.90f,.94f,.52f);
+            if(icon!=null)
+            {
+                if(!icons.TryGetValue(icon,out var texture))
+                    icons[icon]=texture=Resources.Load<Texture2D>("UrbanHud/"+icon);
+                if(texture)GUI.DrawTexture(new Rect(show?r.x+9:r.center.x-11,r.center.y-11,22,22),texture);
+                else show=true;
+            }
+            if(show)
+            {
+                if(icon!=null)r.xMin+=27;
+                GUI.Label(r,name,normal);
+            }
+            GUI.color=old;
+            return enabled && pressed;
+        }
+
+        private void Choose(int index)
+        {
+            if(index!=profile) ResetDraft();
+            profile=index;
+            shortcuts.Remove(index);
+            shortcuts.Insert(0,index);
+            if(shortcuts.Count>2)shortcuts.RemoveAt(2);
+            catalogOpen=false;
+        }
+
+        private void DrawCatalogDrawer(Rect rect)
+        {
+            GUI.Box(rect,GUIContent.none,caption);
+            string[] labels=portuguese?new[]{"Locais","Coletoras","Arteriais","Rodovias"}:
+                new[]{"Local","Collectors","Arterials","Highways"};
+            float step=(rect.width-16)/4;
+            for(int i=0;i<labels.Length;i++)
+                if(Item(new Rect(rect.x+8+i*step,rect.y+8,step-3,34),null,labels[i],i==family,true,true))family=i;
+            float w=(rect.width-24)/2;
+            int count=0;
+            for(int i=0;i<profiles.Length;i++)
+            {
+                Profile p=profiles[i];
+                if(p.family!=families[family])continue;
+                var r=new Rect(rect.x+8+(count%2)*(w+8),rect.y+49+(count/2)*53,w,48);
+                if(Item(r,null,NameOf(p)+"  ·  "+ProfileWidth(p.width)+" m",i==profile,true,true))Choose(i);
+                count++;
+            }
+        }
+
+        private bool DrawHud(Vector2 pointer)
+        {
+            tip=null;
+            var matrix=GUI.matrix;
+            float scale=Mathf.Min(1,Screen.width/820f,Screen.height/410f);
+            if(scale<=0)return true;
+            GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
+            float width=Screen.width/scale, height=Screen.height/scale;
+            Vector2 mouse=pointer/scale;
+            var top=new Rect(width/2-211,14,422,52);
+            var language=new Rect(width-74,14,58,52);
+            GUI.Box(top,GUIContent.none,caption);
+            GUI.Label(new Rect(top.x+6,21,116,38),"URBANWORKS",normal);
+            if(Item(new Rect(top.x+123,20,154,40),"Infrastructure",L("Infrastructure","Infraestrutura"),drawing,true,true))
+            {
+                orbitMode=false;
+                drawing=!drawing;
+                catalogOpen=false;
+                ResetDraft();
+            }
+            void Future(float x,float y,string icon,string name)
+            {
+                Item(new Rect(x,y,42,40),icon,name+L("  ·  Coming soon","  ·  Em breve"),false,false);
+            }
+            Future(top.x+281,20,"Operations",L("Operations","Operações"));
+            Future(top.x+327,20,"Analytics",L("Analytics","Análises"));
+            Future(top.x+373,20,"Governance",L("Governance","Governança"));
+            GUI.Box(language,GUIContent.none,caption);
+            if(Item(new Rect(language.x+5,20,48,40),null,L("EN","PT"),false,true,true))
+            {
+                portuguese=!portuguese;
+                candidate=null;
+                preview.Clear();
+                message="";
+            }
+
+            bool blocked=CameraPanel(mouse)||top.Contains(mouse)||language.Contains(mouse);
+            float y=height-60;
+            float size=drawing?796:104;
+            var dock=new Rect((width-size)/2,y-7,size,54);
+            if(drawing || book.Count>0 || book.CanRedo)
+            {
+                GUI.Box(dock,GUIContent.none,caption);
+                blocked|=dock.Contains(mouse);
+                float x=dock.x+7;
+                if(drawing)
+                {
+                    Item(new Rect(x,y,96,40),"Road",L("Roads","Vias"),true,true,true);
+                    Future(x+99,y,"LotsZoning",L("Lots & Zoning","Lotes e zoneamento"));
+                    Future(x+142,y,"Transit",L("Transit","Transporte coletivo"));
+                    Future(x+185,y,"Utilities",L("Utilities","Redes de serviço"));
+                    Future(x+228,y,"Landscape",L("Landscape","Paisagismo"));
+                    if(Item(new Rect(x+275,y,40,40),"Plus",L("Road catalog","Catálogo de vias"),catalogOpen))
+                        catalogOpen=!catalogOpen;
+                    for(int i=0;i<shortcuts.Count;i++)
+                    {
+                        int id=shortcuts[i];
+                        var p=profiles[id];
+                        string label=p.id=="local-mao-dupla"?L("Local","Rua local"):
+                            p.id=="avenida-canteiro"?L("Avenue","Avenida"):NameOf(p);
+                        var r=new Rect(x+318+99*i,y,96,40);
+                        if(Item(r,null,label+"\n"+ProfileWidth(p.width)+" m",profile==id,true,true))
+                        {Choose(id);break;}
+                        if(r.Contains(mouse))tip=NameOf(p)+"  ·  "+ProfileWidth(p.width)+" m";
+                    }
+                    if(Item(new Rect(x+522,y,40,40),"Straight",L("Straight","Reta"),!curve)&&curve)
+                    {curve=false;ResetDraft();}
+                    if(Item(new Rect(x+565,y,40,40),"Curve",L("Curve","Curva"),curve)&&!curve)
+                    {curve=true;ResetDraft();}
+                    if(Item(new Rect(x+608,y,40,40),"Guides",L("Alignment guides","Guias de alinhamento"),magnet))magnet=!magnet;
+                    if(Item(new Rect(x+651,y,40,40),"Cancel",L("Cancel preview","Cancelar prévia")))ResetDraft();
+                }
+                if(Item(new Rect(dock.xMax-96,y,42,40),"Undo",L("Undo","Desfazer"),false,book.CanUndo))
+                {book.Undo();Bake();ResetDraft();}
+                if(Item(new Rect(dock.xMax-51,y,42,40),"Redo",L("Redo","Refazer"),false,book.CanRedo))
+                {book.Redo();Bake();ResetDraft();}
+            }
+            if(drawing && catalogOpen)
+            {
+                var drawer=new Rect(width/2-292,dock.y-226,584,216);
+                DrawCatalogDrawer(drawer);
+                blocked=true;
+                if(Event.current.type==EventType.MouseDown && !drawer.Contains(mouse) && !dock.Contains(mouse) && !top.Contains(mouse) && !language.Contains(mouse))
+                {catalogOpen=false;Event.current.Use();}
+            }
+            if(!blocked && !orbitMode && drawing && clicks>0)
+                tip=curve && clicks==1?L("Place control point","Marque a alça"):LocalMessage(message);
+            if(!string.IsNullOrEmpty(tip) && Event.current.type==EventType.Repaint)
+            {
+                float w=caption.CalcSize(new GUIContent(tip)).x+24;
+                GUI.Label(new Rect(Mathf.Clamp(mouse.x-w/2,6,width-w-6),
+                    mouse.y<72?76:Mathf.Min(mouse.y-42,dock.y-38),w,30),tip,caption);
+            }
+            GUI.matrix=matrix;
+            return blocked;
+        }
+    }
+}
