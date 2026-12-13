@@ -69,6 +69,8 @@ namespace Urbanworks.Client
                 case "Largura incompatível com o perfil":return "Road width does not match the cross-section";
                 case "Perfil ausente":return "Missing road profile";
                 case "Saída já ocupada":return "This direction is already occupied";
+                case "A curva criaria outro cruzamento":return "This curve would create another crossing";
+                case "Via indisponível":return "Road unavailable";
                 case "A fusão requer uma junção":return "Merging requires a junction";
                 case "Coordenadas ou largura inválidas":return "Invalid coordinates or width";
                 case "Afaste os pontos ou reposicione a alça":return "Move the points apart or adjust the handle";

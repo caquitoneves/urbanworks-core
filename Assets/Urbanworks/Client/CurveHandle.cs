@@ -1,0 +1,98 @@
+using UnityEngine;
+using Urbanworks.Application;
+using Urbanworks.Domain;
+
+namespace Urbanworks.Client
+{
+    // Alça da curva na via selecionada. Arrastar gera uma prévia descartável;
+    // soltar abre a mesma revisão de Confirmar/Cancelar do movimento de nós.
+    public sealed partial class SketchView
+    {
+        private long shapingRoad;
+        private Vector2 shapeOrigin;
+        private Point shapeGrab;
+
+        private PhysicalRoad SelectedRoad()=>!drawing && selected.Kind==PickKind.Road?book.Road(selected.RoadId):null;
+
+        private void CurveGuides(PhysicalRoad road,Point control,bool valid)
+        {
+            var tint=valid?new Color(.54f,.87f,1,.9f):Coral;
+            var c=ScreenPoint(control);
+            Stroke(ScreenPoint(road.Path.Start),c,tint,1.4f,true);
+            Stroke(ScreenPoint(road.Path.End),c,tint,1.4f,true);
+            Marker(control,19,valid?Cyan:Coral);
+        }
+
+        private bool HandleCurve(Event ev,bool blocked)
+        {
+            if(moving || rotating || draggedNode!=0)return false;
+            var pixel=ev.mousePosition;
+            if(shapingRoad==0)
+            {
+                var road=SelectedRoad();
+                if(road==null)return false;
+                var control=road.Path.Control;
+                if(ev.type==EventType.Repaint){CurveGuides(road,control,true);return false;}
+                if(blocked || ev.type!=EventType.MouseDown || ev.button!=0)return false;
+                if((ScreenPoint(control)-pixel).sqrMagnitude>14*14)return false;
+                shapingRoad=road.Id;
+                shapeOrigin=pixel;
+                shapeGrab=control-Project(pixel);
+                targetNode=control;
+                displaced=false;
+                ev.Use();
+                return true;
+            }
+            if(ev.type==EventType.MouseDown && ev.button==1){EndMove();ev.Use();return true;}
+            if(ev.type==EventType.MouseDrag && ev.button==0 && !blocked)
+            {
+                if(!displaced && (pixel-shapeOrigin).sqrMagnitude>=9)displaced=true;
+                if(displaced)ShapePreview(Project(pixel)+shapeGrab);
+                ev.Use();
+            }
+            if(ev.type==EventType.Repaint)
+            {
+                var road=book.Road(shapingRoad);
+                if(road!=null)CurveGuides(road,targetNode,!displaced || proposal!=null);
+                if(displaced){JunctionMarkers();DrawOverlap();}
+                if(displaced && proposal==null && !blocked && !string.IsNullOrEmpty(message))
+                    GUI.Label(new Rect(Mathf.Clamp(pixel.x-145,0,Mathf.Max(0,Screen.width-290)),
+                        Mathf.Max(70,pixel.y-50),290,32),LocalMessage(message),caption);
+            }
+            if(ev.type==EventType.MouseUp && ev.button==0)
+            {
+                if(displaced && !blocked)ShapePreview(Project(pixel)+shapeGrab);
+                if(blocked || !displaced || proposal==null)EndMove();
+                else frozen=true;
+                ev.Use();
+            }
+            return true;
+        }
+
+        private void ShapePreview(Point control)
+        {
+            targetNode=control;
+            bool hidden=proposal!=null;
+            proposal=book.Reshape(shapingRoad,control,out message,out overlap);
+            preview.Clear();
+            if(proposal==null)
+            {
+                if(hidden)Bake();
+                return;
+            }
+            if(!hidden)Bake(0,shapingRoad);
+            var buffers=new StripBuffers();
+            foreach(var road in proposal.After)buffers.Append(road.Path,null,true);
+            buffers.Junctions(proposal.Junctions);
+            buffers.Apply(preview);
+        }
+
+        private void Straighten()
+        {
+            var road=SelectedRoad();
+            if(road==null)return;
+            var change=book.Straighten(road.Id,out message);
+            if(change!=null && book.Commit(change))Bake();
+        }
+    }
+}

@@ -162,6 +162,42 @@ internal static class JunctionChecks
         Console.WriteLine("Nó compartilhado deslocado: "+Quality(t.Layout.Groups.Single(g=>g.Any(a=>a.Road==t[0])&&g.Count==3)[0].Patch,"Nó deslocado"));
         Console.WriteLine($"31 junções, 50 prévias, 1 reconstruída por operação. Mediana {timings[25]:F3} ms, p95 {timings[47]:F3} ms");
         Picking(catalog,Add);
+        Reshaping(catalog,Add);
+    }
+
+    // Edição da curva: mesma via, mesmas pontas, prévia isolada, recusa sem mutação,
+    // histórico por operação e persistência no UWR1 sem mudança de formato.
+    static void Reshaping(Dictionary<string,Band[]> catalog,Action<Sketchbook,string,double,double,double,double,Point?> add)
+    {
+        var city=new Sketchbook(catalog);
+        add(city,"local-mao-dupla",0,0,200,0,null);
+        add(city,"local-mao-dupla",200,0,200,100,null);
+        add(city,"local-mao-dupla",60,-40,140,-40,null);
+        var road=city[0];
+        var saved=city.Save();
+        var change=city.Reshape(road.Id,new Point(100,30),out var error);
+        Assert(change!=null && city.Save().AsSpan().SequenceEqual(saved),"Prévia de curva isolada: "+error);
+        Assert(city.Commit(change),"Aplicar curva");
+        var shaped=city.Road(road.Id);
+        Assert(shaped.StartId==road.StartId && shaped.EndId==road.EndId && city.Degree(road.EndId)==2 &&
+            shaped.Path.Start.X==0 && shaped.Path.End.X==200 && Math.Abs(shaped.Path.Control.Z-30)<1e-12,"Curva preserva pontas e IDs");
+        var curved=city.Save();
+        var reopened=Sketchbook.Open(curved,catalog);
+        Assert(Math.Abs(reopened.Road(road.Id).Path.Control.Z-30)<1e-12 && reopened.Save().AsSpan().SequenceEqual(curved),"Curva no UWR1");
+        Assert(city.Reshape(road.Id,new Point(100,-90),out error)==null && error=="A curva criaria outro cruzamento" &&
+            city.Save().AsSpan().SequenceEqual(curved),"Curva recusada sem mutação");
+        var straight=city.Straighten(road.Id,out error);
+        Assert(straight!=null && city.Commit(straight) && JunctionLayout.Straight(city.Road(road.Id).Path),"Retificar: "+error);
+        // Desfazer não devolve IDs ao contador: compara-se a rede, não o cabeçalho.
+        string Roads(Sketchbook book)=>string.Join("|",Enumerable.Range(0,book.Count).Select(i=>book[i]).Select(r=>
+            $"{r.Id}:{r.ProfileId}:{r.Path.Start.X},{r.Path.Start.Z}:{r.Path.Control.X},{r.Path.Control.Z}:{r.Path.End.X},{r.Path.End.Z}:{string.Join(",",r.NodeIds)}"));
+        city.Undo();
+        Assert(Roads(city)==Roads(Sketchbook.Open(curved,catalog)),"Desfazer retificação");
+        city.Undo();
+        Assert(Roads(city)==Roads(Sketchbook.Open(saved,catalog)),"Desfazer curva");
+        city.Redo();city.Redo();
+        Assert(JunctionLayout.Straight(city.Road(road.Id).Path),"Refazer");
+        Console.WriteLine("Edição de curva: prévia isolada, pontas e IDs preservados, UWR1, recusa, desfazer e refazer.");
     }
 
     // Seleção contextual: nó > junção > seção da via, sobre o estado canônico.

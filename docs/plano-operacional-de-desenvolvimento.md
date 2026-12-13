@@ -69,6 +69,19 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
   - A consulta é em planta e não distingue desníveis sobrepostos.
   - Seleção múltipla, alças e edição a partir da seleção ficam para a Etapa B.
 
+**U06 · Edição da curva por alça (13/12/2026, Claude).**
+
+- **Comportamento.** A via selecionada mostra a alça da Bézier quadrática e as guias até as pontas. Arrastar a alça gera uma prévia descartável; ao soltar, a barra Confirmar/Cancelar do movimento de nós aparece. Uma curva que cria cruzamento, sobrepõe vias ou ocupa uma saída é recusada em coral, com o motivo. **Retificar** aparece no cartão de vias curvas.
+- **Domínio.** [`Sketchbook.Reshape`/`Straighten`](../Assets/Urbanworks/Application/RoadReshape.cs) preservam pontas, perfil, greide e IDs das pontas. Só a alça muda; o UWR1 já grava esse dado, então o formato fica intacto. Se o número de segmentos muda, as passagens internas recebem IDs novos, como no arraste de pontas.
+- **Decisão.** A curva cúbica não foi adotada. Mudaria o formato UWR1 e exigiria migração. A quadrática cobre curvar e retificar. O ganho da cúbica (curva em S, tangentes independentes nas pontas) é decisão pendente.
+- **Evidência.**
+  - Casos automatizados: prévia isolada, pontas e IDs preservados, reabertura UWR1 com a mesma alça, recusa de cruzamento sem mutação, retificar, desfazer e refazer.
+  - Compilação na Unity sem erros.
+  - Capturas de player Windows: alça, recusa, prévia com T a 59°, revisão e via aplicada com raio mínimo.
+- **Pendências.**
+  - Inspeção em Play pelo dono.
+  - A prévia mantém os recortes antigos dos outros braços das junções das pontas até confirmar.
+
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 
 **Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.

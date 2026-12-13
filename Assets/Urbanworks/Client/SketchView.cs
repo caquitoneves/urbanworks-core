@@ -151,6 +151,7 @@ namespace Urbanworks.Client
             if(orbitMode){CameraGesture(ev,mouse,blocked);return;}
             if(!blocked && !drawing && draggedNode==0 && cameraButton<0 && ev.type==EventType.Repaint)
                 Pointer(mouse,false,out _);
+            if(!drawing && HandleCurve(ev,blocked))return;
             if(!drawing && HandleEndpoints(ev,blocked))return;
             var p=profiles[profile];
 
@@ -219,7 +220,7 @@ namespace Urbanworks.Client
         // Os atalhos e o catálogo compartilham a mesma seleção de perfil.
 
         private void ResetDraft(){ overlap=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear(); }
-        public bool CanTransfer => profiles!=null && draggedNode==0 && !drawing && !frozen;
+        public bool CanTransfer => profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen;
 
         public byte[] SaveNetwork()
         {
@@ -252,7 +253,7 @@ namespace Urbanworks.Client
         private readonly Dictionary<(bool node,long id),Piece> pieces=new Dictionary<(bool,long),Piece>();
         private readonly HashSet<(bool node,long id)> visible=new HashSet<(bool,long)>();
 
-        private void Bake(long excludeNode=0)
+        private void Bake(long excludeNode=0,long excludeRoad=0)
         {
             visible.Clear();
             var layout=book.Layout;
@@ -260,7 +261,7 @@ namespace Urbanworks.Client
             for(int i=0;i<book.Count;i++)
             {
                 var road=book[i];
-                if(road.StartId==excludeNode || road.EndId==excludeNode)
+                if(road.StartId==excludeNode || road.EndId==excludeNode || road.Id==excludeRoad)
                 {hidden.Add(road.StartId);hidden.Add(road.EndId);continue;}
                 UpdatePiece((false,road.Id),road,layout.Trim(road.Id,true),layout.Trim(road.Id,false));
             }
@@ -269,7 +270,7 @@ namespace Urbanworks.Client
                 var patch=pair.Value[0].Patch;
                 if(patch!=null && !hidden.Contains(pair.Key))UpdatePiece((true,pair.Key),patch,0,0);
             }
-            if(excludeNode!=0)return;
+            if(excludeNode!=0 || excludeRoad!=0)return;
             foreach(var key in new List<(bool,long)>(pieces.Keys))
                 if(!visible.Contains(key)){Destroy(pieces[key].Mesh);pieces.Remove(key);}
         }

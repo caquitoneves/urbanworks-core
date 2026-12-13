@@ -41,6 +41,14 @@ namespace Urbanworks.Client
                 selectedAt=at;
                 return;
             }
+            var kept=selected.Kind==PickKind.Road?book.Road(selected.RoadId):null;
+            if(kept!=null)
+            {
+                // A via editada continua selecionada: reposiciona o ponto na mesma faixa.
+                var path=kept.Path;
+                double t=path.Project(selectedAt);
+                selectedAt=path.At(t)+path.TangentAt(t).Left*selected.Offset;
+            }
             var next=book.Pick(selectedAt,0);
             bool same=next.Kind==selected.Kind && (next.Kind==PickKind.Road?next.RoadId==selected.RoadId:next.NodeId==selected.NodeId);
             selected=same?next:default;
@@ -118,6 +126,7 @@ namespace Urbanworks.Client
                     }
                     double r=road.Path.MinimumRadius;
                     if(!double.IsInfinity(r))lines.Add(L("Min radius ","Raio mínimo ")+Meters(r));
+                    lines.Add(L("Drag the handle to bend the road","Arraste a alça para curvar a via"));
                     break;
                 }
             }
@@ -145,7 +154,8 @@ namespace Urbanworks.Client
             }
             var head=cardHead;var body=cardBody;
             // A largura acompanha o texto mais longo, limitada para não invadir o centro da tela.
-            float w=head.CalcSize(new GUIContent(title)).x+70;
+            var curved=SelectedRoad();
+            float w=head.CalcSize(new GUIContent(title)).x+(curved!=null && !JunctionLayout.Straight(curved.Path)?150:70);
             foreach(var text in lines)w=Mathf.Max(w,body.CalcSize(new GUIContent(text)).x+36);
             w=Mathf.Clamp(w,240,400);
             float h=48+lines.Count*22;
@@ -155,12 +165,15 @@ namespace Urbanworks.Client
             for(int i=0;i<lines.Count;i++)
                 GUI.Label(new Rect(box.x+14,box.y+38+i*22,box.width-24,22),lines[i],body);
             if(Item(new Rect(box.xMax-38,box.y+7,30,30),null,"×",false,true,true))ClearSelection();
+            var road=SelectedRoad();
+            if(road!=null && !JunctionLayout.Straight(road.Path) &&
+                Item(new Rect(box.xMax-112,box.y+7,70,30),null,L("Straighten","Retificar"),false,true,true))Straighten();
             return box.Contains(mouse);
         }
 
         private void DrawSelection()
         {
-            if(selected.IsEmpty || drawing || Event.current.type!=EventType.Repaint)return;
+            if(selected.IsEmpty || drawing || shapingRoad!=0 || Event.current.type!=EventType.Repaint)return;
             var glow=new Color(.02f,.66f,1,.34f);
             var line=new Color(.62f,.96f,1);
             void Path(IReadOnlyList<Point> points,bool closed,float width=2)

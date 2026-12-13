@@ -58,6 +58,7 @@ namespace Urbanworks.Client
         {
             displaced=frozen=false;
             draggedNode=0;
+            shapingRoad=0;
             ResetDraft();
             Bake();
         }
@@ -131,7 +132,7 @@ namespace Urbanworks.Client
             if(focused)return;
             cameraButton=-1;
             moving=rotating=false;
-            if(draggedNode!=0 && !frozen)EndMove();
+            if((draggedNode!=0 || shapingRoad!=0) && !frozen)EndMove();
         }
     }
 }
