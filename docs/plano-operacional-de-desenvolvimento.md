@@ -428,6 +428,8 @@ A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, proje
 
 **Preview de interseção das guias · 13/12/2026.** A prévia de uma interseção de guias passou a desenhar cada linha desde sua origem até além do ponto de encontro, em vez de limitar o traço ao entorno de 18 m. Isso preserva o alinhamento visual ao alongar a rua e evita que uma guia desapareça quando o cursor fica longe da referência. `SpatialChecks` cobre a interseção longa e a suíte completa do modelo passou. Compilação da Unity passou. Validação manual em Play permanece pendente.
 
+**Retenção da guia diagonal · 13/12/2026.** A sugestão diagonal de 45°/135° passou a sobreviver ao aproximar o cursor de uma referência relacional. `SpatialInteraction` mantém a guia anterior quando o novo cursor permanece dentro da tolerância angular de 5°, evitando que `AlignEnd` substitua a diagonal por uma relação genérica e altere o ângulo. `SpatialChecks` cobre a transição da guia diagonal para o alinhamento próximo. Suíte completa do modelo e compilação da Unity passaram. Validação manual em Play permanece pendente.
+
 **Play.** Criar um anel de raio 42 m. Clicar em um arco, dividir e selecionar o novo nó. Desfazer a divisão. Com alinhamento ativo, desenhar as seis saídas e conferir as cotas ao aproximar e afastar o cursor. Alternar reta e Bézier. Remover dois arcos livres por seleção múltipla, testar uma abertura e conferir Undo/Redo e reabertura.
 
 ## 2. Sequência proposta dentro dos marcos existentes

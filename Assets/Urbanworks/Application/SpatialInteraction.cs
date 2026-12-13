@@ -221,6 +221,16 @@ namespace Urbanworks.Application
                     AnchorNode=q.StartNode,Guides=crossing,Approach=approach,Previous=prior},out hit);
             }
             if(related && pixels(hit.Position)>(hit.Key.Equals(prior)?21:16))related=false;
+            bool retainedGuide=false;
+            if(related && previous.Guide is AlignmentGuide previousGuide &&
+                previous.Match==SpatialMatch.Direction)
+            {
+                var offset=raw-previousGuide.Origin;
+                retainedGuide=offset.Length>.001 &&
+                    Math.Abs(offset.Dot(previousGuide.Direction.Left))<=
+                    offset.Length*Math.Sin(5*Math.PI/180);
+            }
+            if(retainedGuide)related=false;
             AlignmentGuideIntersection? bestHit=null;
             double score=double.PositiveInfinity;
             void Compare(List<AlignmentGuide> set)

@@ -121,6 +121,12 @@ static class SpatialChecks
         Check(At(1,1).Match==SpatialMatch.Node && At(49,1).Match==SpatialMatch.Midpoint,"nó e ponto médio");
         q.Gesture=SpatialGesture.Line;q.Anchor=new Point(70,20);
         Check(At(69,1).Match==SpatialMatch.Angle90 && At(89,1).Match==SpatialMatch.Angle45,"projeções no eixo");
+        q.Road=book[0].Id;
+        var firstGuide=At(89,1);
+        Check(firstGuide.Match==SpatialMatch.Direction && firstGuide.Guide?.Angle==45 &&
+            At(90,0).Match==SpatialMatch.Direction && At(90,0).Guide?.Angle==45,
+            "reter guia diagonal ao alinhar");
+        q.Road=0;
         Add(book,new Point(100,0),new Point(100,70));
         q.Anchor=new Point(100,70);q.StartNode=book[1].EndId;q.Incoming=new Point(0,1);
         var initial=book.Save();
