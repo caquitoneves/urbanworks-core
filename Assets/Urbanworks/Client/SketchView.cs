@@ -172,9 +172,7 @@ namespace Urbanworks.Client
             {
                 if(!click)return;
                 start=cursor;clicks=1;message="";ResetInteraction();
-                // Partir de uma ponta livre herda a tangente de chegada: continuidade tangencial.
-                long free=book.NearestEndpoint(cursor,0,1e-6,out _);
-                if(free!=0 && book.FreeEnd(free,out var tangent))incoming=tangent;
+                incoming=book.DrawingDirection(start);
                 return;
             }
             Point guideAnchor=curve && clicks==2?control:start;

@@ -68,14 +68,16 @@ namespace Urbanworks.Application
                 void Offer(Point p,SpatialMatch match)
                 {
                     double distance=pixels(p);
-                    if(distance>best)return;
+                    // No mesmo eixo, o alvo mais próximo vence. Preservar o ponto
+                    // intermediário quando ele coincide com o encaixe angular.
+                    if(distance>best || (distance==best && direct.Match!=SpatialMatch.Axis))return;
                     best=distance;direct.Position=p;direct.Match=match;
                 }
                 if(Math.Abs(path.HeightAt(path.Length*.5))<1e-6)
                     Offer(path.At(path.ParameterAtDistance(path.Length*.5)),SpatialMatch.Midpoint);
                 for(int i=1;i<road.NodeIds.Count-1;i++)
                     if(Math.Abs(road.Elevation(i))<1e-6)Offer(road.Position(i),SpatialMatch.Passage);
-                if(direct.Match==SpatialMatch.Axis && q.Gesture==SpatialGesture.Line && JunctionLayout.Straight(path))
+                if(q.Gesture==SpatialGesture.Line && JunctionLayout.Straight(path))
                 {
                     var u=path.TangentAt(0);
                     var relative=q.Anchor-path.Start;
@@ -189,11 +191,14 @@ namespace Urbanworks.Application
                 Point offset=raw-line.Origin;
                 bool retained=previous.Guide is AlignmentGuide g && g.RoadId==line.RoadId &&
                     (line.Origin-g.Origin).Length<1e-6 && Math.Abs(line.Direction.Dot(g.Direction))>.99999;
+                // Em retas longas, poucos graus já deslocam a ponta por muitos pixels.
+                bool angular=q.Gesture==SpatialGesture.Line && (line.Angle==45 || line.Angle==90);
+                int degrees=angular?(retained?5:4):(retained?4:3);
                 if(offset.Length<.001 || Math.Abs(offset.Dot(line.Direction.Left))>
-                    offset.Length*Math.Sin((retained?4:3)*Math.PI/180))continue;
+                    offset.Length*Math.Sin(degrees*Math.PI/180))continue;
                 var p=line.Origin+line.Direction*offset.Dot(line.Direction);
                 double d=pixels(p);
-                if(d>(retained?16:12))continue;
+                if(d>(angular?(retained?28:22):(retained?16:12)))continue;
                 Point reference=q.Incoming??new Point(1,0);
                 Point? foot=null;
                 double priority=2;
@@ -202,6 +207,7 @@ namespace Urbanworks.Application
                     {reference=r.Direction;foot=r.Foot;priority=r.Distance/120;break;}
                 bool tangent=i>=ordinary || (q.Gesture==SpatialGesture.CurveControl && q.Incoming.HasValue &&
                     line.RoadId==0 && line.Angle==0 && offset.Dot(line.Direction)>0);
+                if(angular && line.RoadId==0 && q.Incoming.HasValue)priority=-3;
                 if(tangent){reference=line.Direction;priority=-3;}
                 d+=priority-(retained?2:0);
                 if(d>=score)continue;
@@ -215,6 +221,16 @@ namespace Urbanworks.Application
 
     public sealed partial class Sketchbook
     {
+        // Fixar a referência no primeiro clique, inclusive no interior de uma
+        // curva. A tangente sob a ponta móvel pode ser totalmente diferente.
+        public Point? DrawingDirection(Point anchor)
+        {
+            long node=NearestEndpoint(anchor,0,1e-6,out _);
+            if(node!=0 && FreeEnd(node,out var incoming))return incoming;
+            var axis=FindAxis(anchor,1e-6,false,out _);
+            return axis?.Path.TangentAt(axis.Path.Project(anchor));
+        }
+
         public string Continuity(long node,long road,Alignment candidate,bool start)
         {
             if(!Continuation(node,road,out var u,out var k))return "";

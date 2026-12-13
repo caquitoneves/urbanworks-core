@@ -17,6 +17,51 @@ static class SpatialChecks
         Check(book.Commit(change),error);
     }
 
+    static void AngularSnaps()
+    {
+        var city=new Sketchbook();
+        var tool=new SpatialInteraction();
+        var q=new SpatialQuery{Gesture=SpatialGesture.Line,Enabled=true,Radius=2.8};
+        SpatialResult Snap(double x,double z)
+        {
+            q.Cursor=new Point(x,z);
+            return tool.Resolve(city,q,p=>(p-q.Cursor).Length*5);
+        }
+        var diagonal=Snap(100,104);
+        Check(Math.Abs(diagonal.Position.X-diagonal.Position.Z)<1e-8,"45° em linha longa");
+        Check(Snap(100,107).Guide.HasValue && !Snap(100,111).Guide.HasValue,"reter e liberar 45°");
+        var normal=Snap(3,100);
+        Check(Math.Abs(normal.Position.X)<1e-8,"90° em linha longa");
+        Add(city,new Point(0,0),new Point(100,0));
+        q.Anchor=new Point(52,30);
+        Check(Snap(52,1).Match==SpatialMatch.Angle90,"90° ao lado do ponto médio");
+        Check(Snap(82,1).Match==SpatialMatch.Angle45,"45° na chegada");
+        Check(Snap(50,1).Match==SpatialMatch.Midpoint,"preservar ponto médio mais próximo");
+        q.Enabled=false;
+        Check(Snap(52,1).Match==SpatialMatch.Free,"ímã desligado no eixo");
+        city=new Sketchbook();
+        Add(city,new Point(-160,-120),new Point(160,120));
+        q.Enabled=true;q.Anchor=default;q.Incoming=city.DrawingDirection(q.Anchor);
+        Check(q.Incoming.HasValue,"reter eixo oblíquo de partida");
+        var u=q.Incoming.Value;
+        var end=u.Left*155+u*2;
+        Check(Math.Abs(Snap(end.X,end.Z).Position.Dot(u))<1e-7,"90° além do raio de busca");
+        var diag=(u+u.Left)*140+u*2;
+        Check(Math.Abs(Snap(diag.X,diag.Z).Position.Dot(u-u.Left))<1e-7,"45° oblíquo");
+        Check(Snap(5,100).Match==SpatialMatch.Free,"liberar ao sair da guia oblíqua");
+        city=new Sketchbook();
+        Add(city,new Point(-100,0),new Point(100,0),new Point(0,60));
+        var arc=city[0].Path;
+        q.Anchor=arc.At(.35);q.Incoming=city.DrawingDirection(q.Anchor);
+        var tangent=arc.TangentAt(.35);
+        Check(q.Incoming.HasValue && (q.Incoming.Value-tangent).Length<1e-6,"tangente no primeiro clique");
+        var target=q.Anchor+tangent.Left*150+tangent*2;
+        var hit=Snap(target.X,target.Z);
+        Check(Math.Abs((hit.Position-q.Anchor).Dot(tangent))<1e-6,"90° saindo de curva");
+        Add(city,q.Anchor,hit.Position);
+        Check(city.Degree(city.Pick(q.Anchor,1).NodeId)==3,"confirmar T na curva");
+    }
+
     public static void Run()
     {
         var book=new Sketchbook();
@@ -97,6 +142,7 @@ static class SpatialChecks
         Check((book[1].Path.TangentAt(0)-arc.TangentAt(1)).Length<1e-8,"continuidade entre curvas");
         q.Gesture=SpatialGesture.First;
         Check(At(1200,1100).Match==SpatialMatch.Free && At(0,0).Match==SpatialMatch.Node,"recentrar janela");
+        AngularSnaps();
         Console.WriteLine("Etapa D · interação espacial integrada verificada");
     }
 }
