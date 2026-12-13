@@ -164,7 +164,15 @@ namespace Urbanworks.Client
             var cursor=Pointer(mouse,endpoint,out bool snapped);
             if(click)ev.Use();
 
-            if(clicks==0){ if(click){start=cursor;clicks=1;message="";} return; }
+            if(clicks==0)
+            {
+                if(!click)return;
+                start=cursor;clicks=1;message="";
+                // Partir de uma ponta livre herda a tangente de chegada: continuidade tangencial.
+                long free=book.NearestEndpoint(cursor,0,1e-6,out _);
+                if(free!=0 && book.FreeEnd(free,out var tangent))incoming=tangent;
+                return;
+            }
             bool held=false;
             guideAxis=guideFoot=null;
             if(!snapped && (!curve || clicks==1))cursor=Guide(cursor,out held);

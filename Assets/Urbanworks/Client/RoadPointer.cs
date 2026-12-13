@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Urbanworks.Application;
 using Urbanworks.Domain;
 
 namespace Urbanworks.Client
@@ -26,6 +27,17 @@ namespace Urbanworks.Client
         }
         private string snapHint;
         private Point snapPoint;
+        private ExtensionSnap? extension;
+
+        // Prolongamentos das pontas livres: tracejado da ponta até o ponto encaixado.
+        private void DrawExtension(ExtensionSnap snap)
+        {
+            var tint=new Color(.54f,.87f,1,.85f);
+            Stroke(ScreenPoint(snap.First.Origin),ScreenPoint(snap.Point),tint,1.4f,true);
+            if(snap.Crossing)Stroke(ScreenPoint(snap.Second.Origin),ScreenPoint(snap.Point),tint,1.4f,true);
+            Marker(snap.First.Origin,11,Cyan);
+            if(snap.Crossing)Marker(snap.Second.Origin,11,Cyan);
+        }
 
         // A meia distância é uma referência, não um nó persistido.
         private Point PrecisionTarget(PhysicalRoad road,Vector2 pixel,Point foot)
@@ -100,9 +112,18 @@ namespace Urbanworks.Client
                 snapped=false;
             }
             snapHint=null;
+            extension=null;
+            if(!snapped && endpoint && magnet && book.SnapToExtension(raw,radius,out var ext) &&
+                (ScreenPoint(ext.Point)-pixel).sqrMagnitude<=16*16)
+            {
+                result=ext.Point;
+                snapped=true;
+                extension=ext;
+                snapHint=ext.Crossing?L("Extensions meet","Cruzamento de prolongamentos"):L("Axis extension","Prolongamento do eixo");
+            }
             PhysicalRoad road=null;
             Point foot=raw;
-            if(snapped && book.NearestEndpoint(result,0,1e-6,out _)==0)
+            if(snapped && !extension.HasValue && book.NearestEndpoint(result,0,1e-6,out _)==0)
             {
                 road=book.FindAxis(raw,radius,false,out foot);
                 if(road!=null)result=PrecisionTarget(road,pixel,foot);
@@ -114,9 +135,10 @@ namespace Urbanworks.Client
             if(!drawing)return raw;
             if(snapped)
             {
+                if(extension.HasValue)DrawExtension(extension.Value);
                 Stroke(pixel,ScreenPoint(result),Color.white,1,true);
                 if(clicks==0)Marker(result,31,Cyan);
-                if(clicks==0)
+                if(clicks==0 || extension.HasValue)
                     PointerLabel(pixel,snapHint ?? (book.NearestEndpoint(result,0,1e-6,out _)!=0?
                         L("Connect to node","Conectar ao nó"):L("On road axis","No eixo da via")));
             }

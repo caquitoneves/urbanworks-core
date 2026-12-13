@@ -82,6 +82,22 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
   - Inspeção em Play pelo dono.
   - A prévia mantém os recortes antigos dos outros braços das junções das pontas até confirmar.
 
+**Etapa C · Prolongamentos e continuidade tangencial (13/12/2026, Claude).**
+
+- **Comportamento.** Com o ímã ativo, cada ponta livre (nó de grau 1 em nível) projeta o prolongamento do eixo no sentido de saída, até 160 m. O alcance é parâmetro deste laboratório, não norma. Ao desenhar, o cursor encaixa:
+  - no prolongamento ("Prolongamento do eixo");
+  - no encontro de dois prolongamentos ("Cruzamento de prolongamentos"), que tem precedência.
+  
+  Começar uma via numa ponta livre herda a tangente de chegada. A guia de alinhamento e a alça da curva passam a seguir essa direção. O encaixe em nó ou eixo existente continua prevalecendo, e o desenho livre segue possível.
+- **Código.** [VirtualGuides](../Assets/Urbanworks/Application/VirtualGuides.cs) contém `Extensions`, `SnapToExtension` e `FreeEnd`, sem Unity e sem estado novo. Ponta conectada deixa de ser referência.
+- **Evidência.**
+  - Casos automatizados: prolongamento, cruzamento de dois prolongamentos, ponto fora, ausência de prolongamento sobre a própria via, continuidade e nova ponta após continuar.
+  - Compilação na Unity sem erros.
+  - Capturas de player Windows com os dois encaixes. Os pontos registrados foram (20; 0) e (60; 0).
+- **Pendências.**
+  - Inspeção em Play pelo dono.
+  - Itens da Etapa C ainda não feitos: alinhamento global por múltiplas referências além dos prolongamentos, dimensões dinâmicas, divisão e fusão de segmentos e diagnósticos espaciais mais completos.
+
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 
 **Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.

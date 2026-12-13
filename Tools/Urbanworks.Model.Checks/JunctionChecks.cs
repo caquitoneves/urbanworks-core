@@ -163,6 +163,29 @@ internal static class JunctionChecks
         Console.WriteLine($"31 junções, 50 prévias, 1 reconstruída por operação. Mediana {timings[25]:F3} ms, p95 {timings[47]:F3} ms");
         Picking(catalog,Add);
         Reshaping(catalog,Add);
+        Extending(catalog,Add);
+    }
+
+    // Prolongamentos virtuais: só pontas livres, no sentido de saída; o cruzamento
+    // de dois prolongamentos tem precedência; uma ponta conectada deixa de ser referência.
+    static void Extending(Dictionary<string,Band[]> catalog,Action<Sketchbook,string,double,double,double,double,Point?> add)
+    {
+        var city=new Sketchbook(catalog);
+        add(city,"local-mao-dupla",0,0,100,0,null);
+        add(city,"local-mao-dupla",200,50,200,150,null);
+        Assert(city.Extensions().Count==4,"Quatro pontas livres");
+        Assert(city.SnapToExtension(new Point(150,.8),2,out var ray) && !ray.Crossing &&
+            Math.Abs(ray.Point.X-150)<1e-9 && Math.Abs(ray.Point.Z)<1e-9 && ray.First.Direction.X>.999,"Prolongamento do eixo");
+        Assert(city.SnapToExtension(new Point(200.6,-.7),2,out var cross) && cross.Crossing &&
+            (cross.Point-new Point(200,0)).Length<1e-9,"Cruzamento de prolongamentos");
+        Assert(!city.SnapToExtension(new Point(150,30),2,out _),"Fora dos prolongamentos");
+        Assert(!city.SnapToExtension(new Point(50,.5),2,out _),"Sem prolongamento sobre a própria via");
+        Assert(city.FreeEnd(city[0].EndId,out var arrival) && arrival.X>.999,"Chegada tangente na ponta livre");
+        // Continuidade: a nova via segue a tangente de chegada e a ponta deixa de ser livre.
+        add(city,"local-mao-dupla",100,0,150,0,null);
+        Assert(city.Degree(city[0].EndId)==2 && !city.FreeEnd(city[0].EndId,out _) && city.Extensions().Count==4,"Continuidade tangencial");
+        Assert(city.SnapToExtension(new Point(199.5,1),2,out var after) && after.Crossing && (after.First.Origin.X==150 || after.Second.Origin.X==150),"Prolongamento da nova ponta");
+        Console.WriteLine("Prolongamentos: eixo, cruzamento de dois prolongamentos, ponta conectada e continuidade tangencial.");
     }
 
     // Edição da curva: mesma via, mesmas pontas, prévia isolada, recusa sem mutação,
