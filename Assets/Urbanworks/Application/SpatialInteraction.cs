@@ -95,7 +95,7 @@ namespace Urbanworks.Application
                         if(radialOnly && guide.Angle!=0)continue;
                         var ray=guide.Direction;
                         if(offset.Dot(ray)<0)ray=ray*-1;
-                        var target=center+ray*ring.Outer;
+                        var target=center+ray*(node==0?ring.Outer:ring.Radius);
                         bool keep=held && previous.RimDegrees.HasValue && (target-previous.Position).Length<1e-6;
                         double diff=Math.Abs(Math.Atan2(offset.Left.Dot(ray),offset.Dot(ray)));
                         if(diff>(keep?5:4)*Math.PI/180 || pixels(target)>(keep?28:22) ||
@@ -345,16 +345,6 @@ namespace Urbanworks.Application
         // curva. A tangente sob a ponta móvel pode ser totalmente diferente.
         public Point? DrawingDirection(Point anchor)
         {
-            foreach(var pair in Layout.Rings)
-                foreach(var ringNode in pair.Value.Graph.Nodes)
-                {
-                    var point=pair.Value.At(pair.Value.Center.Value,ringNode.Value,pair.Value.Radius);
-                    if((point-anchor).Length<1e-6)
-                    {
-                        var radial=point-pair.Value.Center.Value;
-                        return radial*(1/radial.Length);
-                    }
-                }
             long ring=RimAt(anchor,1e-6,out _);
             if(ring!=0)
             {

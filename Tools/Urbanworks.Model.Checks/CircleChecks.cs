@@ -251,6 +251,30 @@ static class CircleChecks
         var alleyPatch=noWalk.Layout.RingPatch(alleyId);
         Check(alleyPatch.Faces.Any(f=>f.Kind=="Curb") && !alleyPatch.Faces.Any(f=>f.Kind=="Sidewalk"),
             "meio-fio sem calçada");
+        // O ponto recebido pelo editor é o gizmo no eixo, não a boca no recorte.
+        foreach(bool outgoing in new[]{true,false})
+        {
+            var wide=new Sketchbook(catalog);
+            Check(wide.Commit(wide.EditRing(0,center0,avenueRing,null,null,out reason)),"anel avenida "+reason);
+            long owner=wide.Layout.Isolated.Keys.Single();
+            var original=wide.Layout.CircleAt(owner).Graph;
+            var n=original.Nodes.First();
+            var cursor=avenueRing.At(center0,n.Value,avenueRing.Radius);
+            var hit=interaction.Resolve(wide,new SpatialQuery{Gesture=SpatialGesture.First,Cursor=cursor,Enabled=true,Radius=3},
+                p=>(p-cursor).Length*6);
+            Check(hit.RimNode==n.Key && wide.RimAt(hit.Position,1e-6,out _)==owner,"centro reconhecido no clique");
+            var far=avenueRing.At(center0,n.Value,135);
+            Check(Alignment.TryCreate(outgoing?cursor:far,(cursor+far)*.5,outgoing?far:cursor,27.2,out var path,out _),"eixo de avenida");
+            var attach=wide.FromRim(owner,"avenida-canteiro",path,outgoing,out reason,out _);
+            Check(wide.Commit(attach) && wide.TopologicalEndpoint(wide[0],outgoing)==n.Key &&
+                wide.Layout.CircleAt(owner).Graph.Nodes.Count==8,"avenida no nó existente "+reason);
+            Check(wide.Layout.RingPatch(owner).Faces.Any(face=>face.Kind=="Curb" &&
+                (face.A.P-center0).Length<avenueRing.Inner+.001 &&
+                (face.B.P-center0).Dot(cursor-center0)>avenueRing.Inner*avenueRing.Radius*.99),"guia interna junto à boca");
+            Check(Sketchbook.Open(wide.Save(),catalog).TopologicalEndpoint(wide[0],outgoing)==n.Key,"vínculo da avenida");
+            wide.Undo();Check(wide.Count==0 && wide.Layout.CircleAt(owner).Graph==original,"undo da avenida");
+            wide.Redo();Check(wide.Count==1,"redo da avenida");
+        }
         var alone=island.EditRing(0,center0,spec,null,null,out reason);
         Check(alone!=null && island.Layout.Rings.Count==0 && island.Commit(alone),"anel livre "+reason);
         long key=island.Layout.Isolated.Keys.Single();

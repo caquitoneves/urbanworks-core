@@ -101,7 +101,10 @@ namespace Urbanworks.Domain
                     if(band.kind=="Barrier"){error="Escolha uma via sem barreira central.";return false;}
                     if(band.kind=="Sidewalk")walk=Math.Max(walk,band.width);
                 }
-                double fillet=walk+2;
+                // O passeio da aproximação converge para a seção do anel no
+                // fim da concordância. A boca continua com o perfil original.
+                double finish=ring.SidewalkWidth+ring.CurbWidth;
+                double fillet=Math.Max(walk,finish)+2;
                 double reach=ring.Outer+fillet+path.Width*.3+1;
                 error="Acesso curto. Reduza o raio ou afaste a próxima junção.";
                 if(path.Length<=reach+.01)return false;
@@ -124,8 +127,8 @@ namespace Urbanworks.Domain
                     var radial=(c-origin)*(1/distance);
                     double az=Angle(c);
                     double width=(side.Outer.P-side.Inner.P).Length;
-                    if(sign<0){entry.Right=az;entry.WalkRight=width;}
-                    else {entry.Left=az;entry.WalkLeft=width;}
+                    if(sign<0){entry.Right=az;entry.WalkRight=finish;}
+                    else {entry.Left=az;entry.WalkLeft=finish;}
                     var start=radial*-1;
                     double sweep=Math.Atan2(Cross(start,n*-1),start.Dot(n*-1));
                     int steps=Math.Max(4,(int)Math.Ceiling(Math.Abs(sweep)/Math.Min(.12,maxStep)));
@@ -134,7 +137,8 @@ namespace Urbanworks.Domain
                     {
                         double angle=sweep*(sign<0?j:steps-j)/steps;
                         var v=start*Math.Cos(angle)+start.Left*Math.Sin(angle);
-                        entry.Edges.Add(new Side(new Vertex(c+v*fillet,0),new Vertex(c+v*(fillet-width),0)));
+                        double w=finish+(width-finish)*(sign<0?j:steps-j)/steps;
+                        entry.Edges.Add(new Side(new Vertex(c+v*fillet,0),new Vertex(c+v*(fillet-w),0)));
                     }
                     if(sign<0)entry.Edges.Add(side);
                     return true;
@@ -210,9 +214,10 @@ namespace Urbanworks.Domain
                     Vertex Raised(double angle,double r)=>new Vertex(ring.At(origin,angle,r),.12);
                     QuadVisual(Raised(a,inner),Raised(a,outer),Raised(b,outer),Raised(b,inner),"Curb");
                 }
+                CurbBand(ring.Inner-curb,ring.Inner);
                 if(!approach)
                 {
-                    CurbBand(ring.Inner-curb,ring.Inner);
+                    // A superfície elevada também participa da área e da validação.
                     CurbBand(ring.Outer,ring.Outer+curb);
                     if(ring.SidewalkWidth>0)
                     {
@@ -222,13 +227,21 @@ namespace Urbanworks.Domain
                             Raised(b,sidewalk),Raised(b,ring.Outer+curb),"Sidewalk");
                     }
                 }
-                Quad(Polar(a,ring.Outer),p.Inner,q.Inner,Polar(b,ring.Outer),"TravelLane");
-                Quad(p.Inner,p.Outer,q.Outer,q.Inner,"Sidewalk");
+                if(approach)
+                {
+                    Quad(Polar(a,ring.Outer),p.Inner,q.Inner,Polar(b,ring.Outer),"TravelLane");
+                    Quad(p.Inner,p.Outer,q.Outer,q.Inner,"Sidewalk");
+                }
+                else
+                {
+                    // Contabilizar a área em planta uma só vez sem emitir faces coplanares.
+                    surface.Area+=.5*(Cross(p.Outer.P-origin,q.Outer.P-origin)-ring.Outer*ring.Outer*Math.Sin(b-a));
+                }
             }
             if(entries.Count==0)
             {
                 int steps=(int)Math.Ceiling(turn/maxStep);
-                Side EdgeAt(double angle)=>new Side(Polar(angle,ring.Outer),Polar(angle,ring.Outer));
+                Side EdgeAt(double angle)=>new Side(Polar(angle,ring.Outer),Polar(angle,ring.Outer+ring.CurbWidth+ring.SidewalkWidth));
                 for(int i=0;i<steps;i++)
                 {
                     double a=i*turn/steps,b=(i+1)*turn/steps;

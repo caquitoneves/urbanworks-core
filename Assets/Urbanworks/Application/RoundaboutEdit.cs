@@ -40,9 +40,13 @@ namespace Urbanworks.Application
                 var center=ring.Center.Value;
                 var offset=cursor-center;
                 double d=offset.Length,miss=Math.Abs(d-ring.Outer);
-                if(!ring.Present(Math.Atan2(offset.Z,offset.X)) || d<1e-6 || miss>tolerance || (id!=0 && miss==tolerance && pair.Key>id))continue;
+                double angle=Math.Atan2(offset.Z,offset.X);
+                double radius=ring.Outer;
+                if(Math.Abs(d-ring.Radius)<miss && ring.Graph.NodeAt(angle,1e-6/ring.Radius)!=0)
+                {radius=ring.Radius;miss=Math.Abs(d-radius);}
+                if(!ring.Present(angle) || d<1e-6 || miss>tolerance || (id!=0 && miss==tolerance && pair.Key>id))continue;
                 tolerance=miss;id=pair.Key;
-                contact=center+offset*(ring.Outer/d);
+                contact=center+offset*(radius/d);
             }
             return id;
         }
@@ -66,7 +70,12 @@ namespace Urbanworks.Application
             var edge=atStart?visible.Start:visible.End;
             var far=atStart?visible.End:visible.Start;
             var radial=edge-center;
-            if(!circle.Present(Math.Atan2(radial.Z,radial.X)) || Math.Abs(radial.Length-circle.Outer)>1e-5 || radial.Dot(visible.Control-edge)<=0)return false;
+            // Um clique no nó escolhe sua direção. A extensão física atravessa
+            // a boca externa nessa direção para preservar o vínculo de acesso.
+            double angle=Math.Atan2(radial.Z,radial.X);
+            if(Math.Abs(radial.Length-circle.Radius)<=1e-6 && circle.Graph.NodeAt(angle,1e-6/circle.Radius)!=0)
+                radial*=circle.Outer/radial.Length;
+            if(!circle.Present(angle) || Math.Abs(radial.Length-circle.Outer)>1e-5 || radial.Dot(visible.Control-edge)<=0)return false;
             double t=circle.Outer/(circle.Outer+2*(visible.Control-edge).Length);
             var control=center+(radial-(far-center)*(t*t))*(.5/(t*(1-t)));
             return Alignment.TryCreate(atStart?center:far,control,atStart?far:center,visible.Width,visible.Grade,out path,out error);
