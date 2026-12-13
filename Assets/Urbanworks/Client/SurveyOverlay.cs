@@ -158,8 +158,21 @@ namespace Urbanworks.Client
             if(!magnet){relationKey=default;return cursor;}
             var references=AlignmentGuides.Nearby(book,cursor,120,3);
             var pixel=ScreenPoint(cursor);
-            if(TryGuideIntersection(cursor,pixel,references,out var intersection))
+            var lines=AlignmentGuides.Construction(references,anchor,incoming);
+            // No arraste, a linha de construção também parte da ponta fixa da via (canto a 90°).
+            var crossing=lines;
+            if(request.Moving!=0 && book.Pivot(request.Moving,out var pivot,out var arrival))
             {
+                crossing=new List<AlignmentGuide>(lines);
+                crossing.AddRange(AlignmentGuides.Construction(references,pivot,arrival));
+            }
+            var previous=relationKey;
+            bool related=Relate(cursor,request,crossing,out var relatedPoint);
+            if(TryGuideIntersection(cursor,pixel,references,out var intersection) &&
+                !(related && EndAlignment.Precedes(relation.Value,intersection,cursor,previous)))
+            {
+                ClearGuideState();
+                guideAnchor=anchor;
                 relationKey=default;
                 guideIntersection=intersection;
                 guideAxis=intersection.First.Direction;
@@ -169,13 +182,7 @@ namespace Urbanworks.Client
                 held=true;
                 return intersection.Position;
             }
-
-            var lines=new List<AlignmentGuide>();
-            if(incoming.HasValue)lines.AddRange(AlignmentGuides.Lines(anchor,incoming.Value));
-            lines.AddRange(AlignmentGuides.Lines(references,anchor));
-            if(!incoming.HasValue)
-                lines.AddRange(AlignmentGuides.Lines(anchor,new Point(1,0)));
-            if(Relate(cursor,request,lines,out var related)){held=true;return related;}
+            if(related){held=true;return relatedPoint;}
 
             var offset=cursor-anchor;
             if(!magnet || offset.Length<.001)return cursor;
@@ -227,21 +234,18 @@ namespace Urbanworks.Client
             }
 
             var references=AlignmentGuides.Nearby(book,cursor,120,3,excludedRoad);
-            if(TryGuideIntersection(cursor,pixel,references,out var intersection))
-            {
-                relationKey=default;
-                guideIntersection=intersection;
-                guideAxis=intersection.First.Direction;
-                guideFoot=intersection.First.Origin;
-                activeGuideLabel=L("Guide intersection","Interseção das guias");
-                guideHeld=held=true;
-                return intersection.Position;
-            }
-
             var lines=AlignmentGuides.Lines(references,path.Start);
             lines.AddRange(AlignmentGuides.Lines(references,path.End));
-            if(TryGuideIntersection(cursor,pixel,lines,out intersection))
+            var previous=relationKey;
+            var handle=new RelationRequest{Active=true,Handle=true,Start=path.Start,Finish=path.End,Road=excludedRoad};
+            bool related=Relate(cursor,handle,lines,out var relatedPoint);
+            var relationHit=relation;
+            if(TryGuideIntersection(cursor,pixel,references,out var intersection) &&
+                !(related && EndAlignment.Precedes(relationHit.Value,intersection,cursor,previous)) ||
+                TryGuideIntersection(cursor,pixel,lines,out intersection) &&
+                !(related && EndAlignment.Precedes(relationHit.Value,intersection,cursor,previous)))
             {
+                ClearGuideState();
                 relationKey=default;
                 guideIntersection=intersection;
                 guideAxis=intersection.First.Direction;
@@ -250,8 +254,7 @@ namespace Urbanworks.Client
                 guideHeld=held=true;
                 return intersection.Position;
             }
-            var handle=new RelationRequest{Active=true,Handle=true,Start=path.Start,Finish=path.End,Road=excludedRoad};
-            if(Relate(cursor,handle,lines,out var related)){held=true;return related;}
+            if(related){held=true;return relatedPoint;}
 
             double best=double.PositiveInfinity;
             Point result=cursor;
@@ -323,6 +326,8 @@ namespace Urbanworks.Client
                 case EndRelationKind.Abeam:return L("Ends side by side","Pontas lado a lado");
                 case EndRelationKind.TangentParallel:return L("Tangent parallel to end","Tangente paralela à ponta");
                 case EndRelationKind.TangentContinuous:return L("Tangent on end axis","Tangente no eixo da ponta");
+                case EndRelationKind.Perpendicular:return L("Perpendicular to end","Perpendicular à ponta");
+                case EndRelationKind.Rearward:return L("End axis (180°)","Eixo da ponta (180°)");
                 default:return L("Axis extension","Prolongamento do eixo");
             }
         }
@@ -330,6 +335,7 @@ namespace Urbanworks.Client
         private string RelationLabel(EndAlignment hit)
         {
             var first=hit.First;
+            if(hit.Square)return L("90° Corner","Canto a 90°")+"  ·  "+RelationName(first.Kind);
             if(hit.HasSecond)
                 return first.Kind==EndRelationKind.Extension && hit.Second.Kind==EndRelationKind.Extension?
                     L("Extensions meet","Cruzamento de prolongamentos"):
@@ -362,10 +368,38 @@ namespace Urbanworks.Client
             if(hit.HasSecond)Line(hit.Second);
             if(hit.HasGuide)
             {
+                // Linha de construção: da âncora ao cruzamento.
                 var g=hit.Guide.Direction;
-                Stroke(ScreenPoint(hit.Position-g*18),ScreenPoint(hit.Position+g*18),Color.white,1.3f,true);
+                if((hit.Position-hit.Guide.Origin).Length>1e-6)
+                    Stroke(ScreenPoint(hit.Guide.Origin),ScreenPoint(hit.Position+g*((hit.Position-hit.Guide.Origin).Dot(g)<0?-18:18)),
+                        Color.white,1.3f,true);
+                else Stroke(ScreenPoint(hit.Position-g*18),ScreenPoint(hit.Position+g*18),Color.white,1.3f,true);
             }
-            Marker(hit.Position,13,Cyan);
+            if(hit.Square)DrawCorner(hit);
+            else Marker(hit.Position,13,Cyan);
+        }
+
+        // Canto a 90°: esquadro voltado às linhas e cruz iluminada, distinta dos anéis de nó.
+        private void DrawCorner(EndAlignment hit)
+        {
+            var center=ScreenPoint(hit.Position);
+            var a=hit.First.Direction;
+            if((hit.First.LineOrigin-hit.Position).Dot(a)<0)a=a*-1;
+            var otherOrigin=hit.HasSecond?hit.Second.LineOrigin:hit.Guide.Origin;
+            var b=hit.HasSecond?hit.Second.Direction:hit.Guide.Direction;
+            if((otherOrigin-hit.Position).Dot(b)<0)b=b*-1;
+            var u=(ScreenPoint(hit.Position+a)-center).normalized*12;
+            var v=(ScreenPoint(hit.Position+b)-center).normalized*12;
+            if(u.sqrMagnitude>1e-6 && v.sqrMagnitude>1e-6)
+            {
+                Stroke(center+u,center+u+v,Color.white,1.4f);
+                Stroke(center+v,center+u+v,Color.white,1.4f);
+            }
+            var glow=new Color(.46f,.94f,1);
+            Stroke(center+new Vector2(-7,-7),center+new Vector2(7,7),new Color(.02f,.66f,1,.35f),5);
+            Stroke(center+new Vector2(-7,7),center+new Vector2(7,-7),new Color(.02f,.66f,1,.35f),5);
+            Stroke(center+new Vector2(-7,-7),center+new Vector2(7,7),glow,1.6f);
+            Stroke(center+new Vector2(-7,7),center+new Vector2(7,-7),glow,1.6f);
         }
 
         private void ClearGuideState()

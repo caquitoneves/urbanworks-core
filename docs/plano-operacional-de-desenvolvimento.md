@@ -221,13 +221,70 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
   - O raio de busca usa a tolerância em pixels convertida para metros (máximo de 10 m).
   - A legibilidade das cores e pílulas em cenas densas não foi conferida.
 
+**Etapa C.1 · Inteligência geométrica avançada (13/12/2026, Devin).**
+
+- **Problema.** Na cadeia em U (rua inferior com a ponta esquerda livre, lateral direita e a rua superior em construção a partir da ponta da lateral), o canto da quadra não encaixava. A interseção das guias dos eixos próximos era avaliada antes da relação entre pontas. Essa interseção nasce no pé da projeção do cursor sobre a via de baixo e desliza com ele, então marcava um ponto que não era o canto. Além disso, a ponta livre só projetava a perpendicular quando as direções eram paralelas.
+- **Endpoint Axis Guides** (implementado, testado). Em `Sketchbook.AlignEnd` ([EndAlignment](../Assets/Urbanworks/Application/EndAlignment.cs)), cada ponta livre em nível (grau 1) projeta, relativo à tangente local da via na ponta:
+  - eixo longitudinal à frente (0°): o prolongamento anterior, que continua frente a frente quando a chegada é oposta;
+  - eixo longitudinal para trás (180°, `Rearward`): só além da própria via (comprimento + tolerância) e fora da via da ponta inicial do traçado, onde repetiria a continuação já coberta pela tangente de chegada;
+  - eixo perpendicular (90°/270°): lado a lado com chegada paralela; `Perpendicular` quando a chegada segue a própria perpendicular.
+  - Com chegada indefinida (primeira ponta) ou incompatível, as projeções novas entram só nos cruzamentos (`EndReference.CrossOnly`). Isoladas, valem apenas com a chegada alinhada a elas, o que mantém o comportamento da Etapa C fora dos cantos.
+  - Nas Bézier, a direção é a tangente efetiva na ponta (`End − Control` ou `Control − Start`), não o controle. Pontas conectadas não projetam.
+  - O alcance continua `ExtensionReach` (160 m, parâmetro de laboratório). As projeções aparecem apenas como a linha tracejada da sugestão ativa, nunca como linhas permanentes.
+  - `SnapToExtension` usa `ExtensionsOnly`: os prolongamentos anteriores não mudaram.
+- **Corner Snap** (implementado, testado).
+  - O canto é o cruzamento exato entre uma projeção e uma linha de construção da âncora. `AlignmentGuides.Construction` monta essas linhas: tangente de chegada e direções das referências próximas, a 0°/±45°/90°; sem chegada, o eixo X. Antes essa montagem ficava no cliente.
+  - No arraste, `Sketchbook.Pivot` acrescenta as linhas que partem da ponta fixa da via arrastada, com a chegada da via vizinha nela; numa curva, partem do controle preservado. O canto da quadra aparece também ao arrastar a ponta da rua superior.
+  - Cruzamentos perpendiculares são marcados com `EndAlignment.Square`. Paralelas, coincidentes e pontos fora do alcance ou da tolerância não geram cruzamento. Duplicatas são removidas, mantendo a linha utilizável isoladamente e o tipo mais simples. Sem relação segura, o comportamento anterior é preservado.
+  - A sugestão só ajusta a posição. Confirmar/Cancelar, `Propose`, `Move` e `Reshape` seguem iguais: nenhuma conexão ou ID antes da confirmação, e o canto não se liga à ponta A.
+- **Alinhamento múltiplo** (implementado, testado).
+  - A ordem nó existente > eixo existente > interseção > guia individual foi mantida: `AlignEnd` continua recusando com nó ou eixo na tolerância.
+  - No nível das interseções, `EndAlignment.Precedes` decide entre o cruzamento relacional e a interseção de guias: vence o cruzamento fixo sobre a interseção que desliza com o cursor (`AlignmentGuideIntersection.Sliding`, pé interno à via); depois, a sugestão mantida (histerese); depois, a menor distância.
+  - A disputa vale no desenho (primeira ponta e seguintes), no ajuste de alça e no arraste. Dentro da relação seguem as regras da Etapa C: cruzamentos antes de linhas isoladas, distância, chave anterior e ordem estável por nó, âncora e tipo.
+- **Fechamento ortogonal** (implementado como resultado das frentes anteriores, testado; sem ferramenta exclusiva). Retângulos, quadrados, U, U invertido, cadeias rotacionadas e oblíquas fecham pelo canto a 90° e, depois, pelo encaixe normal no nó A. As dimensões não são forçadas. Um fechamento com Bézier usa a tangente efetiva no canto.
+- **Visual.**
+  - Canto com esquadro branco voltado às duas linhas e cruz ciano iluminada, distinto dos anéis de nó.
+  - Linha de construção tracejada branca da âncora ao canto, e projeção tracejada em ciano a partir da ponta de referência em âmbar.
+  - Pílula “Canto a 90° · Pontas lado a lado” (em inglês, “90° Corner”) e os novos nomes “Perpendicular à ponta” e “Eixo da ponta (180°)”.
+- **Paralelas por deslocamento** (analisado, **não implementado**, decisão pendente).
+  - A paralela de uma reta é imediata, mas a de uma Bézier quadrática não é outra quadrática: exigiria aproximação por subdivisão ou nova representação, com impacto em UWR1 e na topologia.
+  - Faltam definições de produto: entrada da distância (não há campo numérico no HUD), referência da distância (eixo a eixo ou borda a borda conforme perfis), lado, comportamento em nós e junções da via original, conflitos com vias existentes e se o deslocamento cria uma via ou várias.
+  - O lado a lado e as guias paralelas existentes já permitem desenhar paralelas manualmente com precisão.
+  - Proposta: começar só por retas, com distância eixo a eixo digitada, lado pelo cursor, prévia, confirmação atômica e um passo de Undo; curvas depois de decidida a representação.
+- **Arquivos.** Application: `EndAlignment.cs`, `AlignmentGuides.cs`, `VirtualGuides.cs`. Cliente: `SurveyOverlay.cs`, `RoadPointer.cs`. Checks: `JunctionChecks.cs`. UWR1 não mudou.
+- **Evidência automatizada (testado).** `dotnet run --project Tools/Urbanworks.Model.Checks -p:EnableSourceLink=false` foi aprovado com os checks anteriores. Um único check anterior foi ajustado ao novo comportamento: “ponta conectada” agora confirma que a ponta conectada não serve de referência e que resta o eixo para trás da ponta livre oposta. O novo bloco “Inteligência geométrica” cobre:
+  - projeções perpendiculares nos dois lados, para trás, via rotacionada, sentido invertido, tangentes Bézier inicial e final, ponta conectada, alcance máximo, chegada incompatível ou indefinida e entradas degeneradas;
+  - canto no cenário em U, incluindo a prova de que a interseção anterior deslizava, fora da tolerância, paralelas, coincidentes, desenho livre sem encaixe, precedência de nó e eixo, rede sem referência compatível, interseção fixa mais próxima e estabilidade;
+  - referências concorrentes, cruzamento com prolongamento de outra ponta, histerese, histerese limitada e desempate determinístico;
+  - fechamento de retângulo, quadrado, U invertido, cadeia rotacionada e cadeia oblíqua: prévia sem mutação, confirmação sem conexão, ID novo, fechamento no nó A, cantos ortogonais, UWR1, Undo e Redo;
+  - cadeia sem ângulo reto em B, fechamento com Bézier, alça cruzando guia a 45°, arraste com pivô (prévia, confirmação, ID preservado, ortogonalidade, UWR1, Undo e Redo).
+- **Compilação.**
+  - Domínio e aplicação em `net10.0` e `netstandard2.1`.
+  - Cliente compilado fora da Unity (`netstandard2.1`/C# 9, módulos UnityEngine 2021.3), sem erros nem avisos.
+  - **Não executada** na Unity 6000.7.0f1 (Linux, sem editor).
+- **Validação visual.** **Não executada**, sem aprovação do dono. Pendente em Play:
+  - quadra em U fechando pelo canto;
+  - retângulo, quadrado e U invertido;
+  - cadeia rotacionada;
+  - arraste da ponta superior até o canto;
+  - fechamento com curva;
+  - referências concorrentes sem alternância;
+  - legibilidade do esquadro e da pílula com a câmera girada;
+  - guias desligadas.
+- **Limitações.**
+  - Só pontas livres em nível projetam eixos.
+  - As linhas de construção partem da âncora do traçado ou do pivô do arraste; não há cruzamento entre projeções de duas pontas e guias de uma terceira via.
+  - A tolerância continua a da Etapa C (14 px, máximo de 10 m).
+  - Sem índice espacial.
+  - Paralelas por deslocamento pendentes de decisão.
+
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 
 **Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.
 
 **HUD do laboratório.** A barra Infrastructure, Operations, Analytics e Governance e o dock Roads estão no cliente. O catálogo lê as famílias USA. Apenas vias permitem desenho. As demais categorias e modos são reservados. Integração visual e mudança de idioma aguardam conferência manual em Play.
 
-**Próximas evidências.** Conferir terreno inteiro, órbita, guias, zoom e manutenção da medida numa curva. Verificar 350 m em quatro partes de 87,5 m, desfazer em um passo e confirmar ausência de quina. Validar os [casos quantitativos](../Tools/Urbanworks.Model.Checks/Program.cs). Em Play, conectar duas vias, mover a ponta compartilhada, cancelar, confirmar, desfazer, refazer e reabrir. Nenhuma dessas verificações foi executada nesta rodada. Para o alinhamento relacional: compilar na Unity 6000.7.0f1 em cópia isolada e conferir em Play os doze cenários listados na etapa correspondente, incluindo frente a frente, lado a lado, alça Bézier, referências concorrentes sem alternância, câmera girada, guias desligadas e saída da ferramenta.
+**Próximas evidências.** Conferir terreno inteiro, órbita, guias, zoom e manutenção da medida numa curva. Verificar 350 m em quatro partes de 87,5 m, desfazer em um passo e confirmar ausência de quina. Validar os [casos quantitativos](../Tools/Urbanworks.Model.Checks/Program.cs). Em Play, conectar duas vias, mover a ponta compartilhada, cancelar, confirmar, desfazer, refazer e reabrir. Nenhuma dessas verificações foi executada nesta rodada. Para o alinhamento relacional: compilar na Unity 6000.7.0f1 em cópia isolada e conferir em Play os doze cenários listados na etapa correspondente, incluindo frente a frente, lado a lado, alça Bézier, referências concorrentes sem alternância, câmera girada, guias desligadas e saída da ferramenta. Para a inteligência geométrica avançada (Etapa C.1): compilar na Unity 6000.7.0f1 e conferir em Play os cenários listados na etapa, começando pela quadra em U.
 
 ## 2. Sequência proposta dentro dos marcos existentes
 

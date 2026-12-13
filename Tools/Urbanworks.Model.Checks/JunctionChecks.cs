@@ -165,6 +165,7 @@ internal static class JunctionChecks
         Reshaping(catalog,Add);
         Extending(catalog,Add);
         Relating(catalog,Add);
+        Cornering(catalog,Add);
         Guiding(catalog,Add);
         Diagnostics(catalog);
         Topology(catalog);
@@ -524,8 +525,11 @@ internal static class JunctionChecks
         // Ponta já conectada deixa de ser referência.
         var joined=Base();
         add(joined,local,100,0,100,-100,null);
-        Assert(joined.Degree(joined[0].EndId)==2 && !Align(joined,new Point(160,.8),new Point(-1,0),out _),
-            "Relação: ponta conectada");
+        // A ponta conectada não serve de referência; resta o eixo para trás da ponta livre oposta (180°).
+        Assert(joined.Degree(joined[0].EndId)==2 && Align(joined,new Point(160,.8),new Point(-1,0),out var behind) &&
+            behind.First.Node==joined[0].StartId && behind.First.Kind==EndRelationKind.Rearward &&
+            !joined.AlignEnd(new EndAlignmentQuery{Cursor=new Point(160,.8),Tolerance=2,Approach=new Point(-1,0),
+                ExtensionsOnly=true},out _),"Relação: ponta conectada");
 
         // Referências concorrentes, desempate determinístico, histerese e deduplicação.
         var rival=new Sketchbook(catalog);
@@ -628,6 +632,265 @@ internal static class JunctionChecks
         Assert(bowMove!=null && (bowMove.After[0].Path.TangentAt(1)-bowArrival*(1/bowArrival.Length)).Length<1e-12,
             "Movimento: tangente local da curva "+error);
         Console.WriteLine("Alinhamento relacional: frente a frente, lado a lado, prolongamento, alça Bézier, prioridade, histerese, sem conexão automática, UWR1, Undo/Redo.");
+    }
+
+    // Etapa C.1: projeções de pontas livres, canto a 90°, alinhamento múltiplo e fechamento ortogonal.
+    static void Cornering(Dictionary<string,Band[]> catalog,Action<Sketchbook,string,double,double,double,double,Point?> add)
+    {
+        const string local="local-mao-dupla";
+        bool Near(Point a,Point b,double e=1e-9)=>(a-b).Length<e;
+        double Cross(Point a,Point b)=>a.X*b.Z-a.Z*b.X;
+        bool OnLine(Point p,Point origin,Point direction)=>Math.Abs(Cross(p-origin,direction))<1e-9;
+        Point Turn(Point p,double degrees)
+        {
+            double r=degrees*Math.PI/180;
+            return new Point(p.X*Math.Cos(r)-p.Z*Math.Sin(r),p.X*Math.Sin(r)+p.Z*Math.Cos(r));
+        }
+        Alignment Path(Point a,Point h,Point b)
+        {
+            Assert(Alignment.TryCreate(a,h,b,12,out var axis,out var error),error);
+            return axis;
+        }
+        void Road(Sketchbook book,Point a,Point b,Point? h=null)=>add(book,local,a.X,a.Z,b.X,b.Z,h);
+        bool Project(Sketchbook book,Point cursor,Point? approach,out EndAlignment hit,double tolerance=2,
+            IReadOnlyList<AlignmentGuide> guides=null,EndAlignmentKey previous=default,long anchor=0,long moving=0)
+            =>book.AlignEnd(new EndAlignmentQuery{Cursor=cursor,Tolerance=tolerance,Approach=approach,AnchorNode=anchor,
+                MovingNode=moving,Guides=guides,Previous=previous},out hit);
+        // O mesmo encadeamento do cliente: linhas de construção da âncora e chegada da âncora até o cursor.
+        bool Corner(Sketchbook book,Point anchor,Point? incoming,Point cursor,out EndAlignment hit,
+            EndAlignmentKey previous=default,long anchorNode=0)
+        {
+            var lines=AlignmentGuides.Construction(AlignmentGuides.Nearby(book,cursor,120,3),anchor,incoming);
+            return Project(book,cursor,cursor-anchor,out hit,2,lines,previous,anchorNode);
+        }
+
+        // Projeções: perpendicular (90°/270°) e longitudinal (0°/180°) relativas à tangente local.
+        var single=new Sketchbook(catalog);
+        Road(single,new Point(0,0),new Point(100,0));
+        long tail=single[0].EndId;
+        var singleState=State(single);
+        Assert(Project(single,new Point(100.5,50),new Point(0,1),out var perpendicular) &&
+            perpendicular.First.Kind==EndRelationKind.Perpendicular && perpendicular.First.Node==tail && !perpendicular.Crossing &&
+            Near(perpendicular.Position,new Point(100,50)) &&
+            Math.Abs(perpendicular.First.Direction.Dot(single[0].Path.TangentAt(1)))<1e-12,"Projeção: perpendicular");
+        Assert(Project(single,new Point(100.5,-50),new Point(0,-1),out var opposite) && Near(opposite.Position,new Point(100,-50)) &&
+            opposite.Key.Equals(perpendicular.Key),"Projeção: perpendicular nos dois lados");
+        Assert(!Project(single,new Point(100.5,50),new Point(1,1),out _) && !Project(single,new Point(100.5,50),null,out _) &&
+            !Project(single,new Point(100.5,50),new Point(double.NaN,1),out _),"Projeção: chegada incompatível ou indefinida só cruza");
+        Assert(Project(single,new Point(100.5,159),new Point(0,1),out _) && !Project(single,new Point(100.5,170),new Point(0,1),out _),
+            "Projeção: distância máxima");
+        Assert(!Project(single,new Point(100.5,50),new Point(0,1),out _,double.PositiveInfinity) &&
+            !Project(single,new Point(double.NaN,50),new Point(0,1),out _),"Projeção: casos degenerados");
+        Assert(State(single)==singleState,"Projeção: consulta sem mutação");
+
+        var hooked=new Sketchbook(catalog);
+        Road(hooked,new Point(0,0),new Point(100,0));
+        Road(hooked,new Point(0,0),new Point(0,-80));
+        Assert(Project(hooked,new Point(-30,.5),new Point(-1,0),out var rear) && rear.First.Kind==EndRelationKind.Rearward &&
+            rear.First.Node==hooked[0].EndId && Near(rear.Position,new Point(-30,0)),"Projeção: eixo longitudinal para trás");
+        Assert(!Project(hooked,new Point(50,.5),new Point(-1,0),out _) && hooked.SnapToRoad(new Point(50,.5),2,out _,0) &&
+            !hooked.SnapToExtension(new Point(-30,.5),2,out _),"Projeção: para trás não cobre a própria via nem os prolongamentos");
+
+        var reversed=new Sketchbook(catalog);
+        Road(reversed,new Point(100,0),new Point(0,0));
+        Assert(Project(reversed,new Point(100.5,50),new Point(0,1),out var flipped) && Near(flipped.Position,perpendicular.Position) &&
+            flipped.First.Node==reversed[0].StartId,"Projeção: sentido de traçado invertido");
+
+        var turned=new Sketchbook(catalog);
+        var pivotOrigin=new Point(300,200);
+        Road(turned,pivotOrigin,pivotOrigin+Turn(new Point(100,0),30));
+        var turnedTip=turned[0].Path.End+Turn(new Point(0,50),30);
+        Assert(Project(turned,turnedTip+Turn(new Point(.5,0),30),Turn(new Point(0,1),30),out var rotated) &&
+            Near(rotated.Position,turnedTip) && rotated.First.Kind==EndRelationKind.Perpendicular,"Projeção: via rotacionada");
+
+        var arcBook=new Sketchbook(catalog);
+        Road(arcBook,new Point(0,300),new Point(100,300),new Point(50,340));
+        var bow=arcBook[0].Path;
+        var endNormal=bow.TangentAt(1).Left;
+        Assert(Project(arcBook,bow.End+endNormal*40+bow.TangentAt(1)*.5,endNormal,out var bend) &&
+            Math.Abs(bend.First.Direction.Dot(bow.TangentAt(1)))<1e-12 && OnLine(bend.Position,bow.End,endNormal) &&
+            bend.First.Node==arcBook[0].EndId,"Projeção: tangente Bézier na ponta final");
+        var startNormal=bow.TangentAt(0).Left;
+        Assert(Project(arcBook,bow.Start+startNormal*40-bow.TangentAt(0)*.5,startNormal,out var bendStart) &&
+            Math.Abs(bendStart.First.Direction.Dot(bow.TangentAt(0)))<1e-12 && OnLine(bendStart.Position,bow.Start,startNormal) &&
+            bendStart.First.Node==arcBook[0].StartId,"Projeção: tangente Bézier na ponta inicial");
+
+        var chain=new Sketchbook(catalog);
+        Road(chain,new Point(0,0),new Point(100,0));
+        Road(chain,new Point(100,0),new Point(100,60));
+        Assert(Project(chain,new Point(100.5,-50),new Point(0,-1),out var hinge) && hinge.First.Node!=chain[0].EndId &&
+            hinge.First.Node==chain[1].EndId && hinge.First.Kind==EndRelationKind.Rearward,"Projeção: ponta conectada não projeta");
+
+        // Canto a 90° no cenário em U: a interseção deslizante do pé da referência não marca o canto.
+        var u=new Sketchbook(catalog);
+        Road(u,new Point(0,0),new Point(100,0));
+        Road(u,new Point(100,0),new Point(100,60));
+        long uA=u[0].StartId,uC=u[1].EndId;
+        var uAnchor=new Point(100,60);
+        var uCursor=new Point(.6,60.5);
+        var sliding=AlignmentGuides.Intersections(AlignmentGuides.ReferenceLines(AlignmentGuides.Nearby(u,uCursor,120,3)),uCursor,2);
+        Assert(sliding.Count>0 && sliding[0].Sliding && !Near(sliding[0].Position,new Point(0,60),1e-3),
+            "Canto: interseção anterior desliza com o cursor");
+        Assert(Corner(u,uAnchor,new Point(0,1),uCursor,out var uHit,anchorNode:uC) && uHit.Square && uHit.HasGuide &&
+            uHit.First.Node==uA && Near(uHit.Position,new Point(0,60)) && Near(uHit.Guide.Origin,uAnchor) &&
+            EndAlignment.Precedes(uHit,sliding[0],uCursor,default) && !EndAlignment.Precedes(perpendicular,sliding[0],uCursor,default),
+            "Canto: cenário em U");
+        var fixedLines=AlignmentGuides.Lines(new Point(.6,0),new Point(1,0));
+        fixedLines.AddRange(AlignmentGuides.Lines(new Point(-50,60.5),new Point(1,0)));
+        var fixedHit=AlignmentGuides.Intersections(fixedLines,uCursor,2);
+        Assert(fixedHit.Count>0 && !fixedHit[0].Sliding && Near(fixedHit[0].Position,uCursor) &&
+            !EndAlignment.Precedes(uHit,fixedHit[0],uCursor,default) && EndAlignment.Precedes(uHit,fixedHit[0],uCursor,uHit.Key),
+            "Canto: interseção fixa mais próxima e estabilidade");
+        var vertical=AlignmentGuides.Lines(uAnchor,new Point(0,1)).Where(g=>g.Angle==0).ToList();
+        Assert(Project(u,uCursor,uCursor-uAnchor,out var parallelOnly,guides:vertical,anchor:uC) && !parallelOnly.Crossing &&
+            Near(parallelOnly.Position,new Point(0,60.5)),"Canto: paralelas sem interseção");
+        var coincident=AlignmentGuides.Lines(new Point(0,30),new Point(0,1)).Where(g=>g.Angle==0).ToList();
+        Assert(Project(u,uCursor,uCursor-uAnchor,out var overlap,guides:coincident,anchor:uC) && !overlap.Crossing &&
+            Near(overlap.Position,new Point(0,60.5)),"Canto: linhas coincidentes");
+        Assert(!Corner(u,uAnchor,new Point(0,1),new Point(5.6,64.5),out var wide,anchorNode:uC) || !wide.Crossing,
+            "Canto: fora da tolerância");
+        Assert(!Corner(u,uAnchor,new Point(0,1),new Point(40,60.5),out _,anchorNode:uC),"Canto: desenho livre sem encaixe");
+        Assert(!Corner(u,uAnchor,new Point(0,1),new Point(.5,.5),out _,anchorNode:uC) &&
+            !Corner(u,uAnchor,new Point(0,1),new Point(50,.5),out _,anchorNode:uC),"Canto: nó e eixo existentes têm precedência");
+        var loop=new Sketchbook(catalog);
+        Road(loop,new Point(0,0),new Point(100,0));
+        Road(loop,new Point(100,0),new Point(100,60));
+        Road(loop,new Point(100,60),new Point(0,60));
+        Road(loop,new Point(0,60),new Point(0,0));
+        Assert(!Project(loop,new Point(-30,30.5),new Point(-1,0),out _) && !Project(loop,new Point(50,90),new Point(0,1),out _),
+            "Canto: sem referência compatível");
+
+        // Referências concorrentes: o canto da ponta A e o cruzamento do prolongamento de outra ponta.
+        var rival=new Sketchbook(catalog);
+        Road(rival,new Point(0,0),new Point(100,0));
+        Road(rival,new Point(100,0),new Point(100,60));
+        Road(rival,new Point(1.5,-100),new Point(1.5,-40));
+        long rivalA=rival[0].StartId,rivalC=rival[1].EndId,rivalE=rival[2].EndId;
+        var up=new Point(0,1);
+        Assert(Corner(rival,uAnchor,up,new Point(.6,60.5),out var nearA,anchorNode:rivalC) && nearA.First.Node==rivalA &&
+            Near(nearA.Position,new Point(0,60)),"Múltiplo: referência mais próxima");
+        Assert(Corner(rival,uAnchor,up,new Point(1,60.5),out var nearE,anchorNode:rivalC) && nearE.First.Node==rivalE &&
+            nearE.First.Kind==EndRelationKind.Extension && nearE.Square && Near(nearE.Position,new Point(1.5,60)),
+            "Múltiplo: cruzamento concorrente com prolongamento");
+        Assert(Corner(rival,uAnchor,up,new Point(1,60.5),out var keptA,nearA.Key,rivalC) && keptA.Key.Equals(nearA.Key),
+            "Múltiplo: histerese");
+        Assert(Corner(rival,uAnchor,up,new Point(2.4,60.3),out var freed,nearA.Key,rivalC) && freed.First.Node==rivalE,
+            "Múltiplo: histerese limitada");
+        Assert(Corner(rival,uAnchor,up,new Point(.75,60),out var tie1,anchorNode:rivalC) &&
+            Corner(rival,uAnchor,up,new Point(.75,60),out var tie2,anchorNode:rivalC) && tie1.Key.Equals(tie2.Key) &&
+            Near(tie1.Position,tie2.Position),"Múltiplo: desempate determinístico");
+
+        // Fechamento ortogonal: canto, confirmação sem conexão, fechamento no nó A, UWR1, Undo/Redo.
+        void Close(string name,Point origin,double degrees,bool mirror,double width,double height)
+        {
+            var book=new Sketchbook(catalog);
+            Point P(double x,double z)=>origin+Turn(new Point(x,mirror?-z:z),degrees);
+            var a=P(0,0);var b=P(width,0);var c=P(width,height);var d=P(0,height);
+            Road(book,a,b);
+            Road(book,b,c);
+            long nodeA=book[0].StartId,nodeB=book[0].EndId,nodeC=book[1].EndId;
+            var incoming=(c-b)*(1/(c-b).Length);
+            var before=State(book);
+            var bytes=book.Save();
+            var cursor=P(.6,height+.5);
+            Assert(Corner(book,c,incoming,cursor,out var hit,anchorNode:nodeC) && hit.Square && hit.HasGuide &&
+                hit.First.Node==nodeA && hit.First.Kind==EndRelationKind.Abeam && Near(hit.Position,d) && Near(hit.Guide.Origin,c),
+                name+": canto a 90°");
+            var crossings=AlignmentGuides.Intersections(AlignmentGuides.ReferenceLines(AlignmentGuides.Nearby(book,cursor,120,3)),cursor,2);
+            Assert(crossings.All(x=>EndAlignment.Precedes(hit,x,cursor,default)),name+": canto vence interseção deslizante");
+            var draft=book.Propose(local,Path(c,(c+hit.Position)*.5,hit.Position),out var error);
+            Assert(draft!=null && State(book)==before && book.Save().AsSpan().SequenceEqual(bytes),name+": prévia sem mutação "+error);
+            Assert(book.Commit(draft) && book.Degree(nodeA)==1 && book.Degree(nodeC)==2,name+": confirmação sem conexão automática");
+            long nodeD=book[2].EndId;
+            Assert(nodeD>Math.Max(nodeA,Math.Max(nodeB,nodeC)),name+": ID novo");
+            var closing=book.Propose(local,Path(hit.Position,(hit.Position+a)*.5,a),out error);
+            Assert(closing!=null && book.Commit(closing),name+": fechamento "+error);
+            Assert(book.Count==4 && new[]{nodeA,nodeB,nodeC,nodeD}.All(n=>book.Degree(n)==2),name+": quadra fechada");
+            Assert(Math.Abs(book[2].Path.TangentAt(1).Dot(book[3].Path.TangentAt(0)))<1e-9 &&
+                Math.Abs(book[3].Path.TangentAt(1).Dot(book[0].Path.TangentAt(0)))<1e-9,name+": cantos ortogonais");
+            var closed=State(book);
+            Assert(State(Sketchbook.Open(book.Save(),catalog))==closed,name+": UWR1");
+            book.Undo();book.Undo();
+            Assert(State(book)==before,name+": Undo");
+            book.Redo();book.Redo();
+            Assert(State(book)==closed,name+": Redo");
+        }
+        Close("Retângulo",new Point(0,0),0,false,100,60);
+        Close("Quadrado",new Point(0,0),0,false,80,80);
+        Close("U invertido",new Point(0,0),0,true,100,60);
+        Close("Cadeia rotacionada",new Point(500,300),30,false,120,45);
+        Close("Cadeia oblíqua",new Point(-400,250),-37,true,70,140);
+
+        // Cadeia sem ângulo reto em B: o canto usa a guia paralela à via de baixo, a partir de C.
+        var slant=new Sketchbook(catalog);
+        Road(slant,new Point(0,0),new Point(100,0));
+        Road(slant,new Point(100,0),new Point(130,60));
+        var slantC=new Point(130,60);
+        Assert(Corner(slant,slantC,(slantC-new Point(100,0))*(1/(slantC-new Point(100,0)).Length),new Point(.6,60.5),
+            out var slantHit,anchorNode:slant[1].EndId) && slantHit.Square && Near(slantHit.Position,new Point(0,60)) &&
+            slantHit.First.Node==slant[0].StartId,"Canto: cadeia sem ângulo reto");
+
+        // Fechamento com uma Bézier: a tangente efetiva na ponta final (End-Control) cruza a perpendicular.
+        var bez=new Sketchbook(catalog);
+        Road(bez,new Point(0,0),new Point(100,0));
+        Road(bez,new Point(100,0),new Point(100,80));
+        var knot=new Point(40,60);
+        var bezCursor=new Point(.6,60.4);
+        var bezLines=AlignmentGuides.Construction(AlignmentGuides.Nearby(bez,bezCursor,120,3),knot,up);
+        Assert(Project(bez,bezCursor,bezCursor-knot,out var bezHit,guides:bezLines,anchor:bez[1].EndId) && bezHit.Square &&
+            Near(bezHit.Position,new Point(0,60)),"Bézier: canto com a tangente local da ponta final");
+        var closingArc=Path(new Point(100,80),knot,bezHit.Position);
+        Assert(Math.Abs(closingArc.TangentAt(1).Dot(new Point(-1,0))-1)<1e-12 && Near(closingArc.End,new Point(0,60)),
+            "Bézier: tangente efetiva no canto");
+        var bezState=State(bez);
+        var bezDraft=bez.Propose(local,closingArc,out var bezError);
+        Assert(bezDraft!=null && State(bez)==bezState && bez.Commit(bezDraft) && bez.Degree(bez[0].StartId)==1,
+            "Bézier: fechamento com curva "+bezError);
+
+        // Alça: a tangente na ponta final paralela à referência cruza uma guia a 45° da ponta inicial.
+        var shape=new Sketchbook(catalog);
+        Road(shape,new Point(0,200),new Point(100,200));
+        Road(shape,new Point(150,320),new Point(150,260));
+        var shapePath=shape[0].Path;
+        var shapeState=State(shape);
+        Assert(shape.AlignHandle(new Point(100.4,299.7),2,shapePath.Start,shapePath.End,shape[0].Id,
+            AlignmentGuides.Lines(shapePath.Start,new Point(1,0)),default,out var grip) && grip.HasGuide && grip.First.Anchor==2 &&
+            Near(grip.Position,new Point(100,300)),"Alça: cruzamento com guia");
+        var reshape=shape.Reshape(shape[0].Id,grip.Position,out var shapeError);
+        Assert(reshape!=null && State(shape)==shapeState && shape.Commit(reshape) &&
+            Math.Abs(shape[0].Path.TangentAt(1).X)<1e-12,"Alça: prévia e tangente local "+shapeError);
+
+        // Arraste: a linha de construção parte da ponta fixa da via (pivô) com a chegada da via vizinha.
+        var drag=new Sketchbook(catalog);
+        Road(drag,new Point(0,0),new Point(100,0));
+        Road(drag,new Point(100,0),new Point(100,60));
+        Road(drag,new Point(100,60),new Point(3,62));
+        long loose=drag[2].EndId,dragA=drag[0].StartId;
+        Assert(drag.Pivot(loose,out var pivot,out var pivotArrival) && Near(pivot,uAnchor) && pivotArrival.HasValue &&
+            Near(pivotArrival.Value,up,1e-12) && !drag.Pivot(drag[0].EndId,out _,out _) &&
+            arcBook.Pivot(arcBook[0].EndId,out var arcPivot,out var arcArrival) && Near(arcPivot,bow.Control) && !arcArrival.HasValue,
+            "Arraste: ponta fixa e chegada vizinha");
+        var dragCursor=new Point(.5,60.4);
+        var dragRefs=AlignmentGuides.Nearby(drag,dragCursor,120,3);
+        var dragLines=AlignmentGuides.Construction(dragRefs,new Point(3,62),null);
+        dragLines.AddRange(AlignmentGuides.Construction(dragRefs,pivot,pivotArrival));
+        Assert(drag.ArrivalAt(loose,dragCursor,out var dragApproach),"Arraste: chegada");
+        Assert(Project(drag,dragCursor,dragApproach,out var dragHit,guides:dragLines,moving:loose) && dragHit.Square &&
+            dragHit.First.Node==dragA && Near(dragHit.Position,new Point(0,60)) && Near(dragHit.Guide.Origin,pivot),
+            "Arraste: canto a 90°");
+        var dragState=State(drag);
+        var dragMove=drag.Move(loose,dragHit.Position,out var dragError,out _);
+        Assert(dragMove!=null && State(drag)==dragState,"Arraste: prévia sem mutação "+dragError);
+        Assert(drag.Commit(dragMove) && drag[2].EndId==loose && Near(drag[2].Path.End,new Point(0,60)) && drag.Degree(dragA)==1 &&
+            Math.Abs(drag[2].Path.TangentAt(1).Dot(drag[1].Path.TangentAt(1)))<1e-9,"Arraste: confirmação, ID e ortogonalidade");
+        var dragged=State(drag);
+        Assert(State(Sketchbook.Open(drag.Save(),catalog))==dragged,"Arraste: UWR1");
+        drag.Undo();
+        Assert(State(drag)==dragState,"Arraste: Undo");
+        drag.Redo();
+        Assert(State(drag)==dragged,"Arraste: Redo");
+        Console.WriteLine("Inteligência geométrica: projeções 0°/90°/180°/270°, canto a 90°, referências concorrentes, histerese, "+
+            "quadras (retângulo, quadrado, U invertido, rotacionada, oblíqua, Bézier), alça, arraste, UWR1, Undo/Redo.");
     }
 
     static void Guiding(Dictionary<string,Band[]> catalog,Action<Sketchbook,string,double,double,double,double,Point?> add)

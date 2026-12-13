@@ -48,7 +48,7 @@ namespace Urbanworks.Application
         public bool SnapToExtension(Point p,double radius,out ExtensionSnap snap)
         {
             snap=default;
-            if(!AlignEnd(new EndAlignmentQuery{Cursor=p,Tolerance=radius},out var hit))return false;
+            if(!AlignEnd(new EndAlignmentQuery{Cursor=p,Tolerance=radius,ExtensionsOnly=true},out var hit))return false;
             static Extension Ray(EndReference r)=>new Extension(r.Node,r.Origin,r.Exit);
             snap=new ExtensionSnap(hit.Position,Ray(hit.First),hit.HasSecond?Ray(hit.Second):default,hit.HasSecond);
             return true;

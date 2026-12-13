@@ -101,9 +101,18 @@ namespace Urbanworks.Client
             }
             snapHint=null;
             if(snapped)relationKey=default;
+            // Primeira ponta: ainda sem direção de chegada, só prolongamentos e cruzamentos de projeções.
+            // Nas pontas seguintes a relação entra em Guide.
+            var previous=relationKey;
+            Point relatedPoint=raw;
+            bool related=!snapped && endpoint && drawing && clicks==0 &&
+                Relate(raw,new RelationRequest{Active=true},null,out relatedPoint);
             if(!snapped && featureTarget && magnet && drawing &&
-                TryGuideIntersection(raw,pixel,AlignmentGuides.Nearby(book,raw,120,3),out var guideHit))
+                TryGuideIntersection(raw,pixel,AlignmentGuides.Nearby(book,raw,120,3),out var guideHit) &&
+                !(related && EndAlignment.Precedes(relation.Value,guideHit,raw,previous)))
             {
+                relation=null;
+                related=false;
                 result=guideHit.Position;
                 snapped=true;
                 relationKey=default;
@@ -112,12 +121,9 @@ namespace Urbanworks.Client
                 guideFoot=guideHit.First.Origin;
                 snapHint=L("Guide intersection","Interseção das guias");
             }
-            // Primeira ponta: ainda sem direção de chegada, só prolongamentos e seus cruzamentos.
-            // Nas pontas seguintes a relação entra em Guide, depois das interseções de guias.
-            if(!snapped && endpoint && drawing && clicks==0 &&
-                Relate(raw,new RelationRequest{Active=true},null,out var related))
+            if(related)
             {
-                result=related;
+                result=relatedPoint;
                 snapped=true;
                 snapHint=activeGuideLabel;
             }

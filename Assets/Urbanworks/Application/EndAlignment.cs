@@ -16,7 +16,11 @@ namespace Urbanworks.Application
         // Tangente da curva na ponta paralela ao eixo da referência.
         TangentParallel=3,
         // Tangente da curva na ponta sobre o próprio eixo da referência.
-        TangentContinuous=4
+        TangentContinuous=4,
+        // Eixo perpendicular (90°/270°) projetado da ponta, sem exigir direções paralelas.
+        Perpendicular=5,
+        // Eixo longitudinal para trás (180°), além da extensão da própria via.
+        Rearward=6
     }
 
     // Linha de referência derivada de uma ponta livre. Anchor: 0 = a própria ponta de referência;
@@ -28,13 +32,15 @@ namespace Urbanworks.Application
         public readonly EndRelationKind Kind;
         public readonly int Anchor;
         internal readonly double Min, Max;
-        public bool Ray=>Kind==EndRelationKind.Extension || Kind==EndRelationKind.Facing;
+        // Linha que só participa de cruzamentos: direção da construção incompatível com ela isolada.
+        public readonly bool CrossOnly;
+        public bool Ray=>Kind==EndRelationKind.Extension || Kind==EndRelationKind.Facing || Kind==EndRelationKind.Rearward;
 
         internal EndReference(long node,Point origin,Point exit,Point lineOrigin,Point direction,
-            EndRelationKind kind,int anchor,double min,double max)
+            EndRelationKind kind,int anchor,double min,double max,bool crossOnly=false)
         {
             Node=node;Origin=origin;Exit=exit;LineOrigin=lineOrigin;Direction=direction;
-            Kind=kind;Anchor=anchor;Min=min;Max=max;
+            Kind=kind;Anchor=anchor;Min=min;Max=max;CrossOnly=crossOnly;
         }
     }
 
@@ -63,14 +69,29 @@ namespace Urbanworks.Application
         public readonly AlignmentGuide Guide;
         public readonly double Offset;
         public readonly EndAlignmentKey Key;
+        // Cruzamento entre linhas perpendiculares: canto a 90°.
+        public readonly bool Square;
         public bool Crossing=>HasSecond || HasGuide;
 
         internal EndAlignment(Point position,EndReference first,EndReference second,bool hasSecond,
             AlignmentGuide guide,bool hasGuide,double offset)
         {
             Position=position;First=first;Second=second;HasSecond=hasSecond;Guide=guide;HasGuide=hasGuide;Offset=offset;
+            Square=(hasSecond || hasGuide) &&
+                Math.Abs(first.Direction.Dot(hasSecond?second.Direction:guide.Direction))<1e-9;
             Key=new EndAlignmentKey(first.Node,Code(first),hasSecond?second.Node:0,hasSecond?Code(second):0,
                 hasGuide?guide.RoadId:0,hasGuide?GuideCode(guide):0);
+        }
+
+        // Disputa dentro do nível das interseções: um cruzamento relacional fixo vence a interseção
+        // que desliza com o cursor, a sugestão mantida e a interseção mais distante.
+        public static bool Precedes(in EndAlignment relation,in AlignmentGuideIntersection intersection,Point cursor,
+            EndAlignmentKey previous)
+        {
+            if(!relation.Crossing)return false;
+            if(intersection.Sliding)return true;
+            if(!previous.IsEmpty && relation.Key.Equals(previous))return true;
+            return relation.Offset<=(intersection.Position-cursor).Length+1e-6;
         }
 
         private static int Code(EndReference r)=>1+(int)r.Kind*4+r.Anchor;
@@ -93,6 +114,8 @@ namespace Urbanworks.Application
         public long MovingNode, AnchorNode, ExcludedRoad;
         public IReadOnlyList<AlignmentGuide> Guides;
         public EndAlignmentKey Previous;
+        // Só prolongamentos (SnapToExtension): sem eixos perpendiculares nem para trás.
+        public bool ExtensionsOnly;
     }
 
     public sealed partial class Sketchbook
@@ -128,14 +151,26 @@ namespace Urbanworks.Application
             {
                 if(pair.Key==query.AnchorNode)continue;
                 if(!Reference(pair.Key,pair.Value,query.Cursor,query.Tolerance,query.MovingNode,query.ExcludedRoad,
-                    out _,out var exit))continue;
+                    out long road,out var exit))continue;
                 var origin=pair.Value.Point;
                 var kind=approach.HasValue && approach.Value.Dot(exit)<=-CompatibleCosine?
                     EndRelationKind.Facing:EndRelationKind.Extension;
                 relations.Add(new EndReference(pair.Key,origin,exit,origin,exit,kind,0,query.Tolerance,ExtensionReach));
-                if(approach.HasValue && Math.Abs(Cross(approach.Value,exit))<=CompatibleSine)
-                    relations.Add(new EndReference(pair.Key,origin,exit,origin,exit.Left,EndRelationKind.Abeam,0,
-                        query.Tolerance,ExtensionReach));
+                if(query.ExtensionsOnly)continue;
+                // Para trás, o eixo só vale além da própria via; na via da ponta inicial ele repetiria
+                // a continuação do traçado, já coberta pela tangente de chegada.
+                // Sem direção de chegada, ou com chegada incompatível, as novas projeções só entram nos
+                // cruzamentos (canto); isoladas, valem com a chegada alinhada a elas.
+                bool parallel=approach.HasValue && Math.Abs(Cross(approach.Value,exit))<=CompatibleSine;
+                bool along=approach.HasValue && Math.Abs(approach.Value.Dot(exit))<=CompatibleSine;
+                double behind=roads[slots[road]].Path.Length+query.Tolerance;
+                if(behind<ExtensionReach && !Incident(query.AnchorNode,road))
+                    relations.Add(new EndReference(pair.Key,origin,exit,origin,exit*-1,EndRelationKind.Rearward,0,
+                        behind,ExtensionReach,!parallel));
+                // Perpendicular: lado a lado com chegada paralela, ao longo dela com chegada perpendicular.
+                relations.Add(new EndReference(pair.Key,origin,exit,origin,exit.Left,
+                    parallel?EndRelationKind.Abeam:EndRelationKind.Perpendicular,0,query.Tolerance,ExtensionReach,
+                    !parallel && !along));
             }
             return Select(query.Cursor,query.Tolerance,query.Guides,query.Previous,out result);
         }
@@ -154,6 +189,25 @@ namespace Urbanworks.Application
             var from=straight?(node==road.StartId?path.End:path.Start):path.Control;
             approach=target-from;
             return approach.Length>1e-9;
+        }
+
+        // Ponto fixo da via da ponta arrastada (ponta oposta na reta, controle na curva) e a chegada
+        // da via vizinha nele: âncora das linhas de construção do arraste.
+        public bool Pivot(long node,out Point pivot,out Point? arrival)
+        {
+            pivot=default;arrival=null;
+            if(!ends.TryGetValue(node,out var joint) || joint.Arms.Count!=1)return false;
+            long id=0;
+            foreach(long arm in joint.Arms)id=arm;
+            var road=roads[slots[id]];
+            var path=road.Path;
+            if((path.Control-(path.Start+path.End)*.5).Length>=1e-8){pivot=path.Control;return true;}
+            long far=node==road.StartId?road.EndId:road.StartId;
+            pivot=node==road.StartId?path.End:path.Start;
+            if(ends.TryGetValue(far,out var hub) && hub.Arms.Count==2)
+                foreach(long arm in hub.Arms)
+                    if(arm!=id)arrival=roads[slots[arm]].Outward(far)*-1;
+            return true;
         }
 
         // Sugestão relacional para a alça de uma Bézier: a tangente local em cada ponta da curva
@@ -211,9 +265,16 @@ namespace Urbanworks.Application
             result=default;
             if(relations.Count==0)return false;
             relations.Sort(ReferenceOrder);
+            // Entre linhas equivalentes fica a utilizável isoladamente e, depois, o tipo mais simples.
             for(int i=relations.Count-1;i>0;i--)
                 for(int j=0;j<i;j++)
-                    if(Equivalent(relations[j],relations[i])){relations.RemoveAt(i);break;}
+                {
+                    if(!Equivalent(relations[j],relations[i]))continue;
+                    var a=relations[j];var b=relations[i];
+                    if(a.CrossOnly && !b.CrossOnly || a.CrossOnly==b.CrossOnly && b.Kind<a.Kind)relations[j]=b;
+                    relations.RemoveAt(i);
+                    break;
+                }
 
             double wide=tolerance*RelationHysteresis;
             double best=double.PositiveInfinity;
@@ -244,6 +305,7 @@ namespace Urbanworks.Application
             if(found)return true;
             foreach(var line in relations)
             {
+                if(line.CrossOnly)continue;
                 double s=(cursor-line.LineOrigin).Dot(line.Direction);
                 if(!Within(line,s))continue;
                 Consider(new EndAlignment(line.LineOrigin+line.Direction*s,line,default,false,default,false,0),

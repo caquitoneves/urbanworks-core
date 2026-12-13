@@ -9,9 +9,11 @@ namespace Urbanworks.Application
         public readonly long RoadId;
         public readonly Point Foot, Direction;
         public readonly double Distance;
+        // Pé interno à via: acompanha o cursor, então suas guias não marcam um ponto fixo.
+        public readonly bool Sliding;
 
-        internal AlignmentReference(long roadId,Point foot,Point direction,double distance)
-        {RoadId=roadId;Foot=foot;Direction=direction;Distance=distance;}
+        internal AlignmentReference(long roadId,Point foot,Point direction,double distance,bool sliding=false)
+        {RoadId=roadId;Foot=foot;Direction=direction;Distance=distance;Sliding=sliding;}
     }
 
     public readonly struct AlignmentGuide
@@ -19,15 +21,18 @@ namespace Urbanworks.Application
         public readonly long RoadId;
         public readonly Point Origin, Direction;
         public readonly int Angle;
+        public readonly bool Sliding;
 
-        internal AlignmentGuide(long roadId,Point origin,Point direction,int angle)
-        {RoadId=roadId;Origin=origin;Direction=direction;Angle=angle;}
+        internal AlignmentGuide(long roadId,Point origin,Point direction,int angle,bool sliding=false)
+        {RoadId=roadId;Origin=origin;Direction=direction;Angle=angle;Sliding=sliding;}
     }
 
     public readonly struct AlignmentGuideIntersection
     {
         public readonly Point Position;
         public readonly AlignmentGuide First, Second;
+        // Interseção que se move com o cursor; um cruzamento fixo é preferível a ela.
+        public bool Sliding=>First.Sliding || Second.Sliding;
 
         internal AlignmentGuideIntersection(Point position,AlignmentGuide first,AlignmentGuide second)
         {Position=position;First=first;Second=second;}
@@ -58,7 +63,7 @@ namespace Urbanworks.Application
                 var foot=path.At(t);
                 double distance=(cursor-foot).Length;
                 if(distance>radius)continue;
-                candidates.Add(new AlignmentReference(road.Id,foot,path.TangentAt(t),distance));
+                candidates.Add(new AlignmentReference(road.Id,foot,path.TangentAt(t),distance,t>1e-9 && t<1-1e-9));
             }
             candidates.Sort((a,b)=>
             {
@@ -102,6 +107,19 @@ namespace Urbanworks.Application
             return lines;
         }
 
+        // Linhas de construção a partir da âncora do traçado: tangente de chegada, direções das
+        // referências próximas e, sem chegada, o eixo X do mundo.
+        public static List<AlignmentGuide> Construction(IReadOnlyList<AlignmentReference> references,Point anchor,Point? incoming)
+        {
+            if(references==null)throw new ArgumentNullException(nameof(references));
+            bool arrival=incoming.HasValue && incoming.Value.Finite && incoming.Value.Length>=1e-9;
+            var lines=new List<AlignmentGuide>();
+            if(arrival)lines.AddRange(Lines(anchor,incoming.Value));
+            lines.AddRange(Lines(references,anchor));
+            if(!arrival)lines.AddRange(Lines(anchor,new Point(1,0)));
+            return lines;
+        }
+
         public static List<AlignmentGuide> ReferenceLines(IReadOnlyList<AlignmentReference> references)
         {
             if(references==null)throw new ArgumentNullException(nameof(references));
@@ -109,7 +127,7 @@ namespace Urbanworks.Application
             for(int i=0;i<references.Count;i++)
                 foreach(int angle in Angles)
                     lines.Add(new AlignmentGuide(references[i].RoadId,references[i].Foot,
-                        Rotate(references[i].Direction,angle),Math.Abs(angle)));
+                        Rotate(references[i].Direction,angle),Math.Abs(angle),references[i].Sliding));
             return lines;
         }
 
