@@ -32,6 +32,51 @@ internal static class JunctionChecks
             var axis=PathOf(id,new Point(x,z),new Point(xx,zz),h);
             Assert(city.Commit(city.Propose(id,axis,out var error)),id+" "+error);
         }
+        // Esquina: passeio nunca mais estreito que a menor largura das bocas, meio-fio
+        // tangente aos braços nas duas pontas e sem quinas ao longo da concordância.
+        string Quality(JunctionPatch patch,string name)
+        {
+            double Angle(Point a,Point b)=>Math.Abs(Math.Atan2(a.Left.Dot(b)*-1,a.Dot(b)))*180/Math.PI;
+            double DistanceTo(Point p,Point[] line)
+            {
+                double best=double.MaxValue;
+                for(int i=1;i<line.Length;i++)
+                {
+                    var d=line[i]-line[i-1];double len2=d.Dot(d);
+                    double k=len2<1e-18?0:Math.Max(0,Math.Min(1,(p-line[i-1]).Dot(d)/len2));
+                    best=Math.Min(best,(p-(line[i-1]+d*k)).Length);
+                }
+                return best;
+            }
+            int rounded=0;double worstWidth=double.MaxValue,worstTurn=0;
+            foreach(var c in patch.Corners.Where(c=>c.Filleted))
+            {
+                rounded++;
+                double need=Math.Min(c.WidthFrom,c.WidthTo);
+                if(need>1e-9)
+                    foreach(var (q,other) in c.Curb.Select(q=>(q,c.Back)).Concat(c.Back.Select(q=>(q,c.Curb))))
+                    {
+                        // Tolerância de corda do domínio: a borda é poligonal, o arco verdadeiro não.
+                        double width=DistanceTo(q,other);
+                        worstWidth=Math.Min(worstWidth,width/need);
+                        Assert(width>need-Alignment.ChordTolerance,$"{name}: passeio estreito na esquina ({width:F3} m de {need:F3} m)");
+                    }
+                var first=c.Curb[1]-c.Curb[0];var last=c.Curb[c.Curb.Length-1]-c.Curb[c.Curb.Length-2];
+                // O arco é discretizado a cada 7,5°: a primeira corda desvia até metade do passo.
+                double ea=Angle(first,c.U*-1),eb=Angle(last,c.V);
+                Assert(ea<4 && eb<4,$"{name}: meio-fio sem tangência na boca ({ea:F1}° e {eb:F1}°)");
+                for(int i=2;i<c.Curb.Length;i++)
+                {
+                    var a=c.Curb[i-1]-c.Curb[i-2];var b=c.Curb[i]-c.Curb[i-1];
+                    if(a.Length<1e-6 || b.Length<1e-6)continue;
+                    worstTurn=Math.Max(worstTurn,Angle(a,b));
+                }
+                Assert(worstTurn<8,$"{name}: quina de {worstTurn:F1}° no meio-fio");
+            }
+            Assert(rounded>0,name+": nenhuma esquina concordada");
+            return $"{rounded} esquinas concordadas, passeio ≥ {(worstWidth==double.MaxValue?1:worstWidth):P0} da menor largura, maior deflexão {worstTurn:F1}°";
+        }
+
         void Check(Sketchbook city,string name,int degree)
         {
             var arms=city.Layout.Groups.Single(x=>x.Count==degree);
@@ -61,7 +106,7 @@ internal static class JunctionChecks
             Assert(bytes.SequenceEqual(copy.Save()) && patch.Contour.SequenceEqual(restored.Contour),"Persistência");
             city.Undo();city.Redo();
             Assert(bytes.SequenceEqual(city.Save()),"Histórico");
-            Console.WriteLine($"{name}: {degree} braços, {patch.Faces.Count} triângulos, {patch.Area:F2} m²");
+            Console.WriteLine($"{name}: {degree} braços, {patch.Faces.Count} triângulos, {patch.Area:F2} m² · {Quality(patch,name)}");
         }
 
         var t=new Sketchbook(catalog);
@@ -77,6 +122,22 @@ internal static class JunctionChecks
         Add(curve,ave,-100,0,100,0,new Point(0,25));
         Add(curve,"bike-collector",0,12.5,0,-100,new Point(12,-40));
         Check(curve,"T curvo com ciclovia",3);
+        var ll=new Sketchbook(catalog);
+        Add(ll,local,-100,0,100,0);Add(ll,local,0,-100,0,100);
+        Check(ll,"X rua local × rua local",4);
+        var aa=new Sketchbook(catalog);
+        Add(aa,ave,-100,0,100,0);Add(aa,ave,0,-100,0,100);
+        Check(aa,"X avenida × avenida",4);
+        var ob=new Sketchbook(catalog);
+        Add(ob,ave,-100,0,100,0);Add(ob,collector,-50,-86.6,50,86.6);
+        Check(ob,"X oblíquo 60° avenida × coletora",4);
+        foreach(int deg in new[]{45,60,90,120,135})
+        {
+            var tt=new Sketchbook(catalog);
+            double r=deg*Math.PI/180;
+            Add(tt,ave,-100,0,100,0);Add(tt,local,0,0,100*Math.Cos(r),-100*Math.Sin(r));
+            Check(tt,$"T a {deg}° avenida × rua local",3);
+        }
         var invalid=new Sketchbook(catalog);
         Add(invalid,ave,-100,0,0,0);
         var before=invalid.Save();
@@ -98,6 +159,7 @@ internal static class JunctionChecks
             if(i>0)timings.Add(timer.Elapsed.TotalMilliseconds);
         }
         timings.Sort();
+        Console.WriteLine("Nó compartilhado deslocado: "+Quality(t.Layout.Groups.Single(g=>g.Any(a=>a.Road==t[0])&&g.Count==3)[0].Patch,"Nó deslocado"));
         Console.WriteLine($"31 junções, 50 prévias, 1 reconstruída por operação. Mediana {timings[25]:F3} ms, p95 {timings[47]:F3} ms");
     }
 }

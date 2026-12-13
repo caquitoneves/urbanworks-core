@@ -30,6 +30,19 @@ namespace Urbanworks.Domain
             public Face(Vertex a,Vertex b,Vertex c,string kind,long road,int index)
             {A=a;B=b;C=c;Kind=kind;RoadId=road;BandIndex=index;}
         }
+        // Amostras de cada esquina, só para inspeção: meio-fio e borda externa do passeio,
+        // larguras dos passeios nas duas bocas e direções dos braços após o recorte.
+        public sealed class CornerSample
+        {
+            public readonly Point[] Curb,Back;
+            public readonly double WidthFrom,WidthTo;
+            public readonly Point U,V;
+            public readonly bool Filleted;
+            internal CornerSample(Point[] curb,Point[] back,double wa,double wb,Point u,Point v,bool filleted)
+            {Curb=curb;Back=back;WidthFrom=wa;WidthTo=wb;U=u;V=v;Filleted=filleted;}
+        }
+        private readonly List<CornerSample> corners=new List<CornerSample>();
+        public IReadOnlyList<CornerSample> Corners=>corners;
         private readonly List<Face> faces=new List<Face>();
         private readonly List<Point> contour=new List<Point>();
         public IReadOnlyList<Face> Faces=>faces;
@@ -92,8 +105,11 @@ namespace Urbanworks.Domain
         private void Corner(Arm a,Arm b,Side from,Side to)
         {
             var prior=from;
+            var trace=new List<Side>{from};
+            bool filleted=false;
             void Join(Side next)
             {
+                trace.Add(next);
                 Triangle(center,prior.Inner,next.Inner);
                 Triangle(prior.Inner,prior.Outer,next.Outer,"Sidewalk");
                 Triangle(prior.Inner,next.Outer,next.Inner,"Sidewalk");
@@ -131,6 +147,14 @@ namespace Urbanworks.Domain
                 }
                 u=Direction(a);v=Direction(b);
                 double det=Cross(u,v);
+                if(Fillet(from,to,u,v,out var sides))
+                {
+                    filleted=true;
+                    for(int i=1;i<sides.Count-1;i++)Join(sides[i]);
+                    Join(to);
+                    Record();
+                    return;
+                }
                 for(int i=1;i<15;i++)
                 {
                     double t=i/15d,s=1-t;
@@ -150,6 +174,158 @@ namespace Urbanworks.Domain
 
             }
             Join(to);
+            Record();
+
+            void Record()
+            {
+                var curb=new Point[trace.Count];var back=new Point[trace.Count];
+                for(int i=0;i<trace.Count;i++){curb[i]=trace[i].Inner.P;back[i]=trace[i].Outer.P;}
+                corners.Add(new CornerSample(curb,back,(from.Outer.P-from.Inner.P).Length,(to.Outer.P-to.Inner.P).Length,u,v,filleted));
+            }
+        }
+
+        // Esquina como concordância circular tangente às bordas prolongadas das bocas.
+        // O meio-fio usa o maior raio cujos pontos de tangência cabem entre o encontro das
+        // linhas e as bocas: o raio sai do espaço do recorte, não de uma norma. A borda
+        // externa do passeio é a concordância das bordas externas com o raio do meio-fio
+        // menos a largura do passeio: com larguras iguais as duas curvas são concêntricas e
+        // a largura fica constante; com larguras diferentes a transição é suave e nunca
+        // estreita abaixo da menor. Raio nulo deixa a quina do lote, como numa esquina real.
+        private static bool Fillet(Side from,Side to,Point u,Point v,out List<Side> sides)
+        {
+            sides=null;
+            double det=Cross(u,v);
+            double cos=Math.Max(-1,Math.Min(1,u.Dot(v)));
+            double phi=Math.Acos(cos);
+            if(Math.Abs(det)<1e-6 || phi<1e-3 || phi>Math.PI-1e-3)return false;
+            double half=Math.Tan(phi*.5);
+            var bisector=u+v;
+            if(bisector.Length<1e-9)return false;
+            bisector=bisector*(1/bisector.Length);
+
+            // Linhas pelas bocas na direção dos braços: encontro e distâncias até as bocas.
+            bool Corner(Point a,Point b,out Point vertex,out double la,out double lb)
+            {
+                var delta=a-b;
+                la=Cross(delta,v)/det;
+                lb=Cross(delta,u)/det;
+                vertex=a-u*la;
+                return la>1e-6 && lb>1e-6 && Point.IsFinite(la) && Point.IsFinite(lb);
+            }
+            if(!Corner(from.Inner.P,to.Inner.P,out var x,out double la,out double lb))return false;
+            double radius=Math.Min(la,lb)*half;
+            double wa=(from.Outer.P-from.Inner.P).Length,wb=(to.Outer.P-to.Inner.P).Length;
+            var curb=Round(from.Inner.P,to.Inner.P,x,radius);
+            List<Point> back;
+            if(wa<1e-9 && wb<1e-9)back=curb;
+            else
+            {
+                if(!Corner(from.Outer.P,to.Outer.P,out var xo,out double lao,out double lbo))return false;
+                // A borda externa é a concordância das bordas externas. Com larguras iguais, o raio do
+                // meio-fio menos a largura a deixa concêntrica e o passeio fica constante. Com larguras
+                // diferentes, procura-se entre os dois concêntricos (pela maior e pela menor largura) o
+                // raio que deixa o passeio mais largo no ponto mais estreito. Uma quina viva no lado de
+                // dentro de um meio-fio de raio grande estrangularia o passeio, por isso o raio externo
+                // nunca é reduzido abaixo do concêntrico pela maior largura.
+                double available=Math.Min(lao,lbo)*half;
+                double low=Math.Min(Math.Max(0,radius-Math.Max(wa,wb)),available);
+                double high=Math.Min(Math.Max(0,radius-Math.Min(wa,wb)),available);
+                double Clearance(List<Point> line)=>Math.Min(Gap(curb,line),Gap(line,curb));
+                // Passada grossa e refinamento em torno do melhor raio: 16 avaliações no máximo.
+                back=null;double best=double.MinValue,chosen=low;
+                void Try(double r)
+                {
+                    var candidate=Round(from.Outer.P,to.Outer.P,xo,r);
+                    double clearance=Clearance(candidate);
+                    if(clearance>best+1e-9){best=clearance;back=candidate;chosen=r;}
+                }
+                if(high-low<=1e-6)Try(low);
+                else
+                {
+                    double step=(high-low)/7;
+                    for(int k=0;k<8;k++)Try(low+step*k);
+                    double from0=Math.Max(low,chosen-step),to0=Math.Min(high,chosen+step);
+                    for(int k=1;k<=8;k++)Try(from0+(to0-from0)*k/9);
+                }
+            }
+
+            // Menor distância de qualquer vértice de uma poligonal até a outra.
+            static double Gap(List<Point> from,List<Point> line)
+            {
+                double worst=double.MaxValue;
+                foreach(var q in from)
+                {
+                    double best=double.MaxValue;
+                    for(int i=1;i<line.Count;i++)
+                    {
+                        var d=line[i]-line[i-1];double len2=d.Dot(d);
+                        double k=len2<1e-18?0:Math.Max(0,Math.Min(1,(q-line[i-1]).Dot(d)/len2));
+                        best=Math.Min(best,(q-(line[i-1]+d*k)).Length);
+                    }
+                    worst=Math.Min(worst,best);
+                }
+                return worst;
+            }
+
+            List<Point> Round(Point start,Point end,Point vertex,double r)
+            {
+                var line=new List<Point>{start};
+                double tangent=r/half;
+                var ta=vertex+u*tangent;var tb=vertex+v*tangent;
+                if(r<1e-6){line.Add(vertex);line.Add(end);return line;}
+                if((ta-start).Length>1e-6)line.Add(ta);
+                var c=vertex+bisector*(r/Math.Sin(phi*.5));
+                var p0=ta-c;var p1=tb-c;
+                double sweep=Math.Atan2(Cross(p0,p1),p0.Dot(p1));
+                // Mesma tolerância de corda do eixo: a flecha de cada corda não passa de 2,5 cm.
+                double step=2*Math.Acos(Math.Max(-1,1-Math.Min(1,Alignment.ChordTolerance/r)));
+                int steps=Math.Min(96,Math.Max(4,(int)Math.Ceiling(Math.Abs(sweep)/Math.Min(Math.PI/24,step))));
+                for(int k=1;k<steps;k++)
+                {
+                    double angle=sweep*k/steps;
+                    double cs=Math.Cos(angle),sn=Math.Sin(angle);
+                    line.Add(c+new Point(p0.X*cs-p0.Z*sn,p0.X*sn+p0.Z*cs));
+                }
+                line.Add(tb);
+                if((end-tb).Length>1e-6)line.Add(end);
+                return line;
+            }
+
+            // Amostras pareadas pela mesma fração de comprimento, preservando os vértices
+            // exatos das duas curvas (inclusive a quina do lote).
+            List<double> Fractions(List<Point> line,out double total)
+            {
+                var f=new List<double>{0};
+                total=0;
+                for(int i=1;i<line.Count;i++){total+=(line[i]-line[i-1]).Length;f.Add(total);}
+                for(int i=0;i<f.Count;i++)f[i]=total>1e-12?f[i]/total:(double)i/Math.Max(1,f.Count-1);
+                return f;
+            }
+            Point Sample(List<Point> line,List<double> f,double t)
+            {
+                for(int i=1;i<line.Count;i++)
+                    if(t<=f[i]+1e-12)
+                    {
+                        double span=f[i]-f[i-1];
+                        double k=span>1e-12?(t-f[i-1])/span:0;
+                        return line[i-1]+(line[i]-line[i-1])*k;
+                    }
+                return line[line.Count-1];
+            }
+            var fc=Fractions(curb,out _);var fb=Fractions(back,out _);
+            var stations=new SortedSet<double>(fc);
+            stations.UnionWith(fb);
+            sides=new List<Side>();
+            double prior=-1;
+            foreach(double t in stations)
+            {
+                if(t-prior<1e-6)continue;
+                prior=t;
+                double h0=from.Inner.Height*(1-t)+to.Inner.Height*t;
+                double h1=from.Outer.Height*(1-t)+to.Outer.Height*t;
+                sides.Add(new Side(new Vertex(Sample(curb,fc,t),h0),new Vertex(Sample(back,fb,t),h1)));
+            }
+            return sides.Count>=2;
         }
 
         internal static bool Build(List<Arm> arms,out JunctionPatch patch)

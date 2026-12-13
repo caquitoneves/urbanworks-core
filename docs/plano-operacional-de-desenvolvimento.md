@@ -22,6 +22,36 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
 
 **U05/U06 · Diagnóstico espacial em planta (13/12/2026).** [RoadFootprint](../Assets/Urbanworks/Domain/RoadFootprint.cs) substitui o teste exclusivo de retas. A criação e o movimento verificam a largura total dos trechos editados contra a rede proposta. A validação e a malha compartilham as seções já aparadas. O recorte de células convexas localiza a primeira invasão e admite contato de bordas. A prévia exibe X, legenda e orientação para afastar os eixos. Em B-05, ensaiar uma curva de 12 m cuja distância mínima ao eixo reto de outra via de 12 m seja 10 m e repetir com 13 m. Esperam-se recusa sem mutação e aceitação, respectivamente. C# compilado externamente sem avisos ou erros. Casos automatizados e Play pendentes. A aproximação depende da amostragem. Não cobre a superfície interna das junções, autointerseções de um mesmo trecho ou volumes em desnível.
 
+**U05 · Esquinas por concordância circular (13/12/2026, Claude).**
+
+- **Diagnóstico.** A esquina era formada por duas Béziers independentes, uma para o meio-fio e outra para a borda externa, com controles empíricos. O passeio estreitava em funil (larguras diferentes, T curvo) e havia degraus nas esquinas obtusas.
+- **Correção em [JunctionPatch](../Assets/Urbanworks/Domain/JunctionPatch.cs).**
+  - O meio-fio é uma concordância circular tangente às bordas das bocas, prolongadas pela tangente real após o recorte. O raio é o maior que cabe no recorte; não vem de uma norma.
+  - A borda externa é a concordância das bordas externas, procurada entre os dois raios concêntricos (pela maior e pela menor largura) para maximizar o passeio no ponto mais estreito. Com larguras iguais, o passeio fica constante.
+  - O arco respeita a tolerância de corda do eixo (2,5 cm).
+  - Casos degenerados mantêm a construção anterior.
+- **Evidência automatizada** ([casos](../Tools/Urbanworks.Model.Checks/JunctionChecks.cs)). A qualidade da esquina passou a ser verificada:
+  - passeio ≥ menor largura das bocas;
+  - tangência nas bocas;
+  - deflexão ≤ 8° entre amostras.
+  
+  Cenários aprovados (bandas, orientação, persistência e histórico em cada um):
+  - X local × local;
+  - X avenida × avenida;
+  - X avenida × coletora assimétrica;
+  - X oblíquo de 60°;
+  - T avenida × local a 45°, 60°, 90°, 120° e 135°;
+  - três larguras;
+  - T curvo com ciclovia;
+  - nó compartilhado deslocado;
+  - recusa de transição em linha.
+- **Evidência visual.** Capturas da Unity 6000.7.0f1 em batchmode, numa cópia isolada, em planta e perspectiva. O funil e os degraus sumiram.
+- **Desempenho.** Mediana de 4,2 a 4,5 ms por prévia (antes, 2,5 ms) e p95 de 4,7 ms, com 31 junções e uma reconstruída por operação.
+- **Limitações e pendências.**
+  - Em ângulos agudos (45°), o raio do meio-fio fica pequeno porque a reserva do recorte é fixa (2,8 m). O passeio não estreita, mas forma um gancho com a quina do lote viva. Definir o raio de esquina por perfil ou contexto é decisão de produto pendente.
+  - Os canteiros centrais terminam retos na boca, sem nariz arredondado.
+  - Inspeção em Play pelo dono pendente.
+
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 
 **Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.
