@@ -426,6 +426,8 @@ A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, proje
 
 **Espaçamento mínimo de junções · 13/12/2026.** A regra de encontro passou a aceitar um trecho de 17 m entre duas junções perpendiculares de rua local, mantendo a recusa de trechos realmente insuficientes. A reserva de canto ficou em 2,5 m e a validação só recusa quando os recortes ultrapassam o comprimento, não quando apenas se encontram no limite. `JunctionChecks` cobre o caso de 17 m e a suíte completa do modelo passou. Compilação da Unity passou. Validação manual em Play permanece pendente.
 
+**Preview de interseção das guias · 13/12/2026.** A prévia de uma interseção de guias passou a desenhar cada linha desde sua origem até além do ponto de encontro, em vez de limitar o traço ao entorno de 18 m. Isso preserva o alinhamento visual ao alongar a rua e evita que uma guia desapareça quando o cursor fica longe da referência. `SpatialChecks` cobre a interseção longa e a suíte completa do modelo passou. Compilação da Unity passou. Validação manual em Play permanece pendente.
+
 **Play.** Criar um anel de raio 42 m. Clicar em um arco, dividir e selecionar o novo nó. Desfazer a divisão. Com alinhamento ativo, desenhar as seis saídas e conferir as cotas ao aproximar e afastar o cursor. Alternar reta e Bézier. Remover dois arcos livres por seleção múltipla, testar uma abertura e conferir Undo/Redo e reabertura.
 
 ## 2. Sequência proposta dentro dos marcos existentes

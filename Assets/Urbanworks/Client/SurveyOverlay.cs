@@ -313,7 +313,14 @@ namespace Urbanworks.Client
                 void Draw(AlignmentGuide line,Color color)
                 {
                     var direction=line.Direction;
-                    Stroke(ScreenPoint(hit.Position-direction*18),ScreenPoint(hit.Position+direction*18),color,1.4f,true);
+                    var from=line.Origin;
+                    var to=hit.Position+direction*18;
+                    if((from-hit.Position).Dot(direction)>0)
+                    {
+                        from=hit.Position-direction*18;
+                        to=line.Origin;
+                    }
+                    Stroke(ScreenPoint(from),ScreenPoint(to),color,1.4f,true);
                 }
                 Draw(hit.First,tint);
                 Draw(hit.Second,RelationTint);

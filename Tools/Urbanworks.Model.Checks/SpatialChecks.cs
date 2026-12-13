@@ -127,6 +127,11 @@ static class SpatialChecks
         var corner=At(1,69);
         Check(Near(corner,0,70) && (corner.Relation?.Square==true || corner.Intersection.HasValue),"fechar canto fixo");
         Check(Near(At(-1,71),0,70) && initial.SequenceEqual(book.Save()),"prévia sem mutação");
+        var guideLines=AlignmentGuides.Lines(new Point(-100,0),new Point(1,0));
+        guideLines.AddRange(AlignmentGuides.Lines(new Point(0,-100),new Point(0,1)));
+        var guideHits=AlignmentGuides.Intersections(guideLines,new Point(0,0),120);
+        Check(guideHits.Any(h=>(h.Position-new Point(0,0)).Length<1e-6),
+            "interseção de guias longa");
         q.Enabled=false;
         Check(Near(At(1,69),1,69),"ímã desligado");
         q.Enabled=true;
