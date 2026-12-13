@@ -434,6 +434,12 @@ A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, proje
 
 **Play.** Criar um anel de raio 42 m. Clicar em um arco, dividir e selecionar o novo nó. Desfazer a divisão. Com alinhamento ativo, desenhar as seis saídas e conferir as cotas ao aproximar e afastar o cursor. Alternar reta e Bézier. Remover dois arcos livres por seleção múltipla, testar uma abertura e conferir Undo/Redo e reabertura.
 
+## Pós-E · HUD de infraestrutura e entrada
+
+**Implementado no laboratório.** O [HUD](../Assets/Urbanworks/Client/UI/UrbanworksHudController.cs) usa UI Toolkit, com dock contextual, catálogo de perfis e rotatória junto de reta e curva. O [gerador de miniaturas](../Tools/generate-hud-profiles.mjs) lê o catálogo USA. O [Input System](../Assets/Urbanworks/Client/WorldInput.cs) recebe mouse e teclado. O desenho de cotas e gizmos permanece em OnGUI. Para trocar o backend de entrada, reabra o editor se estava com o projeto aberto.
+
+**Evidência em 13/12/2026.** Na cópia isolada da Unity 6000.7.0f1 em Play, eventos de interface abriram Infrastructure e o catálogo, escolheram a avenida de 27,2 m e ativaram a rotatória. Um mouse virtual com entrada direcionada à Game View sem foco criou um anel no terreno e selecionou um arco. A pílula apareceu, o histórico ficou disponível e o ensaio terminou sem erros. A suíte do modelo passou, incluindo conexão da avenida nos dois sentidos, persistência do vínculo, guia interna e desfazer/refazer. Faltam avaliação visual pelo jogador e teste com touchpad físico. A remoção individual atua em vias e arcos. Selecionar um nó não autoriza demolir os braços incidentes.
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |

@@ -1,0 +1,81 @@
+#hud {
+    --cream: rgb(255,245,235);
+    --cyan: #38BDF8;
+    --glass: rgba(38,29,22,0.76);
+    --edge: rgba(255,245,235,0.16);
+    flex-grow: 1;
+    align-items: center;
+    color: var(--cream);
+    font-size: 14px;
+}
+.row { flex-direction: row; align-items: center; justify-content: center; }
+.glass {
+    background-color: var(--glass);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 12px;
+    padding: 5px;
+    align-self: center;
+}
+#topbar, #camera, #language { position: absolute; top: 17px; }
+#camera { left: 16px; }
+#language { right: 16px; }
+.brand { font-size: 15px; letter-spacing: 1.6px; margin: 0 17px 0 12px; -unity-font-style: bold; }
+.command {
+    margin: 0 2px;
+    height: 40px;
+    min-width: 40px;
+    padding: 0 7px;
+    border-radius: 9px;
+    border-width: 1.5px;
+    border-color: rgba(56,189,248,0);
+    color: var(--cream);
+    background-color: rgba(255,255,255,0);
+    transition-property: background-color, border-color, color;
+    transition-duration: 0.14s;
+}
+.command:hover { background-color: rgba(255,255,255,0.08); }
+.command.on { background-color: rgba(56,189,248,0.16); border-color: var(--cyan); color: var(--cyan); }
+.command:active { background-color: rgba(255,255,255,0.18); }
+.command.off { opacity: 0.38; }
+.glyph { width: 23px; height: 23px; -unity-background-image-tint-color: var(--cream); }
+.on .glyph { -unity-background-image-tint-color: var(--cyan); }
+.danger .glyph { -unity-background-image-tint-color: #ffac8a; }
+.reveal {
+    overflow: hidden;
+    opacity: 0;
+    width: 0;
+    transition-property: width, opacity;
+    transition-duration: 0.18s;
+    transition-timing-function: ease-out;
+}
+.reveal Label { margin-left: 9px; white-space: nowrap; }
+#dock {
+    position: absolute;
+    bottom: 17px;
+    align-items: center;
+    translate: 0 180%;
+    opacity: 0;
+    transition-property: translate, opacity;
+    transition-duration: 0.22s, 0.2s;
+    transition-timing-function: ease-out;
+}
+#dock.open { translate: 0 0; opacity: 1; }
+#tools, #drawer, #ringActions { margin-bottom: 8px; }
+.section { border-left-width: 1px; border-left-color: var(--edge); margin-left: 6px; padding-left: 6px; }
+#context, #notice, #hint, #details, #RoadHoverPopup { padding: 10px 15px; }
+#actions, #notice, #hint, #details, #RoadHoverPopup { position: absolute; }
+#notice { top: 84px; color: #ffcb99; max-width: 610px; white-space: normal; }
+#details, #RoadHoverPopup { background-color: rgba(31,25,21,0.94); font-size: 14px; }
+#cards { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+#tabs { margin-bottom: 5px; }
+.thumb { width: 72px; height: 44px; }
+.shortcut { height: 46px; padding: 0; }
+.card { width: 124px; height: 80px; margin: 2px; flex-direction: column; padding: 0; }
+.shortname { font-size: 12px; max-width: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { font-size: 11px; color: #b3e7ff; background-color: rgba(4,17,22,0.45); padding: 0 6px; border-radius: 5px; }
+#radius .command { min-width: 29px; padding: 0 3px; }
+#radius .glyph { width: 16px; height: 16px; }
+#radius Label { min-width: 45px; -unity-text-align: middle-center; }
+#actions .command { height: 34px; min-width: 34px; padding: 0 4px; }
+#actions .glyph { width: 20px; height: 20px; }

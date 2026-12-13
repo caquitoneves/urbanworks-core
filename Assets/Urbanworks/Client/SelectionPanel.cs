@@ -24,7 +24,6 @@ namespace Urbanworks.Client
             RenderProposal();
         }
         private Point selectedAt;
-        private GUIStyle cardHead,cardBody;
         // Diagnóstico de fusão do nó selecionado, recalculado só quando a rede muda.
         private string mergeNote,actionNote;
         private bool mergeOk;
@@ -40,6 +39,7 @@ namespace Urbanworks.Client
         private void Select(Vector2 pixel)
         {
             actionNote=null;
+            showInfo=false;
             selectedAt=Project(pixel);
             selected=book.Pick(selectedAt,PixelRadius(pixel,14));
         }
@@ -49,7 +49,7 @@ namespace Urbanworks.Client
         private void DeleteSelection()
         {
             if(selected.Kind==PickKind.Road){ReviewRoad(true);return;}
-            if(selected.Kind!=PickKind.Arc)return;
+            if(selected.Kind!=PickKind.Arc && groupArcs.Count==0)return;
             IEnumerable<(long,long)> keys=groupArcs.Count!=0?groupArcs:
                 new[]{(selected.NodeId,selected.ArcId)};
             var change=book.RemoveArcs(keys,out string reason);
@@ -246,129 +246,6 @@ namespace Urbanworks.Client
         private IReadOnlyList<JunctionLayout.Arm> JunctionArms(long node)
         {
             return book.Layout.ArmsAt(node);
-        }
-
-        // Cartão no canto esquerdo, abaixo da câmera. Retorna true se o ponteiro está sobre ele.
-        private bool SelectionCard(Vector2 mouse)
-        {
-            RefreshSelection();
-            if(!drawing && !displaced && selected.Kind==PickKind.PerimeterNode && groupArcs.Count==0)
-            {
-                var card=new Rect(16,80,280,54);
-                GUI.Box(card,L("Perimeter node #","Nó do anel #")+selected.NodeId+"   ·   "+selected.Arms+L(" links"," ligações"),caption);
-                return card.Contains(mouse);
-            }
-            if(!drawing && !displaced && (selected.Kind==PickKind.Arc || groupArcs.Count!=0))
-            {SelectionPill(mouse);return ArcCard(mouse);}
-            if(!drawing && !displaced && selected.Kind==PickKind.Road)SelectionPill(mouse);
-            if(selected.IsEmpty || drawing || displaced)return false;
-            var lines=Describe(out string title);
-            if(lines.Count==0){ClearSelection();return false;}
-            if(cardHead==null)
-            {
-                cardHead=new GUIStyle(normal){alignment=TextAnchor.MiddleLeft,fontStyle=FontStyle.Bold};
-                cardBody=new GUIStyle(caption){alignment=TextAnchor.MiddleLeft,wordWrap=false};
-                cardBody.normal.background=cardBody.hover.background=null;
-            }
-            var head=cardHead;var body=cardBody;
-            // A largura acompanha o texto mais longo, limitada para não invadir o centro da tela.
-            var curved=SelectedRoad();
-            float w=head.CalcSize(new GUIContent(title)).x+(curved!=null && !JunctionLayout.Straight(curved.Path)?150:70);
-            foreach(var text in lines)w=Mathf.Max(w,body.CalcSize(new GUIContent(text)).x+36);
-            if(selected.Kind==PickKind.Road)w=Mathf.Max(w,272);
-            w=Mathf.Clamp(w,240,400);
-            string action=selected.Kind==PickKind.Road?L("Split here","Dividir aqui"):
-                selected.Kind==PickKind.Node && selected.Arms==2 && mergeOk?L("Merge roads","Fundir vias"):null;
-            string reverse=selected.Kind==PickKind.Road?L("Reverse direction","Inverter sentido"):null;
-            float h=48+lines.Count*22+(action!=null?44:0)+(curved!=null?42:0);
-            var box=new Rect(14,74,w,h);
-            if(Event.current.type==EventType.Repaint)
-            {
-                var extent=GUI.matrix.MultiplyPoint3x4(new Vector3(box.xMax,box.yMax,0));
-                pillRects.Add(Rect.MinMaxRect(0,68,extent.x+4,extent.y+4));
-            }
-            GUI.Box(box,GUIContent.none,caption);
-            GUI.Label(new Rect(box.x+14,box.y+8,box.width-56,28),title,head);
-            for(int i=0;i<lines.Count;i++)
-                GUI.Label(new Rect(box.x+14,box.y+38+i*22,box.width-24,22),lines[i],body);
-            if(action!=null && selected.Kind==PickKind.Road)
-            {
-                if(Item(new Rect(box.x+10,box.yMax-88,112,36),null,L("Remove #","Remover #")+curved.Id,false,true,true))
-                {ReviewRoad(true);return true;}
-                if(Item(new Rect(box.x+130,box.yMax-88,132,36),null,L("Apply ","Aplicar ")+ProfileWidth(profiles[profile].width)+" m",
-                    false,curved.ProfileId!=profiles[profile].id,true))
-                {ReviewRoad(false);return true;}
-                if(Item(new Rect(box.x+10,box.yMax-46,112,36),null,action,false,true,true))
-                {SplitHere();return box.Contains(mouse);}
-                if(Item(new Rect(box.x+130,box.yMax-46,132,36),null,reverse,false,true,true))
-                {ReverseHere();return box.Contains(mouse);}
-            }
-            else if(action!=null && Item(new Rect(box.x+10,box.yMax-46,124,36),null,action,false,true,true))
-            {
-                MergeHere();
-                return box.Contains(mouse);
-            }
-
-            if(Item(new Rect(box.xMax-38,box.y+7,30,30),null,"×",false,true,true))ClearSelection();
-            var road=SelectedRoad();
-            if(road!=null && !JunctionLayout.Straight(road.Path) &&
-                Item(new Rect(box.xMax-112,box.y+7,70,30),null,L("Straighten","Retificar"),false,true,true))Straighten();
-            return box.Contains(mouse);
-        }
-
-        private bool SelectionPill(Vector2 mouse)
-        {
-            var anchor=ScreenPoint(selected.Location);
-            float w=236,h=44;
-            var box=new Rect(Mathf.Clamp(anchor.x+18,8,Screen.width-w-8),
-                Mathf.Clamp(anchor.y-h*.5f,72,Screen.height-h-8),w,h);
-            GUI.Box(box,GUIContent.none,caption);
-            if(Item(new Rect(box.x+8,box.y+6,118,32),null,
-                L("Bulldoze (Del)","Demolir (Del)"),false,true,true))
-            {DeleteSelection();return true;}
-            if(Item(new Rect(box.x+132,box.y+6,96,32),null,
-                L("Undo (Ctrl+Z)","Desfazer (Ctrl+Z)"),false,book.CanUndo,true))
-            {UndoNetwork(false);return true;}
-            return box.Contains(mouse);
-        }
-
-        private bool ArcCard(Vector2 mouse)
-        {
-            bool several=groupArcs.Count!=0;
-            var box=new Rect(16,80,314,string.IsNullOrEmpty(actionNote)?106:142);
-            GUI.Box(box,GUIContent.none,caption);
-            string label;
-            if(several)label=groupArcs.Count+L(" circular segments"," arcos selecionados");
-            else
-            {
-                var ring=book.Layout.CircleAt(selected.NodeId);
-                label=L("Ring #","Anel #")+selected.NodeId+"  /  "+L("Arc ","Arco ")+selected.ArcId+"   ·   "+(ring.Graph.Arcs[selected.ArcId].Sweep*180/System.Math.PI).ToString("0.##")+"°   ·   R "+Meters(ring.Radius);
-            }
-            GUI.Label(new Rect(box.x+8,box.y+5,298,35),label,normal);
-            if(!string.IsNullOrEmpty(actionNote))GUI.Label(new Rect(box.x+6,box.y+39,302,36),actionNote,normal);
-            var old=GUI.color;GUI.color=Coral;
-            var removeBox=new Rect(box.x+9,box.yMax-55,several?186:110,42);
-            GUI.DrawTexture(new Rect(removeBox.x+4,removeBox.y+11,3,20),Texture2D.whiteTexture);
-            bool remove=GUI.Button(removeBox,L("Remove arc","Remover arco")+(several?" × "+groupArcs.Count:""),normal) && !groupDown;
-            GUI.color=old;
-            if(!several && Item(new Rect(box.x+121,box.yMax-55,78,42),null,L("Split","Dividir"),false,true,true))
-            {
-                var split=book.SplitArc(selected.NodeId,selected.ArcId,selectedAt,out string why);
-                if(split!=null && book.Commit(split)){ClearSelection();Bake();}
-                else actionNote=LocalMessage(why);
-                return true;
-            }
-            if(remove)
-            {
-                IEnumerable<(long,long)> keys=several?groupArcs:new[]{(selected.NodeId,selected.ArcId)};
-                var change=book.RemoveArcs(keys,out string reason);
-                if(change!=null && book.Commit(change)){ClearSelection();groupArcs.Clear();Bake();}
-                else actionNote=LocalMessage(reason);
-                return true;
-            }
-            if(Item(new Rect(box.x+202,box.yMax-55,102,42),null,L("Clear","Limpar"),false,true,true))
-            {ClearSelection();groupArcs.Clear();}
-            return box.Contains(mouse);
         }
 
         private void HighlightArc(long node,long id)

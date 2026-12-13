@@ -72,6 +72,7 @@ namespace Urbanworks.Client
             query.Enabled=magnet;
             var hit=QueryInteraction(query);
             activeRim=hit.RingId;activeArc=hit.ArcId;rimAxis=hit.RimReference;
+            if(!guides){activeRim=activeArc=0;return hit.Position;}
             match=hit.Match;
             relation=hit.Relation;
             guideIntersection=hit.Intersection;
@@ -469,7 +470,7 @@ namespace Urbanworks.Client
                     diagonalGuide?L("  ·  diagonal","  ·  diagonal"):parallelGuide?L("  ·  parallel","  ·  paralela"):L("  ·  perpendicular","  ·  perpendicular");
             string text=Number(System.Math.Abs(angle)*180/System.Math.PI)+"°"+suffix;
 
-            DrawAngleDimension(anchor,reference,direction,text,tint,Vector2.zero);
+            if(guides)DrawAngleDimension(anchor,reference,direction,text,tint,Vector2.zero);
         }
     }
 }

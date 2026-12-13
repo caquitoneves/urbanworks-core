@@ -2,6 +2,7 @@
   "name": "Urbanworks.Client",
   "rootNamespace": "Urbanworks.Client",
   "references": [
+    "Unity.InputSystem",
     "Urbanworks.Application",
     "Urbanworks.Domain"
   ],

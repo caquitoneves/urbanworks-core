@@ -18,7 +18,7 @@ namespace Urbanworks.Client
             groupArcs.Clear();groupRoads.Clear();groupNodes.Clear();multi=groupDown=boxSelect=groupReview=false;
         }
 
-        private void GroupInput(Event ev,bool blocked,Vector2 pixel)
+        private void GroupInput(WorldEvent ev,bool blocked,Vector2 pixel)
         {
             if(ev.type==EventType.Repaint)
             {

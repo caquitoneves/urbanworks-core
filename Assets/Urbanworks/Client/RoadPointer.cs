@@ -49,7 +49,7 @@ namespace Urbanworks.Client
             }
         }
 
-        private Point Pointer(Vector2 pixel,bool endpoint,out bool snapped)
+        private Point Pointer(Vector2 pixel,bool endpoint,out bool snapped,EventType phase)
         {
             var raw=Project(pixel);
             var result=raw;
@@ -66,7 +66,7 @@ namespace Urbanworks.Client
                 snapHint=activeSnapLabel;
                 snapPoint=result;
             }
-            if(Event.current.type!=EventType.Repaint)return result;
+            if(phase!=EventType.Repaint)return result;
             if(!drawing)
             {
                 var hover=book.Pick(raw,PixelRadius(pixel,14));

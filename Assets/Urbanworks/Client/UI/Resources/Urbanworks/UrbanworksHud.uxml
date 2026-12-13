@@ -1,0 +1,30 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="UrbanworksHud.uss" />
+  <ui:VisualElement name="hud" picking-mode="Ignore">
+    <ui:VisualElement name="camera" class="glass row" />
+    <ui:VisualElement name="topbar" class="glass row">
+      <ui:Label text="URBANWORKS" class="brand" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:VisualElement name="language" class="glass row" />
+    <ui:VisualElement name="dock" picking-mode="Ignore">
+      <ui:VisualElement name="drawer" class="glass">
+        <ui:VisualElement name="tabs" class="row" picking-mode="Ignore" />
+        <ui:VisualElement name="cards" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:VisualElement name="ringActions" class="glass row" />
+      <ui:VisualElement name="tools" class="glass row">
+        <ui:VisualElement name="recent" class="row" picking-mode="Ignore" />
+        <ui:VisualElement name="modes" class="row section" picking-mode="Ignore" />
+        <ui:VisualElement name="radius" class="row" picking-mode="Ignore" />
+        <ui:VisualElement name="aids" class="row section" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:VisualElement name="categories" class="glass row" />
+      <ui:Label name="context" class="glass" />
+    </ui:VisualElement>
+    <ui:VisualElement name="actions" class="glass row"/>
+    <ui:Label name="details" class="glass" picking-mode="Ignore"/>
+    <ui:Label name="notice" class="glass" picking-mode="Ignore"/>
+    <ui:Label name="hint" class="glass" picking-mode="Ignore"/>
+    <ui:Label name="RoadHoverPopup" class="glass" picking-mode="Ignore"/>
+  </ui:VisualElement>
+</ui:UXML>

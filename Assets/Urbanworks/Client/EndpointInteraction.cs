@@ -60,38 +60,28 @@ namespace Urbanworks.Client
             Bake();
         }
 
-        private void ReviewMove()
+        private void ReviewMove(WorldEvent ev)
         {
-            if(Event.current.type==EventType.KeyDown &&
-                (Event.current.keyCode==KeyCode.Return || Event.current.keyCode==KeyCode.KeypadEnter) &&
+            if(ev.type==EventType.KeyDown &&
+                (ev.keyCode==KeyCode.Return || ev.keyCode==KeyCode.KeypadEnter) &&
                 proposal!=null)
             {
                 book.Commit(proposal);
                 EndMove();
-                Event.current.Use();
+                ev.Use();
                 return;
             }
-            if(Event.current.type==EventType.KeyDown && Event.current.keyCode==KeyCode.Escape)
-            {EndMove();Event.current.Use();return;}
-            if(Event.current.type==EventType.Repaint)
+            if(ev.type==EventType.KeyDown && ev.keyCode==KeyCode.Escape)
+            {EndMove();ev.Use();return;}
+            if(ev.type==EventType.Repaint)
             {
                 CrossingFeedback();JunctionMarkers();if(!groupReview && reviewTitle==null)Marker(targetNode,24,Cyan);
                 if(draggedNode!=0)DrawNodeDimensions();
                 else if(shapingRoad!=0)DrawCurveDimensions();
             }
-            float x=Screen.width*.5f-156;
-            GUI.Box(new Rect(x,14,312,52),GUIContent.none,caption);
-            GUI.Label(new Rect(x+6,20,92,40),reviewTitle??(groupReview?L("Group ","Grupo ")+GroupCount:shapingRoad!=0?L("Curve","Curva"):L("Move node","Mover nó")),normal);
-            if(GUI.Button(new Rect(x+100,20,95,40),L("Cancel","Cancelar"),normal))
-            {EndMove();return;}
-            if(GUI.Button(new Rect(x+200,20,105,40),L("Confirm","Confirmar"),active))
-            {
-                book.Commit(proposal);
-                EndMove();
-            }
         }
 
-        private bool HandleEndpoints(Event ev,bool blocked)
+        private bool HandleEndpoints(WorldEvent ev,bool blocked)
         {
             if(moving || rotating)return false;
             var pixel=ev.mousePosition;

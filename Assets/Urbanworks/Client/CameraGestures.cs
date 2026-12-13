@@ -8,7 +8,7 @@ namespace Urbanworks.Client
 
         // A interface decide onde o gesto começa. O movimento continua mesmo
         // ao passar pelo HUD, sem depender de MouseDrag ou Event.delta.
-        private bool CameraGesture(Event ev,Vector2 mouse,bool blocked)
+        private bool CameraGesture(WorldEvent ev,Vector2 mouse,bool blocked)
         {
             if(cameraButton>=0)return true;
             if(blocked)return true;
@@ -40,7 +40,9 @@ namespace Urbanworks.Client
 
         private void TrackCamera()
         {
-            var screen=Input.mousePosition;
+            var device=UnityEngine.InputSystem.Mouse.current;
+            if(device==null){cameraButton=-1;moving=rotating=false;return;}
+            var screen=device.position.ReadValue();
             var mouse=new Vector2(Mathf.Clamp(screen.x,0,Screen.width),Mathf.Clamp(Screen.height-screen.y,0,Screen.height));
             var delta=mouse-previousPointer;
             if(moving)PanTo(Project(previousPointer)-Project(mouse));
@@ -54,10 +56,11 @@ namespace Urbanworks.Client
                 PositionCamera();
             }
             previousPointer=mouse;
-            if(Input.GetMouseButton(cameraButton))return;
+            var button=cameraButton==0?device.leftButton:cameraButton==1?device.rightButton:device.middleButton;
+            if(button.isPressed)return;
             // Clique curto sem arraste seleciona; o mesmo gesto arrastado desloca a câmera.
             if(cameraButton==0 && moving && !frozen && !drawing && !orbitMode && (mouse-press).sqrMagnitude<16)Select(mouse);
-            if(cameraButton==1 && !rotated && !frozen && Input.GetMouseButtonUp(1))
+            if(cameraButton==1 && !rotated && !frozen && button.wasReleasedThisFrame)
             {
                 if(!drawing && !orbitMode){ClearSelection();ClearGroup();}
                 if(orbitMode)orbitMode=false;
@@ -67,32 +70,5 @@ namespace Urbanworks.Client
             moving=rotating=false;
         }
 
-        private bool CameraPanel(Vector2 mouse)
-        {
-            var box=new Rect(14,14,178,52);
-            GUI.Box(box,GUIContent.none,caption);
-            if(Item(new Rect(20,20,40,40),null,view.orthographic?"3D":"2D",false,true,true))
-            {
-                orbitMode=false;
-                view.orthographic=!view.orthographic;
-                PositionCamera();
-            }
-            if(Item(new Rect(62,20,60,40),null,L("Orbit","Girar"),orbitMode,true,true))
-            {
-                orbitMode=!orbitMode;
-                catalogOpen=false;
-                if(orbitMode && view.orthographic){view.orthographic=false;PositionCamera();}
-            }
-            if(orbitMode && !moving && !rotating)
-                tip=L("Drag to orbit · Click Orbit to exit","Arraste para girar · Clique em Girar para sair");
-            if(Item(new Rect(124,20,62,40),null,L("Reset","Voltar"),false,true,true))
-            {
-                orbitMode=false;
-                focus=Vector3.zero;yaw=0;pitch=56;
-                view.orthographic=false;view.orthographicSize=110;
-                PositionCamera();
-            }
-            return box.Contains(mouse);
-        }
     }
 }

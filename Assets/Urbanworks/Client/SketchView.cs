@@ -11,7 +11,7 @@ namespace Urbanworks.Client
     public sealed partial class SketchView : MonoBehaviour
     {
         [Serializable] private sealed class Catalog { public Profile[] profiles=Array.Empty<Profile>(); }
-        [Serializable] private sealed class Profile { public string id="", name="", family=""; public double width=0; public Band[] elements=Array.Empty<Band>(); }
+        [Serializable] private sealed class Profile { public string id="", name="", family=""; public bool lotAccess=true; public double width=0; public Band[] elements=Array.Empty<Band>(); }
 
         private Sketchbook book=new Sketchbook();
         private Camera view;
@@ -19,7 +19,6 @@ namespace Urbanworks.Client
         private int profile, clicks;
         private bool curve, drawing;
         private bool constructionHintActive,constructionHintSeen;
-        private float constructionHintUntil;
         private Point start, control;
         private Alignment candidate;
         private string message="";
@@ -87,6 +86,7 @@ namespace Urbanworks.Client
                 foreach(var item in profiles)sections.Add(item.id,item.elements);
                 book=new Sketchbook(sections);
                 profile=Math.Max(0,Array.FindIndex(profiles,p=>p.id=="local-mao-dupla"));
+                PrepareHud();MountHud();
             }
             catch(Exception e){ message=e.Message; profiles=null; }
         }
@@ -128,34 +128,35 @@ namespace Urbanworks.Client
             active.normal.textColor=active.hover.textColor=new Color(.025f,.12f,.17f);
             caption=new GUIStyle(normal){fontSize=12,border=new RectOffset(12,12,12,12)};
             caption.normal.background=caption.hover.background=panel;
-            PrepareHud();
+            var face=Resources.Load<Font>("UrbanHud/Figtree");
+            if(face)normal.font=active.font=caption.font=face;
         }
 
         private void OnGUI()
         {
             if(!view || profiles==null){ GUI.Box(new Rect(16,16,440,80),message); return; }
             Styles();
-            var ev=Event.current;
-            if(ev.type==EventType.Repaint)BeginPills();
-            var mouse=ev.mousePosition;
+            if(Event.current.type!=EventType.Repaint)return;
+            BeginPills();
+            var point=WorldCursor();
+            ProcessWorld(new WorldEvent{type=EventType.Repaint,mousePosition=point},point);
+        }
+
+        private void ProcessWorld(WorldEvent ev,Vector2 mouse)
+        {
             if(frozen)
             {
-                bool reviewPanel=new Rect(Screen.width*.5f-156,14,312,52).Contains(mouse);
+                bool reviewPanel=OverHud(mouse);
                 CameraGesture(ev,mouse,reviewPanel);
-                ReviewMove();
+                ReviewMove(ev);
                 return;
             }
             bool outside=mouse.x<0 || mouse.y<0 || mouse.x>=Screen.width || mouse.y>=Screen.height;
             RefreshSelection();
-            DrawSelection();
-            bool blocked=DrawHud(mouse) || outside;
-            if(ev.type==EventType.Repaint && constructionHintActive && Time.unscaledTime<constructionHintUntil)
-            {
-                var hint=L("Left Click: Build • Right Click / Esc: Finish • Ctrl+Z: Undo",
-                    "Clique esquerdo: construir • Clique direito / Esc: terminar • Ctrl+Z: desfazer");
-                GUI.Label(new Rect(Mathf.Clamp(mouse.x+18,8,Screen.width-358),
-                    Mathf.Clamp(mouse.y+18,8,Screen.height-52),350,36),hint,caption);
-            }
+            if(ev.type==EventType.Repaint)DrawSelection();
+            bool blocked=outside || OverHud(mouse);
+            if(catalogOpen && !blocked && ev.type==EventType.MouseDown)
+            {catalogOpen=false;ev.Use();return;}
             if(ev.type==EventType.KeyDown)
             {
                 if(ev.control && ev.keyCode==KeyCode.Z)
@@ -166,8 +167,9 @@ namespace Urbanworks.Client
                 {DeleteSelection();ev.Use();return;}
                 if(ev.keyCode==KeyCode.Escape)
                 {
-                    if(ringTool){CancelCirclePreview();ev.Use();return;}
-                    if(drawing){ResetDraft();ev.Use();return;}
+                    if(catalogOpen){catalogOpen=false;ev.Use();return;}
+                    if(ringTool){if(ringPlaced)CancelCirclePreview();else StopDrawing();ev.Use();return;}
+                    if(drawing){if(clicks==0)StopDrawing();else ResetDraft();ev.Use();return;}
                     if(!selected.IsEmpty){ClearSelection();ev.Use();return;}
                 }
                 if(!blocked && category==Category.Infrastructure)
@@ -184,20 +186,20 @@ namespace Urbanworks.Client
             if(orbitMode){CameraGesture(ev,mouse,blocked);return;}
             if(multi){GroupInput(ev,blocked,mouse);return;}
             if(!blocked && !drawing && draggedNode==0 && shapingRoad==0 && cameraButton<0 && ev.type==EventType.Repaint)
-                Pointer(mouse,false,out _);
+                Pointer(mouse,false,out _,ev.type);
             if(!drawing && HandleCurve(ev,blocked))return;
             if(!drawing && HandleEndpoints(ev,blocked))return;
             var p=profiles[profile];
 
             if(drawing && ev.type==EventType.MouseDown && ev.button==1 && !blocked)
-            {ResetDraft();ev.Use();return;}
+            {if(clicks==0)StopDrawing();else ResetDraft();ev.Use();return;}
             if(CameraGesture(ev,mouse,blocked))return;
 
             if(!drawing)return;
             bool click=ev.type==EventType.MouseDown && ev.button==0;
             if(!click && ev.type!=EventType.MouseMove && ev.type!=EventType.Repaint)return;
             bool endpoint=clicks==0 || !curve || clicks==2;
-            var cursor=Pointer(mouse,endpoint,out _);
+            var cursor=Pointer(mouse,endpoint,out _,ev.type);
             if(click)ev.Use();
 
             if(clicks==0)
@@ -272,7 +274,6 @@ namespace Urbanworks.Client
             curve=curved;
             ClearSelection();ClearGroup();ResetDraft();
             constructionHintActive=!constructionHintSeen;
-            constructionHintUntil=Time.unscaledTime+3;
         }
 
         private void FinishConstructionHint()
@@ -362,6 +363,8 @@ namespace Urbanworks.Client
         private void Update()
         {
             if(cameraButton>=0)TrackCamera();
+            if(view && profiles!=null)ReadWorldInput();
+            SyncHud();
             Draw(ground,0);
             foreach(var key in visible)
                 if(hideDraft || proposal==null || !masked.Contains(key))Draw(pieces[key].Mesh,1);
@@ -377,7 +380,7 @@ namespace Urbanworks.Client
         }
         private void OnDestroy()
         {
-            foreach(var texture in thumbnails.Values)Destroy(texture);
+            if(settings)Destroy(settings);
             foreach(var piece in pieces.Values)Destroy(piece.Mesh);
             Destroy(approaches);Destroy(draftMaterial);Destroy(ground);Destroy(preview);Destroy(surface);
             Destroy(panel);Destroy(hover);Destroy(accent);Destroy(node);Destroy(lightDot);Destroy(beamFade);

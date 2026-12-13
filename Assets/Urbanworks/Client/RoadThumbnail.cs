@@ -1,93 +1,127 @@
+using System;
 using System.Collections.Generic;
-using UnityEngine;
+using UnityEngine.UIElements;
+using Urbanworks.Domain;
 
 namespace Urbanworks.Client
 {
     public sealed partial class SketchView
     {
-        private readonly Dictionary<Profile,Texture2D> thumbnails=new Dictionary<Profile,Texture2D>();
-        private int hoveredProfile=-1;
-        private float hoverSince;
+        private readonly string[] families={"","Local","Collector","Arterial","Highway"};
+        private int family,lastProfile=-1;
+        private VisualElement[] cards,quick;
+        private Label catalogError;
 
-        // Projeção inversa do tabuleiro. U atravessa a seção, V percorre o eixo.
-        private Texture2D Thumbnail(Profile p)
+        private string CardName(Profile p)=>p.id switch
         {
-            if(thumbnails.TryGetValue(p,out var texture))return texture;
-            const int W=320,H=198;
-            var pixels=new Color32[W*H];
-            float span=Mathf.Min(57,15+(float)p.width*1.65f);
-            // Margem para a espessura lateral inclusive no perfil mais largo.
-            float run=98-span;
-            for(int y=0;y<H;y++)
-            for(int x=0;x<W;x++)
-            {
-                float u=((x-W/2f)+1.8f*(y-H/2f))/6;
-                float v=((x-W/2f)-1.8f*(y-H/2f))/6;
-                if(Mathf.Abs(u)>span*.5f || Mathf.Abs(v)>run*.5f)
-                {
-                    if(Mathf.Abs(u+3)<span*.5f && Mathf.Abs(v-3)<run*.5f)
-                        pixels[y*W+x]=new Color32(54,72,88,255);
-                    continue;
-                }
-                double d=(u/span+.5)*p.width;
-                for(int i=0;i<p.elements.Length;i++)
-                {
-                    var b=p.elements[i];
-                    if(d>b.width){d-=b.width;continue;}
-                    Color32 color=b.kind switch
-                    {
-                        "Sidewalk"=>new Color32(207,217,220,255),
-                        "BikeLane"=>new Color32(38,197,170,255),
-                        "BusLane"=>new Color32(205,89,78,255),
-                        "Median" or "Verge"=>new Color32(124,179,93,255),
-                        "Parking"=>new Color32(102,135,155,255),
-                        "Barrier"=>new Color32(232,219,189,255),
-                        "Shoulder"=>new Color32(121,128,139,255),
-                        _=>new Color32(73,84,100,255)
-                    };
-                    float across=(float)(d/b.width);
-                    float along=b.direction=="Backward"?-v:v;
-                    if(b.kind=="Sidewalk" && Mathf.Repeat(v,6)<.38f)color=new Color32(152,167,174,255);
-                    if(b.kind=="TurnLane" && (across<.12f || across>.88f))color=new Color32(255,193,77,255);
-                    if(b.kind=="TravelLane" && Mathf.Abs(along)<5)
-                    {
-                        float side=Mathf.Abs(across-.5f);
-                        if(side<.06f || along>0 && side<.28f*(1-along/5))color=new Color32(240,248,255,255);
-                    }
-                    if(i>0 && d*span/p.width<.65)
-                    {
-                        var prev=p.elements[i-1];
-                        bool lanes=b.kind=="TravelLane" && prev.kind==b.kind;
-                        if(lanes && b.direction!=prev.direction)color=new Color32(255,195,80,255);
-                        else if(!lanes || Mathf.Repeat(v,7)<4)color=new Color32(230,239,246,255);
-                    }
-                    pixels[y*W+x]=color;
-                    break;
-                }
-            }
-            texture=new Texture2D(W,H,TextureFormat.RGBA32,true){filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
-            texture.SetPixels32(pixels);texture.Apply(true,true);
-            thumbnails.Add(p,texture);
-            return texture;
-        }
+            "alley"=>L("Alley","Beco"),
+            "suburban-street"=>L("Suburban","Suburbana"),
+            "local-mao-dupla"=>"Local",
+            "tree-lined-local"=>L("Tree-lined","Arborizada"),
+            "shared-street"=>L("Shared","Partilhada"),
+            "bike-collector"=>L("Cycleway","Ciclovia"),
+            "main-street"=>L("Main St.","Comercial"),
+            "one-way-collector"=>L("One-way","Mão única"),
+            "four-lane-arterial"=>L("4 lanes","4 faixas"),
+            "five-lane-stroad"=>L("5 lanes","5 faixas"),
+            "avenida-canteiro"=>L("Divided","Canteiro"),
+            "transit-avenue"=>L("Transit","Corredor"),
+            "grand-boulevard"=>L("Boulevard","Bulevar"),
+            "one-way-arterial"=>L("One-way art.","Arterial 1→"),
+            "urban-expressway"=>L("Express","Expressa"),
+            "two-lane-highway"=>L("Highway","Rodovia"),
+            "interstate-freeway"=>L("Interstate","Interestadual"),
+            _=>NameOf(p)
+        };
 
-        private void CatalogInfo(Profile p,Rect anchor,Rect drawer)
+        private string ProfileInfo(Profile p)
         {
-            var counts=new Dictionary<(string,double),int>();
+            var counts=new Dictionary<string,int>();
+            int forward=0,backward=0;
             foreach(var b in p.elements)
             {
-                var key=(b.kind,b.width);
-                counts.TryGetValue(key,out int n);counts[key]=n+1;
+                counts.TryGetValue(b.kind,out int n);counts[b.kind]=n+1;
+                if(b.kind=="TravelLane"){if(b.direction=="Backward")backward++;else forward++;}
             }
-            string info=NameOf(p)+"   ·   "+ProfileWidth(p.width)+" m";
-            foreach(var item in counts)
-                info+="\n"+BandName(item.Key.Item1)+"   "+item.Value+" × "+ProfileWidth(item.Key.Item2)+" m";
-            float h=34+counts.Count*21;
-            float y=drawer.y-h-5;
-            if(y<6)y=drawer.y+6;
-            float x=Mathf.Clamp(anchor.center.x-143,drawer.x,drawer.xMax-286);
-            if(y>=drawer.y)x=anchor.center.x<drawer.center.x?drawer.xMax-286:drawer.x;
-            Pill(new Rect(x,y,286,h),info);
+            string info=NameOf(p)+"   ·   "+Meters(p.width)+"\n"+L("Travel lanes","Faixas")+
+                "   "+forward+" →   "+backward+" ←";
+            foreach(var item in counts)if(item.Key!="TravelLane")info+="\n"+item.Value+" × "+BandName(item.Key);
+            info+="\n"+L("Lot access","Acesso a lotes")+"   "+(!p.lotAccess?L("Restricted","Restrito"):
+                L("Not specified","Não especificado"));
+            if(ringTool)
+            {
+                if(Roundabout.TryFromProfile(p.id,p.elements,ringSpec.Radius,out var r,out var reason))
+                    info+="\n"+L("Ring","Anel")+"   "+r.Lanes+" × "+Meters(r.LaneWidth);
+                else info+="\n"+LocalMessage(reason);
+            }
+            return info;
+        }
+
+        private void ChooseForTool(int index)
+        {
+            if(ringTool && !Roundabout.TryFromProfile(profiles[index].id,profiles[index].elements,ringSpec.Radius,out _,out var reason))
+            {catalogOpen=true;catalogError.text=LocalMessage(reason);return;}
+            Choose(index);
+            catalogError.text="";
+            if(ringTool)ApplyRingProfile(index);
+            else if(!drawing && selected.IsEmpty)BeginRoadMode(curve);
+        }
+
+        private void BuildCatalog()
+        {
+            lastProfile=-1;
+            string[] names={L("All","Todas"),L("Local","Locais"),L("Collectors","Coletoras"),
+                L("Arterials","Arteriais"),L("Expressways","Expressas")};
+            for(int i=0;i<families.Length;i++)
+            {
+                int k=i;
+                Command(Q("tabs"),null,names[i],()=>family=k,()=>family==k);
+            }
+            catalogError=Q("drawer").Q<Label>("catalog-error")??Text(Q("drawer"),"");
+            catalogError.name="catalog-error";
+            Command(Q("recent"),"plus",L("Road catalog","Catálogo de vias"),()=>{catalogOpen=!catalogOpen;catalogError.text="";},()=>catalogOpen);
+            VisualElement Thumbnail(VisualElement parent,int index,bool small)
+            {
+                var p=profiles[index];
+                var button=Command(parent,null,null,()=>ChooseForTool(index),()=>profile==index);
+                button.name=(small?"quick-":"card-")+p.id;
+                button.AddToClassList(small?"shortcut":"card");
+                var image=new VisualElement{pickingMode=PickingMode.Ignore};
+                image.style.backgroundImage=Background.FromVectorImage(Vector("Profiles/"+p.id));
+                image.AddToClassList("thumb");button.Add(image);
+                if(!small)
+                {
+                    Text(button,CardName(p)).AddToClassList("shortname");
+                    Text(button,Meters(p.width)).AddToClassList("badge");
+                }
+                button.RegisterCallback<PointerEnterEvent>(_=>ShowPopup(button,ProfileInfo(p)));
+                return button;
+            }
+            cards=new VisualElement[profiles.Length];quick=new VisualElement[profiles.Length];
+            for(int i=0;i<profiles.Length;i++)
+            {
+                cards[i]=Thumbnail(Q("cards"),i,false);
+                quick[i]=Thumbnail(Q("recent"),i,true);
+            }
+        }
+
+        private void SyncCatalog()
+        {
+            if(lastProfile!=profile)
+            {
+                lastProfile=profile;
+                for(int i=0;i<profiles.Length;i++)Visible(quick[i],shortcuts.Contains(i) || i==profile);
+            }
+            if(!catalogOpen)return;
+            Visible(catalogError,!string.IsNullOrEmpty(catalogError.text));
+            int count=0;
+            for(int i=0;i<profiles.Length;i++)
+            {
+                bool matchFamily=family==0 || profiles[i].family==families[family];
+                Visible(cards[i],matchFamily);
+                if(matchFamily)count++;
+            }
+            Q("cards").style.width=Math.Min(6,count)*128;
         }
     }
 }

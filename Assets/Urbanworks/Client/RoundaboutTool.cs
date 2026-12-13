@@ -20,16 +20,20 @@ namespace Urbanworks.Client
 
         private void BeginCircle()
         {
+            if(!Roundabout.TryFromProfile(profiles[profile].id,profiles[profile].elements,20,out var initial,out var reason))
+            {
+                catalogOpen=true;
+                catalogError.text=LocalMessage(reason);
+                return;
+            }
             ClearSelection();ClearGroup();ResetDraft();
             drawing=orbitMode=catalogOpen=hideDraft=false;
             ringTool=true;
             ringPlaced=ringLocked=restoreJunction=false;
             ringNode=ringDrag=0;
             ringTips.Clear();ringAngles.Clear();ringArms.Clear();
-            ringSpec=new Roundabout(20);
-            ApplyRingProfile(profile);
+            ringSpec=initial;
             constructionHintActive=!constructionHintSeen;
-            constructionHintUntil=Time.unscaledTime+3;
         }
 
         private void EndCircle(bool apply)
@@ -100,7 +104,7 @@ namespace Urbanworks.Client
             if(Math.Abs(radius-ringSpec.Radius)<1e-6)return;
             ringSpec=new Roundabout(radius,ringSpec.Lanes,ringSpec.LaneWidth,
                 ringSpec.ProfileId,ringSpec.SidewalkWidth,ringSpec.CurbWidth);
-            ringLocked=false;
+            if(ringPlaced)ringLocked=true;
             if(ringPlaced)PreviewCircle();
         }
 
@@ -130,43 +134,13 @@ namespace Urbanworks.Client
             PreviewCircle();
         }
 
-        private bool RingPanel(Vector2 mouse,float screenWidth,float bottom)
-        {
-            float w=420,x=(screenWidth-w)*.5f,y=bottom-118;
-            var panel=new Rect(x,y,w,112);
-            GUI.Box(panel,GUIContent.none,caption);
-            Rect Cell(float left,float top,float width)=>new Rect(x+left,y+top,width,32);
-            bool Button(float left,float top,float size,string label,bool on=false,bool enabled=true)=>
-                Item(Cell(left,top,size),null,label,on,enabled,true);
-            var r=ringSpec;
-            string hint=restoreJunction?L("Restore standard junction?","Restaurar junção convencional?"):
-                !ringPlaced?L("Click a junction or place the center","Clique numa junção ou defina o centro"):
-                !ringLocked?L("Move to set radius and click to lock","Mova para ajustar o raio e clique para fixar"):
-                L("Adjust the profile or confirm","Ajuste o perfil ou confirme");
-            if(SplittingRoad && ringLocked)hint=L("Confirm the split, then add approaches with Roads","Confirme a divisão e adicione acessos com Vias");
-            if(RingInvalid)hint=!r.Valid?L("Increase radius or narrow the ring","Aumente o raio ou reduza a largura"):LocalMessage(message);
-            GUI.Label(Cell(6,2,408),hint,normal);
-            if(Button(6,37,32,"−",false,!restoreJunction))SetRingRadius(r.Radius-1);
-            if(Button(38,37,32,"+",false,!restoreJunction))SetRingRadius(r.Radius+1);
-            if(Button(70,37,58,"R  "+Meters(r.Radius),!ringLocked,ringPlaced && !restoreJunction))ringLocked=false;
-            var preset=Array.Find(profiles,p=>p.id==r.ProfileId);
-            string profileLabel=preset==null?L("Legacy profile","Perfil legado"):NameOf(preset);
-            if(Button(132,37,150,profileLabel,catalogOpen,!restoreJunction))
-                catalogOpen=!catalogOpen;
-            GUI.Label(Cell(290,37,55),
-                ProfileWidth(r.Width)+" m · "+r.Lanes+(r.Lanes==1?L(" lane"," faixa"):L(" lanes"," faixas")),normal);
-            if(Button(350,37,64,L("Guides","Guias"),magnet))magnet=!magnet;
-            if(Button(6,74,100,L("Cancel","Cancelar"))){EndCircle(false);return true;}
-            if(Button(310,74,104,L("Confirm","Confirmar"),ringLocked && proposal!=null,ringLocked && proposal!=null)){EndCircle(true);return true;}
-            return panel.Contains(mouse);
-        }
-
-        private void RingInput(Event ev,Vector2 mouse,bool blocked)
+        private void RingInput(WorldEvent ev,Vector2 mouse,bool blocked)
         {
             if(orbitMode){CameraGesture(ev,mouse,blocked);return;}
             if(!ringTool)return;
+            if(ev.type==EventType.KeyDown && ev.keyCode==KeyCode.Return && ringLocked && proposal!=null){EndCircle(true);ev.Use();return;}
             if(ev.type==EventType.MouseDown && ev.button==1 && !blocked)
-            {CancelCirclePreview();ev.Use();return;}
+            {if(ringPlaced)CancelCirclePreview();else StopDrawing();ev.Use();return;}
             if(ev.type==EventType.MouseUp && ev.button==0)ringDrag=0;
             if(cameraButton>=0 || ev.type==EventType.ScrollWheel || ev.button!=0)
             {if(CameraGesture(ev,mouse,blocked))return;}
@@ -202,6 +176,7 @@ namespace Urbanworks.Client
                     }
                     PreviewCircle();
                     if(!found)CommitCircleDirect();
+                    else ringLocked=true;
                     ev.Use();
                 }
                 else if(ev.type==EventType.Repaint)Marker(center,24,Cyan);
@@ -212,7 +187,7 @@ namespace Urbanworks.Client
                 double radius=Math.Max(.5,Math.Round((world-ringCenter).Length*10)/10);
                 if(radius!=ringSpec.Radius)
                 {
-                    ringSpec=new Roundabout(radius,ringSpec.Lanes,ringSpec.LaneWidth);
+                    ringSpec=new Roundabout(radius,ringSpec.Lanes,ringSpec.LaneWidth,ringSpec.ProfileId,ringSpec.SidewalkWidth,ringSpec.CurbWidth);
                     PreviewCircle();
                 }
                 if(click){ringLocked=true;ev.Use();return;}
@@ -221,7 +196,7 @@ namespace Urbanworks.Client
             {
                 foreach(var arm in ringArms)
                 {
-                    var at=ringSpec.At(ringCenter,arm.Value,ringSpec.Outer);
+                    var at=ringSpec.At(ringCenter,arm.Value,ringSpec.Radius);
                     if(Vector2.Distance(ScreenPoint(at),mouse)>13)continue;
                     ringDrag=arm.Key;ev.Use();return;
                 }
@@ -268,7 +243,7 @@ namespace Urbanworks.Client
                     Marker(active.At(active.Center.Value,n.Value,active.Radius),18,Cyan);
             foreach(var arm in ringArms)
             {
-                var at=ringSpec.At(ringCenter,arm.Value,ringSpec.Outer);
+                var at=ringSpec.At(ringCenter,arm.Value,ringSpec.Radius);
                 Stroke(ScreenPoint(ringCenter),ScreenPoint(at),tint,1,true);
                 Marker(at,22,arm.Key==ringDrag?RelationTint:tint);
                 if(arm.Key==ringDrag)PointerLabel(ScreenPoint(at),((arm.Value*180/Math.PI+360)%360).ToString("0.#")+"°");

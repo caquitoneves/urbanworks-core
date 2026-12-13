@@ -23,7 +23,7 @@ namespace Urbanworks.Client
             Marker(control,19,valid?Cyan:Coral);
         }
 
-        private bool HandleCurve(Event ev,bool blocked)
+        private bool HandleCurve(WorldEvent ev,bool blocked)
         {
             if(moving || rotating || draggedNode!=0)return false;
             var pixel=ev.mousePosition;
