@@ -115,7 +115,7 @@ namespace Urbanworks.Domain
             return Math.Abs(area2)>Epsilon*perimeter;
         }
 
-        private static Bounds Envelope(JunctionPatch patch)
+        private static Bounds Envelope(JunctionPatch patch,double pad=0)
         {
             var lo=patch.Contour[0];var hi=lo;
             foreach(var p in patch.Contour)
@@ -123,7 +123,7 @@ namespace Urbanworks.Domain
                 lo=new Point(Math.Min(lo.X,p.X),Math.Min(lo.Z,p.Z));
                 hi=new Point(Math.Max(hi.X,p.X),Math.Max(hi.Z,p.Z));
             }
-            return new Bounds(lo,hi,lo,hi);
+            return new Bounds(lo,hi,lo,hi,pad);
         }
 
         internal bool RingConflict(IReadOnlyList<PhysicalRoad> roads,out SpatialDiagnostic? diagnostic)
@@ -133,7 +133,9 @@ namespace Urbanworks.Domain
             {
                 var patch=layout.RingPatch(id);
                 // Descarte por contorno antes de testar os triângulos do anel.
-                var extent=Envelope(patch);
+                var ring=layout.CircleAt(id);
+                double finish=ring==null?0:ring.TotalWidth-ring.Width-ring.CurbWidth;
+                var extent=Envelope(patch,finish);
                 var nearby=new List<PhysicalRoad>();
                 foreach(var road in roads)
                     if(extent.Meets(Bounds.Of(road.Path)))nearby.Add(road);

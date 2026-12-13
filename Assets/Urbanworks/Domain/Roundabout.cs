@@ -10,21 +10,27 @@ namespace Urbanworks.Domain
         public readonly double Radius,LaneWidth;
         public readonly int Lanes;
         public readonly string ProfileId;
+        public readonly double SidewalkWidth,CurbWidth;
         public RingGraph Graph {get;private set;}
-        public Roundabout WithGraph(RingGraph graph)=>new Roundabout(Radius,Lanes,LaneWidth,ProfileId){Center=Center,Graph=graph};
-        public Roundabout WithProfile(string profileId)=>new Roundabout(Radius,Lanes,LaneWidth,profileId){Center=Center,Graph=Graph};
+        public Roundabout WithGraph(RingGraph graph)=>new Roundabout(Radius,Lanes,LaneWidth,ProfileId,SidewalkWidth,CurbWidth){Center=Center,Graph=graph};
+        public Roundabout WithProfile(string profileId)=>new Roundabout(Radius,Lanes,LaneWidth,profileId,SidewalkWidth,CurbWidth){Center=Center,Graph=Graph};
+        public Roundabout WithSidewalk(double sidewalkWidth)=>new Roundabout(Radius,Lanes,LaneWidth,ProfileId,sidewalkWidth,CurbWidth){Center=Center,Graph=Graph};
         public const double Step=Math.PI/4;
         public bool Present(double angle)=>Graph==null ||
             Graph.ArcAt(angle)!=0 || Graph.Incidence(Graph.NodeAt(angle,1e-9))>0;
         public Point? Center {get;private set;}
-        public Roundabout Located(Point center)=>new Roundabout(Radius,Lanes,LaneWidth,ProfileId){Center=center,Graph=Graph};
+        public Roundabout Located(Point center)=>new Roundabout(Radius,Lanes,LaneWidth,ProfileId,SidewalkWidth,CurbWidth){Center=center,Graph=Graph};
         public double Width=>Lanes*LaneWidth;
+        public double TotalWidth=>Width+SidewalkWidth+CurbWidth*2;
         public double Inner=>Radius-Width*.5;
         public double Outer=>Radius+Width*.5;
-        public bool Valid=>Point.IsFinite(Radius+LaneWidth) && Lanes>=1 && Lanes<=8 &&
-            LaneWidth>.2 && Inner>.5 && Outer<=10000;
-        public Roundabout(double radius,int lanes=1,double laneWidth=4,string profileId=null)
-        {Radius=radius;Lanes=lanes;LaneWidth=laneWidth;ProfileId=profileId;}
+        public bool Valid=>Point.IsFinite(Radius+LaneWidth+SidewalkWidth+CurbWidth) && Lanes>=1 && Lanes<=8 &&
+            LaneWidth>.2 && SidewalkWidth>=0 && CurbWidth>.2 && CurbWidth<1 &&
+            Inner>.5 && Outer<=10000;
+        public Roundabout(double radius,int lanes=1,double laneWidth=4,string profileId=null,
+            double sidewalkWidth=0,double curbWidth=.4)
+        {Radius=radius;Lanes=lanes;LaneWidth=laneWidth;ProfileId=profileId;
+            SidewalkWidth=sidewalkWidth;CurbWidth=curbWidth;}
 
         public static bool TryFromProfile(string profileId,IReadOnlyList<Band> bands,double radius,
             out Roundabout ring,out string error)
@@ -32,17 +38,19 @@ namespace Urbanworks.Domain
             ring=null;error="Perfil viário inválido.";
             if(string.IsNullOrWhiteSpace(profileId) || bands==null || bands.Count==0 ||
                 !Point.IsFinite(radius) || radius<=0)return false;
-            int lanes=0;double width=0;
+            int lanes=0;double width=0,sidewalk=0;
             foreach(var band in bands)
             {
                 if(band==null || !Point.IsFinite(band.width) || band.width<=0)return false;
+                if(band.kind=="Barrier"){error="Escolha um perfil sem barreira central.";return false;}
                 if(band.kind=="TravelLane" || band.kind=="BusLane" || band.kind=="TurnLane" ||
                    band.kind=="BikeLane")
                 {lanes++;width+=band.width;}
+                else if(band.kind=="Sidewalk")sidewalk=Math.Max(sidewalk,band.width);
             }
             if(lanes==0){error="Perfil sem faixa de circulação.";return false;}
             if(lanes>8){error="Perfil excede o limite de oito faixas da rotatória.";return false;}
-            ring=new Roundabout(radius,lanes,width/lanes,profileId);
+            ring=new Roundabout(radius,lanes,width/lanes,profileId,sidewalk);
             if(!ring.Valid){error="Perfil incompatível com o raio da rotatória.";return false;}
             error="";return true;
         }
@@ -142,6 +150,11 @@ namespace Urbanworks.Domain
             {
                 surface.Triangle(a,b,c,kind);surface.Triangle(a,c,d,kind);
             }
+            void QuadVisual(Vertex a,Vertex b,Vertex c,Vertex d,string kind)
+            {
+                surface.Triangle(a,b,c,kind,0,-1,false);
+                surface.Triangle(a,c,d,kind,0,-1,false);
+            }
             double uncovered=0;
             void Slice(double a,double b,Side p,Side q,bool approach=false)
             {
@@ -164,8 +177,9 @@ namespace Urbanworks.Domain
                     Slice(a,cut,p,mid,approach);Slice(cut,b,mid,q,approach);
                     return;
                 }
+                bool present=ring.Present((a+b)*.5);
                 surface.contour.Add(p.Outer.P);
-                if(!ring.Present((a+b)*.5))
+                if(!present)
                 {
                     // O acesso conserva sua boca até o limite externo do anel.
                     if(approach)
@@ -178,7 +192,7 @@ namespace Urbanworks.Domain
                     return;
                 }
                 double radius=ring.Inner;
-                uncovered+=.5*radius*radius*Math.Sin(b-a);
+                uncovered+=.5*ring.Inner*ring.Inner*Math.Sin(b-a);
                 void BandTo(double next,string kind)
                 {
                     Quad(Polar(a,radius),Polar(a,next),Polar(b,next),Polar(b,radius),kind);
@@ -190,6 +204,24 @@ namespace Urbanworks.Domain
                     BandTo(mark-.055,"TravelLane");BandTo(mark+.055,"LaneMark");
                 }
                 BandTo(ring.Outer,"TravelLane");
+                double curb=ring.CurbWidth;
+                void CurbBand(double inner,double outer)
+                {
+                    Vertex Raised(double angle,double r)=>new Vertex(ring.At(origin,angle,r),.12);
+                    QuadVisual(Raised(a,inner),Raised(a,outer),Raised(b,outer),Raised(b,inner),"Curb");
+                }
+                if(!approach)
+                {
+                    CurbBand(ring.Inner-curb,ring.Inner);
+                    CurbBand(ring.Outer,ring.Outer+curb);
+                    if(ring.SidewalkWidth>0)
+                    {
+                        double sidewalk=ring.Outer+curb+ring.SidewalkWidth;
+                        Vertex Raised(double angle,double r)=>new Vertex(ring.At(origin,angle,r),.12);
+                        QuadVisual(Raised(a,ring.Outer+curb),Raised(a,sidewalk),
+                            Raised(b,sidewalk),Raised(b,ring.Outer+curb),"Sidewalk");
+                    }
+                }
                 Quad(Polar(a,ring.Outer),p.Inner,q.Inner,Polar(b,ring.Outer),"TravelLane");
                 Quad(p.Inner,p.Outer,q.Outer,q.Inner,"Sidewalk");
             }

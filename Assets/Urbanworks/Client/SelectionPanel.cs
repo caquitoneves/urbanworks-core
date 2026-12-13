@@ -46,6 +46,17 @@ namespace Urbanworks.Client
 
         private void ClearSelection(){selected=default;actionNote=null;}
 
+        private void DeleteSelection()
+        {
+            if(selected.Kind==PickKind.Road){ReviewRoad(true);return;}
+            if(selected.Kind!=PickKind.Arc)return;
+            IEnumerable<(long,long)> keys=groupArcs.Count!=0?groupArcs:
+                new[]{(selected.NodeId,selected.ArcId)};
+            var change=book.RemoveArcs(keys,out string reason);
+            if(change==null || !book.Commit(change)){actionNote=LocalMessage(reason);return;}
+            ClearSelection();groupArcs.Clear();Bake();
+        }
+
         private void MergeDiagnosis()
         {
             if(noteRevision==book.Revision && noteNode==selected.NodeId)return;
@@ -247,7 +258,9 @@ namespace Urbanworks.Client
                 GUI.Box(card,L("Perimeter node #","Nó do anel #")+selected.NodeId+"   ·   "+selected.Arms+L(" links"," ligações"),caption);
                 return card.Contains(mouse);
             }
-            if(!drawing && !displaced && (selected.Kind==PickKind.Arc || groupArcs.Count!=0))return ArcCard(mouse);
+            if(!drawing && !displaced && (selected.Kind==PickKind.Arc || groupArcs.Count!=0))
+            {SelectionPill(mouse);return ArcCard(mouse);}
+            if(!drawing && !displaced && selected.Kind==PickKind.Road)SelectionPill(mouse);
             if(selected.IsEmpty || drawing || displaced)return false;
             var lines=Describe(out string title);
             if(lines.Count==0){ClearSelection();return false;}
@@ -295,10 +308,27 @@ namespace Urbanworks.Client
                 MergeHere();
                 return box.Contains(mouse);
             }
+
             if(Item(new Rect(box.xMax-38,box.y+7,30,30),null,"×",false,true,true))ClearSelection();
             var road=SelectedRoad();
             if(road!=null && !JunctionLayout.Straight(road.Path) &&
                 Item(new Rect(box.xMax-112,box.y+7,70,30),null,L("Straighten","Retificar"),false,true,true))Straighten();
+            return box.Contains(mouse);
+        }
+
+        private bool SelectionPill(Vector2 mouse)
+        {
+            var anchor=ScreenPoint(selected.Location);
+            float w=236,h=44;
+            var box=new Rect(Mathf.Clamp(anchor.x+18,8,Screen.width-w-8),
+                Mathf.Clamp(anchor.y-h*.5f,72,Screen.height-h-8),w,h);
+            GUI.Box(box,GUIContent.none,caption);
+            if(Item(new Rect(box.x+8,box.y+6,118,32),null,
+                L("Bulldoze (Del)","Demolir (Del)"),false,true,true))
+            {DeleteSelection();return true;}
+            if(Item(new Rect(box.x+132,box.y+6,96,32),null,
+                L("Undo (Ctrl+Z)","Desfazer (Ctrl+Z)"),false,book.CanUndo,true))
+            {UndoNetwork(false);return true;}
             return box.Contains(mouse);
         }
 

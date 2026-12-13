@@ -38,6 +38,7 @@ static class CircleChecks
                 r.ReadInt32();r.ReadInt64();r.ReadDouble();r.ReadInt32();r.ReadDouble();
                 long start=input.Position;
                 r.ReadString();
+                r.ReadDouble();
                 long end=input.Position;
                 bytes=bytes.Take((int)start).Concat(bytes.Skip((int)end)).ToArray();
             }
@@ -228,6 +229,9 @@ static class CircleChecks
         Check(profileCity.Commit(profileCity.EditRing(0,center0,localRing,null,null,out reason)),
             "criar perfil local "+reason);
         long profileRing=profileCity.Layout.Isolated.Keys.Single();
+        var localPatch=profileCity.Layout.RingPatch(profileRing);
+        Check(localPatch.Faces.Any(f=>f.Kind=="Curb") && localPatch.Faces.Any(f=>f.Kind=="Sidewalk"),
+            "meio-fio e calçada local");
         var profileBytes=profileCity.Save();
         Check(profileBytes[3]=='6' && Sketchbook.Open(profileBytes,catalog).Layout.CircleAt(profileRing).ProfileId==local,
             "persistir perfil");
@@ -237,11 +241,22 @@ static class CircleChecks
             "trocar perfil "+reason);
         Check(profileCity.Layout.CircleAt(profileRing).ProfileId=="avenida-canteiro" &&
             profileCity.Layout.CircleAt(profileRing).Lanes==5,"perfil após construção");
+        var noWalk=new Sketchbook(catalog);
+        Check(Roundabout.TryFromProfile("alley",catalog["alley"],20,out var alleyRing,out reason),
+            "adaptar perfil sem calçada "+reason);
+        Check(alleyRing.SidewalkWidth==0 && alleyRing.CurbWidth>.35,"calçada zero");
+        Check(noWalk.Commit(noWalk.EditRing(0,center0,alleyRing,null,null,out reason)),
+            "criar perfil sem calçada "+reason);
+        long alleyId=noWalk.Layout.Isolated.Keys.Single();
+        var alleyPatch=noWalk.Layout.RingPatch(alleyId);
+        Check(alleyPatch.Faces.Any(f=>f.Kind=="Curb") && !alleyPatch.Faces.Any(f=>f.Kind=="Sidewalk"),
+            "meio-fio sem calçada");
         var alone=island.EditRing(0,center0,spec,null,null,out reason);
         Check(alone!=null && island.Layout.Rings.Count==0 && island.Commit(alone),"anel livre "+reason);
         long key=island.Layout.Isolated.Keys.Single();
-        Check(island.Layout.RingPatch(key).Faces.All(face=>(face.A.P-center0).Length>=spec.Inner-1e-6 &&
-            (face.B.P-center0).Length>=spec.Inner-1e-6 && (face.C.P-center0).Length>=spec.Inner-1e-6),"centro sem preenchimento");
+        Check(island.Layout.RingPatch(key).Faces.All(face=>(face.A.P-center0).Length>=spec.Inner-spec.CurbWidth-1e-6 &&
+            (face.B.P-center0).Length>=spec.Inner-spec.CurbWidth-1e-6 &&
+            (face.C.P-center0).Length>=spec.Inner-spec.CurbWidth-1e-6),"centro sem preenchimento");
         Check(island.Save()[3]=='6' && Sketchbook.Open(island.Save(),catalog).Save().SequenceEqual(island.Save()),"UWR6");
         var firstAccess=new Sketchbook(catalog);
         var radius20=new Roundabout(20);

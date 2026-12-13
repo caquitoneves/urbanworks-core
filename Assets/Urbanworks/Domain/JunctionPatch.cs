@@ -52,12 +52,12 @@ namespace Urbanworks.Domain
         private bool inverted;
         private static double Cross(Point a,Point b)=>a.Left.Dot(b);
 
-        private void Triangle(Vertex a,Vertex b,Vertex c,string kind="TravelLane",long road=0,int index=-1)
+        private void Triangle(Vertex a,Vertex b,Vertex c,string kind="TravelLane",long road=0,int index=-1,bool countArea=true)
         {
             double twice=Cross(b.P-a.P,c.P-a.P);
             if(twice< -1e-8 || !Point.IsFinite(twice))inverted=true;
             if(twice<=1e-10)return;
-            Area+=twice*.5;
+            if(countArea)Area+=twice*.5;
             faces.Add(new Face(a,b,c,kind,road,index));
         }
 

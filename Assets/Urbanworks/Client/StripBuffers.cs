@@ -21,6 +21,7 @@ namespace Urbanworks.Client
             {
                 case "LaneMark":return new Color(.96f,.96f,.88f);
                 case "Sidewalk":return new Color(.76f,.74f,.67f);
+                case "Curb":return new Color(.86f,.85f,.79f);
                 case "Barrier":return new Color(.59f,.60f,.58f);
                 case "Verge":case "Median":return new Color(.40f,.53f,.26f);
                 case "BikeLane":return new Color(.23f,.48f,.39f);

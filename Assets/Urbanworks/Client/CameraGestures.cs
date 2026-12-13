@@ -12,6 +12,7 @@ namespace Urbanworks.Client
         {
             if(cameraButton>=0)return true;
             if(blocked)return true;
+            if(ev.button==1 && drawing && !orbitMode)return false;
             if(ev.type==EventType.MouseDown && (ev.button==1 || ev.button==2 || (ev.button==0 && (!drawing || orbitMode))))
             {
                 cameraButton=ev.button;

@@ -62,6 +62,17 @@ namespace Urbanworks.Client
 
         private void ReviewMove()
         {
+            if(Event.current.type==EventType.KeyDown &&
+                (Event.current.keyCode==KeyCode.Return || Event.current.keyCode==KeyCode.KeypadEnter) &&
+                proposal!=null)
+            {
+                book.Commit(proposal);
+                EndMove();
+                Event.current.Use();
+                return;
+            }
+            if(Event.current.type==EventType.KeyDown && Event.current.keyCode==KeyCode.Escape)
+            {EndMove();Event.current.Use();return;}
             if(Event.current.type==EventType.Repaint)
             {
                 CrossingFeedback();JunctionMarkers();if(!groupReview && reviewTitle==null)Marker(targetNode,24,Cyan);

@@ -18,7 +18,8 @@ namespace Urbanworks.Client
             foreach(var face in patch.Faces)
             {
                 Color color=Tint(face.Kind);
-                var style=draft?new Vector2(face.Kind=="LaneMark"?-3:face.Kind=="Median"?-4:face.Kind=="Sidewalk"?-2:-1,0):Vector2.zero;
+                var style=draft?new Vector2(face.Kind=="LaneMark"?-3:face.Kind=="Median"?-4:
+                    face.Kind=="Sidewalk"?-2:face.Kind=="Curb"?-5:-1,0):Vector2.zero;
                 // Inverter a ordem do plano XZ para orientar a normal para +Y na Unity.
                 Add(face.A);Add(face.C);Add(face.B);
                 void Add(JunctionPatch.Vertex v)

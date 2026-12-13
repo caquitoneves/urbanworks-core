@@ -18,6 +18,8 @@ namespace Urbanworks.Client
         private Profile[] profiles;
         private int profile, clicks;
         private bool curve, drawing;
+        private bool constructionHintActive,constructionHintSeen;
+        private float constructionHintUntil;
         private Point start, control;
         private Alignment candidate;
         private string message="";
@@ -146,8 +148,35 @@ namespace Urbanworks.Client
             bool outside=mouse.x<0 || mouse.y<0 || mouse.x>=Screen.width || mouse.y>=Screen.height;
             RefreshSelection();
             DrawSelection();
-            if(ev.type==EventType.KeyDown && ev.keyCode==KeyCode.Escape && !drawing && !selected.IsEmpty){ClearSelection();ev.Use();}
             bool blocked=DrawHud(mouse) || outside;
+            if(ev.type==EventType.Repaint && constructionHintActive && Time.unscaledTime<constructionHintUntil)
+            {
+                var hint=L("Left Click: Build • Right Click / Esc: Finish • Ctrl+Z: Undo",
+                    "Clique esquerdo: construir • Clique direito / Esc: terminar • Ctrl+Z: desfazer");
+                GUI.Label(new Rect(Mathf.Clamp(mouse.x+18,8,Screen.width-358),
+                    Mathf.Clamp(mouse.y+18,8,Screen.height-52),350,36),hint,caption);
+            }
+            if(ev.type==EventType.KeyDown)
+            {
+                if(ev.control && ev.keyCode==KeyCode.Z)
+                {UndoNetwork(ev.shift);ev.Use();return;}
+                if(ev.control && ev.keyCode==KeyCode.Y)
+                {UndoNetwork(true);ev.Use();return;}
+                if(ev.keyCode==KeyCode.Delete && !selected.IsEmpty)
+                {DeleteSelection();ev.Use();return;}
+                if(ev.keyCode==KeyCode.Escape)
+                {
+                    if(ringTool){CancelCirclePreview();ev.Use();return;}
+                    if(drawing){ResetDraft();ev.Use();return;}
+                    if(!selected.IsEmpty){ClearSelection();ev.Use();return;}
+                }
+                if(!blocked && category==Category.Infrastructure)
+                {
+                    if(ev.keyCode==KeyCode.Alpha1){BeginRoadMode(false);ev.Use();return;}
+                    if(ev.keyCode==KeyCode.Alpha2){BeginRoadMode(true);ev.Use();return;}
+                    if(ev.keyCode==KeyCode.Alpha3){BeginCircle();ev.Use();return;}
+                }
+            }
             if(ringTool){RingInput(ev,mouse,blocked);return;}
             if(displaced && ev.type==EventType.Repaint)CrossingFeedback();
             if(frozen)return;
@@ -160,6 +189,8 @@ namespace Urbanworks.Client
             if(!drawing && HandleEndpoints(ev,blocked))return;
             var p=profiles[profile];
 
+            if(drawing && ev.type==EventType.MouseDown && ev.button==1 && !blocked)
+            {ResetDraft();ev.Use();return;}
             if(CameraGesture(ev,mouse,blocked))return;
 
             if(!drawing)return;
@@ -223,6 +254,7 @@ namespace Urbanworks.Client
             Point arrival=cursor-handle;
             if(!book.Commit(proposal)){ResetDraft();return;}
             Bake();
+            FinishConstructionHint();
             ResetDraft();
             if(finishOnRing)return;
             incoming=arrival;
@@ -233,6 +265,30 @@ namespace Urbanworks.Client
         // Os atalhos e o catálogo compartilham a mesma seleção de perfil.
 
         private void ResetDraft(){ diagnostic=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear();ClearGuideState();ResetInteraction(); }
+
+        private void BeginRoadMode(bool curved)
+        {
+            drawing=true;ringTool=orbitMode=catalogOpen=hideDraft=false;
+            curve=curved;
+            ClearSelection();ClearGroup();ResetDraft();
+            constructionHintActive=!constructionHintSeen;
+            constructionHintUntil=Time.unscaledTime+3;
+        }
+
+        private void FinishConstructionHint()
+        {
+            constructionHintSeen=true;
+            constructionHintActive=false;
+        }
+
+        private void UndoNetwork(bool redo)
+        {
+            bool groupMode=multi;
+            ClearGroup();multi=groupMode;ClearSelection();ResetDraft();
+            if(redo)book.Redo();else book.Undo();
+            Bake();
+            if(ringTool)BeginCircle();
+        }
         public bool CanTransfer => !ringTool && profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen && !groupDown;
 
         public byte[] SaveNetwork()

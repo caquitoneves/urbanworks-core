@@ -48,6 +48,7 @@ namespace Urbanworks.Application
                     var ring=Layout.CircleAt(node);
                     w.Write(node);w.Write(ring.Radius);w.Write(ring.Lanes);w.Write(ring.LaneWidth);
                     w.Write(ring.ProfileId??Roundabout.LegacyProfileId(ring.Lanes,ring.LaneWidth));
+                    w.Write(ring.SidewalkWidth);
                     WritePoint(ring.Center.Value);
                     var graph=ring.Graph;
                     w.Write(graph.Nodes.Count);
@@ -170,6 +171,10 @@ namespace Urbanworks.Application
                             !Roundabout.IsLegacyProfileId(profileId))
                             throw new InvalidDataException("Perfil de rotatória desconhecido.");
                         ring=ring.WithProfile(profileId);
+                        double sidewalkWidth=r.ReadDouble();
+                        if(!Point.IsFinite(sidewalkWidth) || sidewalkWidth<0)
+                            throw new InvalidDataException("Calçada de rotatória inválida.");
+                        ring=ring.WithSidewalk(sidewalkWidth);
                     }
                     if(graphIds.Contains(node) || node<=0 || node>=savedNext || interior.Contains(node))throw new InvalidDataException("ID de rotatória inválido.");
                     if(format!=RingMagic)
