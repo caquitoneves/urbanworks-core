@@ -227,6 +227,9 @@ internal static class JunctionChecks
         double straightGap=Gap(original.Path,a.Path,b.Path);
         Assert(straightGap<1e-9 && Math.Abs(a.Path.Length+b.Path.Length-original.Path.Length)<1e-9,"Divisão: geometria da reta "+straightGap);
         Assert(city.Layout.Trim(a.Id,false)==0 && city.Layout.Trim(b.Id,true)==0,"Divisão: nó em linha sem recorte");
+        // Via entre junções: atravessa o nó de divisão, para no ramal.
+        Assert(city.Stretch(a.Id).Select(r=>r.Id).SequenceEqual(new[]{a.Id,b.Id}) &&
+            city.Stretch(b.Id).Select(r=>r.Id).SequenceEqual(new[]{a.Id,b.Id}),"Trecho atravessa a continuidade e para na esquina em L");
         var afterSplit=State(city);var splitBytes=city.Save();
         Assert(State(Sketchbook.Open(splitBytes,catalog))==afterSplit && Sketchbook.Open(splitBytes,catalog).Save().AsSpan().SequenceEqual(splitBytes),"Divisão: UWR1");
         city.Undo();
@@ -312,6 +315,7 @@ internal static class JunctionChecks
         long hub=stem.StartId;
         Assert(tee.Degree(hub)==3,"T montado");
         Refuse(tee,()=>tee.Merge(hub,out why),"ramificação","Ramificação");
+        Assert(tee.Stretch(stem.Id).Count==1,"Trecho para na junção");
         Assert(why=="O nó tem ramificação. A fusão eliminaria uma conexão.",why);
         Refuse(tee,()=>tee.Merge(stem.EndId,out why),"ponta livre","Ponta livre");
         Refuse(tee,()=>tee.Split(stem.Id,new Point(0,-7),out why),"junção","Divisão junto à junção");
@@ -388,6 +392,8 @@ internal static class JunctionChecks
         Assert(node.Kind==PickKind.Node && node.Arms==3,"Seleção do nó em T");
         long localId=-1;
         for(int i=0;i<city.Count;i++)if(city[i].ProfileId=="local-mao-dupla")localId=city[i].Id;
+        var local3=city.Road(localId);
+        Assert(city.Pick(local3.Position(1),.5).Kind==PickKind.Road,"Passagem interna não é selecionável como nó");
         var lane=city.Pick(new Point(1.5,-200),.5);
         Assert(lane.Kind==PickKind.Road && lane.RoadId==localId && lane.Span==2 && lane.BandKind=="TravelLane" &&
             Math.Abs(lane.Station-200)<1e-6 && Math.Abs(lane.Offset-1.5)<1e-6,"Seleção de faixa e segmento");

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Urbanworks.Domain;
 
 namespace Urbanworks.Application
@@ -38,7 +39,7 @@ namespace Urbanworks.Application
 
         public Band[] Bands(string profile)=>profiles!=null && profiles.TryGetValue(profile,out var bands)?bands:null;
 
-        // Ordem: nós dentro do raio do cursor, superfície das junções, seção das vias.
+        // Ordem: pontas e junções dentro do raio do cursor, superfície das junções, seção das vias.
         // A consulta é em planta; desníveis sobrepostos não são distinguidos.
         public NetworkPick Pick(Point p,double nodeRadius)
         {
@@ -51,9 +52,8 @@ namespace Urbanworks.Application
                 if(dd>nearest || dd==nearest && nodeId!=0 && id>nodeId)return;
                 nearest=dd;nodeId=id;nodeAt=q;
             }
+            // Só pontas e junções: passagens internas são técnicas e não são selecionáveis.
             foreach(var pair in ends)Offer(pair.Key,pair.Value.Point);
-            foreach(var road in roads)
-                for(int i=1;i<road.NodeIds.Count-1;i++)Offer(road.NodeIds[i],road.Position(i));
             if(nodeId!=0)
                 return new NetworkPick(PickKind.Node,nodeId,0,-1,-1,null,0,0,NodeDegree(nodeId),Revision,nodeAt);
 
@@ -97,6 +97,40 @@ namespace Urbanworks.Application
             }
             return new NetworkPick(PickKind.Road,0,best.Id,span,band,kind,best.Path.DistanceAt(bestT),
                 bestOffset,0,Revision,best.Path.At(bestT));
+        }
+
+        // Via entre junções: a unidade visual de seleção. Atravessa nós de continuidade
+        // em linha (grau 2, sem recorte) e para em junções, esquinas em L, pontas livres
+        // ou ao fechar um anel. Os segmentos
+        // internos de até 100 m não interferem. Ordem: da ponta inicial para a final.
+        public List<PhysicalRoad> Stretch(long roadId)
+        {
+            var list=new List<PhysicalRoad>();
+            var first=Road(roadId);
+            if(first==null)return list;
+            list.Add(first);
+            var seen=new HashSet<long>{first.Id};
+            void Walk(long node,bool forward)
+            {
+                while(ends.TryGetValue(node,out var joint) && joint.Arms.Count==2)
+                {
+                    // Esquina em L também tem grau 2, mas é junção: só o nó em linha (sem recorte) continua.
+                    foreach(long id in joint.Arms)
+                    {
+                        var arm=roads[slots[id]];
+                        if(Layout.Trim(arm.Id,arm.StartId==node)>0)return;
+                    }
+                    PhysicalRoad next=null;
+                    foreach(long id in joint.Arms)if(!seen.Contains(id))next=roads[slots[id]];
+                    if(next==null)return;
+                    seen.Add(next.Id);
+                    if(forward)list.Add(next);else list.Insert(0,next);
+                    node=next.StartId==node?next.EndId:next.StartId;
+                }
+            }
+            Walk(first.EndId,true);
+            Walk(first.StartId,false);
+            return list;
         }
 
         public bool TryNode(long id,out Point position)

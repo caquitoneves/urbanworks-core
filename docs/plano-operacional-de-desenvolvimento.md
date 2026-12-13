@@ -117,6 +117,18 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
   - Compilação na Unity sem erros. Player Windows: divisão, nó com fusão possível, fusão, T com recusa e desfazer até o estado inicial.
 - **Limitação.** As passagens internas (nós automáticos a cada 100 m no máximo, sem conexões) são recalculadas pela geometria de cada parte. O ID é mantido quando a posição coincide; caso contrário a passagem é registrada em `RetiredNodes` e Desfazer a restaura. A substituição de IDs não é gravada no UWR1, porque o histórico não é persistido.
 
+**U06 · Seleção pela via entre junções (13/12/2026, Claude).**
+
+- **Decisão do dono.** A unidade visual de seleção é a via entre junções. O segmento interno de até 100 m é unidade técnica e não aparece ao jogador.
+- **Comportamento.**
+  - O quadro vai de calçada a calçada em toda a via. Ele atravessa nós em linha, como os criados por Dividir aqui, e fecha nas junções, nas esquinas em L e nas pontas livres. A regra está em [`Sketchbook.Stretch`](../Assets/Urbanworks/Application/NetworkPick.cs).
+  - O cartão mostra a extensão "entre junções", ou "de extensão" quando há ponta livre, e a estaca ao longo do trecho. A faixa clicada aparece só no cartão. O marcador de divisão fica no ponto clicado.
+  - Passagens internas deixaram de ser selecionáveis como nó.
+- **Evidência.**
+  - Casos automatizados: o trecho atravessa o nó de divisão e para na esquina em L e na junção em T; passagem interna não é selecionável.
+  - Play no editor Unity 6000.7.0f1, cópia isolada, Game view de 880×434: via curva, a mesma via dividida em 2 partes, avenida de 350 m com 4 segmentos internos, bulevar curvo de 426,7 m em perspectiva girada, e coletora e bulevar de larguras diferentes.
+  - O dono aprovou o resultado ("tudo suave e lindo").
+
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 
 **Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.

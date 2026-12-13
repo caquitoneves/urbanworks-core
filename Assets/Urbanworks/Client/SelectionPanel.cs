@@ -153,9 +153,12 @@ namespace Urbanworks.Client
                     if(road==null)break;
                     var preset=Array.Find(profiles,p=>p.id==road.ProfileId);
                     title=(preset!=null?NameOf(preset):road.ProfileId)+"  ·  #"+road.Id;
-                    lines.Add(Meters(road.Path.Length)+L(" long  ·  "," de extensão  ·  ")+Meters(road.Path.Width)+L(" wide"," de largura"));
-                    lines.Add(L("Segment ","Segmento ")+(selected.Span+1)+L(" of "," de ")+road.Path.Spans.Count+"  ·  "+
-                        L("station ","estaca ")+Meters(selected.Station));
+                    // A unidade apresentada é a via entre junções; segmentos internos ficam ocultos.
+                    var chain=book.Stretch(road.Id);
+                    double total=StretchMeasure(chain,out double station,out bool bounded);
+                    lines.Add(Meters(total)+(bounded?L(" between junctions  ·  "," entre junções  ·  "):L(" long  ·  "," de extensão  ·  "))+
+                        Meters(road.Path.Width)+L(" wide"," de largura"));
+                    lines.Add(L("Station ","Estaca ")+Meters(station)+(chain.Count>1?"  ·  "+chain.Count+L(" parts"," partes"):""));
                     var bands=book.Bands(road.ProfileId);
                     if(bands!=null && selected.Band>=0)
                     {
@@ -173,6 +176,30 @@ namespace Urbanworks.Client
                 }
             }
             return lines;
+        }
+
+        // Extensão do trecho entre junções e estaca do ponto escolhido ao longo dele,
+        // respeitando o sentido de cada via interna.
+        private double StretchMeasure(List<PhysicalRoad> chain,out double station,out bool bounded)
+        {
+            double total=0;station=selected.Station;
+            long first=0,last=0;
+            for(int i=0;i<chain.Count;i++)
+            {
+                var road=chain[i];
+                long entry;
+                if(i>0)entry=chain[i-1].StartId==road.StartId || chain[i-1].EndId==road.StartId?road.StartId:road.EndId;
+                else if(chain.Count>1)entry=chain[1].StartId==road.StartId || chain[1].EndId==road.StartId?road.EndId:road.StartId;
+                else entry=road.StartId;
+                if(i==0)first=entry;
+                if(i==chain.Count-1)last=road.StartId==entry?road.EndId:road.StartId;
+                if(road.Id==selected.RoadId)
+                    station=total+(road.StartId==entry?selected.Station:road.Path.Length-selected.Station);
+                total+=road.Path.Length;
+            }
+            // "Entre junções" só quando as duas extremidades são junções (inclui esquina em L).
+            bounded=book.Degree(first)>=2 && book.Degree(last)>=2;
+            return total;
         }
 
         private IReadOnlyList<JunctionLayout.Arm> JunctionArms(long node)
@@ -264,41 +291,30 @@ namespace Urbanworks.Client
                 {
                     var road=book.Road(selected.RoadId);
                     if(road==null)break;
-                    var path=road.Path;
-                    double a=book.Layout.Trim(road.Id,true),b=book.Layout.Trim(road.Id,false);
-                    JunctionLayout.FillSections(path,a,b,selectionRows);
-                    var left=new List<Point>();var right=new List<Point>();
-                    foreach(var row in selectionRows){left.Add(row.left);right.Add(row.right);}
-                    Path(left,false,1.4f);Path(right,false,1.4f);
-                    var bands=book.Bands(road.ProfileId);
-                    if(bands!=null && selected.Band>=0)
+                    // Quadro de calçada a calçada em toda a via entre junções.
+                    var chain=book.Stretch(road.Id);
+                    for(int i=0;i<chain.Count;i++)
                     {
-                        // Bordas da faixa escolhida, restritas ao segmento selecionado.
-                        double before=0;
-                        for(int i=0;i<selected.Band;i++)before+=bands[i].width;
-                        double f0=before/path.Width,f1=(before+bands[selected.Band].width)/path.Width;
-                        var span=path.Spans[selected.Span];
-                        double from=Math.Max(a,path.DistanceAt(span.From)),to=Math.Min(path.Length-b,path.DistanceAt(span.To));
-                        var e0=new List<Point>();var e1=new List<Point>();
-                        foreach(var row in selectionRows)
+                        var piece=chain[i];
+                        double a=book.Layout.Trim(piece.Id,true),b=book.Layout.Trim(piece.Id,false);
+                        JunctionLayout.FillSections(piece.Path,a,b,selectionRows);
+                        var left=new List<Point>();var right=new List<Point>();
+                        foreach(var row in selectionRows){left.Add(row.left);right.Add(row.right);}
+                        Path(left,false,3f);Path(right,false,3f);
+                        // Tampa só nas extremidades do trecho, não nos nós de continuidade.
+                        bool Outer(long node)=>chain.Count==1 || (i==0 || i==chain.Count-1) &&
+                            !(i>0 && (chain[i-1].StartId==node || chain[i-1].EndId==node)) &&
+                            !(i<chain.Count-1 && (chain[i+1].StartId==node || chain[i+1].EndId==node));
+                        void Cap(int k)
                         {
-                            if(row.distance<from-1e-9 || row.distance>to+1e-9)continue;
-                            var across=row.right-row.left;
-                            e0.Add(row.left+across*f0);e1.Add(row.left+across*f1);
+                            Stroke(ScreenPoint(left[k]),ScreenPoint(right[k]),glow,8);
+                            Stroke(ScreenPoint(left[k]),ScreenPoint(right[k]),line,3f);
                         }
-                        foreach(double d in new[]{from,to})
-                        {
-                            var s=JunctionLayout.Section(path,d);
-                            var across=s.right-s.left;
-                            var p0=s.left+across*f0;var p1=s.left+across*f1;
-                            if(d==from){e0.Insert(0,p0);e1.Insert(0,p1);}else{e0.Add(p0);e1.Add(p1);}
-                        }
-                        Path(e0,false,2.6f);Path(e1,false,2.6f);
-                        // Ponto de divisão sobre o eixo.
-                        Marker(path.At(path.Project(selectedAt)),13,Cyan);
-                        Stroke(ScreenPoint(e0[0]),ScreenPoint(e1[0]),line,2.6f);
-                        Stroke(ScreenPoint(e0[e0.Count-1]),ScreenPoint(e1[e1.Count-1]),line,2.6f);
+                        if(Outer(piece.StartId))Cap(0);
+                        if(Outer(piece.EndId))Cap(left.Count-1);
                     }
+                    // Ponto de divisão sobre o eixo, exatamente onde o jogador clicou.
+                    Marker(road.Path.At(road.Path.Project(selectedAt)),13,Cyan);
                     break;
                 }
             }
