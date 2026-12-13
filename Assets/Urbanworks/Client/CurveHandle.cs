@@ -98,7 +98,8 @@ namespace Urbanworks.Client
         private void ShapePreview(Point control)
         {
             var original=book.Road(shapingRoad);
-            if(original!=null)control=GuideCurveControl(control,original.Path,shapingRoad,out _);
+            if(original!=null)control=Resolve(new SpatialQuery{Gesture=SpatialGesture.Reshape,
+                Cursor=control,Anchor=original.Path.Start,Finish=original.Path.End,Road=shapingRoad});
             targetNode=control;
             bool hidden=proposal!=null;
             proposal=book.Reshape(shapingRoad,control,out message,out diagnostic);

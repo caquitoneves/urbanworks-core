@@ -34,8 +34,10 @@ namespace Urbanworks.Application
             PhysicalRoad best=null;
             double nearest=double.PositiveInfinity;
             projection=input;
-            foreach(var road in roads)
+            var local=RoadsNear(input,radius);
+            for(int i=0;i<local.Count;i++)
             {
+                var road=local[i];
                 if(road.Id==excludedRoad || road.StartId==excludedNode || road.EndId==excludedNode)continue;
                 var path=road.Path;
                 double t=path.Project(input);
@@ -43,7 +45,7 @@ namespace Urbanworks.Application
                 var p=path.At(t);
                 double d=(input-p).Length;
                 double limit=includeWidth?Math.Max(radius,path.Width*.5):radius;
-                if(d>limit || d>=nearest)continue;
+                if(d>limit || d>nearest || (d==nearest && best!=null && road.Id>=best.Id))continue;
                 nearest=d;projection=p;best=road;
             }
             return best;

@@ -1,0 +1,102 @@
+using System;
+using System.Linq;
+using Urbanworks.Domain;
+using Urbanworks.Application;
+
+static class SpatialChecks
+{
+    static void Check(bool passed,string name)
+    {
+        if(!passed)throw new Exception("Etapa D · "+name);
+    }
+
+    static void Add(Sketchbook book,Point a,Point b,Point? control=null)
+    {
+        Check(Alignment.TryCreate(a,control??(a+b)*.5,b,12,out var path,out string error),error);
+        var change=book.Propose("local-mao-dupla",path,out error);
+        Check(book.Commit(change),error);
+    }
+
+    public static void Run()
+    {
+        var book=new Sketchbook();
+        var tool=new SpatialInteraction();
+        var q=new SpatialQuery{Enabled=true,Gesture=SpatialGesture.Line,Radius=8};
+        SpatialResult At(double x,double z)
+        {
+            q.Cursor=new Point(x,z);
+            return tool.Resolve(book,q,p=>2*(p-q.Cursor).Length);
+        }
+        static bool Near(SpatialResult hit,double x,double z)=>(hit.Position-new Point(x,z)).Length<1e-6;
+        Check(Near(At(50,2.3),50,0) && Near(At(50,3.2),50,0),"reter direção");
+        Check(Near(At(50,5),50,5),"liberar direção");
+        Check(Near(At(0,0),0,0),"vetor nulo");
+        Add(book,default,new Point(100,0));
+        q.Gesture=SpatialGesture.First;
+        Check(At(1,1).Match==SpatialMatch.Node && At(49,1).Match==SpatialMatch.Midpoint,"nó e ponto médio");
+        q.Gesture=SpatialGesture.Line;q.Anchor=new Point(70,20);
+        Check(At(69,1).Match==SpatialMatch.Angle90 && At(89,1).Match==SpatialMatch.Angle45,"projeções no eixo");
+        Add(book,new Point(100,0),new Point(100,70));
+        q.Anchor=new Point(100,70);q.StartNode=book[1].EndId;q.Incoming=new Point(0,1);
+        var initial=book.Save();
+        var corner=At(1,69);
+        Check(Near(corner,0,70) && (corner.Relation?.Square==true || corner.Intersection.HasValue),"fechar canto fixo");
+        Check(Near(At(-1,71),0,70) && initial.SequenceEqual(book.Save()),"prévia sem mutação");
+        q.Enabled=false;
+        Check(Near(At(1,69),1,69),"ímã desligado");
+        q.Enabled=true;
+        Add(book,q.Anchor,corner.Position);
+        q.Anchor=corner.Position;q.StartNode=book[2].EndId;
+        var close=At(.5,.5);
+        Check(close.Match==SpatialMatch.Node,"prioridade de nó");
+        Add(book,q.Anchor,close.Position);
+        Check(At(0,35).Match==SpatialMatch.Midpoint,"nova via na janela");
+        book.Undo();
+        Check(At(0,35).Match!=SpatialMatch.Midpoint,"invalidar janela");
+        book.Redo();
+        Check(At(0,35).Match==SpatialMatch.Midpoint,"refazer fechamento");
+        book=new Sketchbook();
+        Add(book,new Point(-100,0),default);
+        q=new SpatialQuery{Gesture=SpatialGesture.CurveControl,Enabled=true,Radius=6,Incoming=new Point(1,0),StartNode=book[0].EndId};
+        var alignment=At(40,1);
+        Check(Near(alignment,40,0),"continuidade na criação");
+        q.Gesture=SpatialGesture.CurveEnd;q.Anchor=alignment.Position;
+        var end=At(80,70);
+        Add(book,default,end.Position,alignment.Position);
+        Add(book,end.Position,new Point(80,160));
+        q=new SpatialQuery{Gesture=SpatialGesture.Reshape,Anchor=default,Finish=end.Position,Road=book[1].Id,Enabled=true,Radius=6};
+        var control=At(79,1);
+        Check(Near(control,80,0),"interseção das duas tangentes");
+        initial=book.Save();
+        var reshape=book.Reshape(q.Road,control.Position,out var reason);
+        Check(reshape!=null && initial.SequenceEqual(book.Save()),"prévia da alça "+reason);
+        tool.Reset();
+        Check(book.Commit(reshape) && (book[1].Path.TangentAt(1)-new Point(0,1)).Length<1e-6,"confirmar tangência");
+        book.Undo();
+        Check((book[1].Path.TangentAt(0)-new Point(1,0)).Length<1e-6,"desfazer alça");
+        q=new SpatialQuery{Gesture=SpatialGesture.MoveNode,Moving=book[2].EndId,Enabled=true,Radius=6};
+        var target=At(80,190);
+        initial=book.Save();
+        var move=book.Move(q.Moving,target.Position,out reason);
+        tool.Reset();
+        Check(move!=null && initial.SequenceEqual(book.Save()),"descartar movimento "+reason);
+        Check(book.Commit(book.Move(q.Moving,target.Position,out reason)),"confirmar movimento "+reason);
+        Check(book[2].Path.End.Z==target.Position.Z,"posição confirmada");
+        book=new Sketchbook();
+        Add(book,new Point(-100,60),default,new Point(-40,0));
+        var arc=book[0].Path;
+        var foot=arc.At(.28);
+        var cursor=foot+arc.TangentAt(.28).Left*1.5;
+        q=new SpatialQuery{Gesture=SpatialGesture.First,Enabled=true,Radius=5};
+        var projected=At(cursor.X,cursor.Z);
+        Check(projected.Match==SpatialMatch.Axis && (projected.Position-foot).Length<.001,"projeção na Bézier");
+        q.Gesture=SpatialGesture.CurveControl;q.StartNode=book[0].EndId;q.Incoming=arc.TangentAt(1);
+        var next=At(42,1);
+        Check(next.Match==SpatialMatch.Tangent && Near(next,42,0),"tangente herdada de uma curva");
+        Add(book,default,new Point(95,55),next.Position);
+        Check((book[1].Path.TangentAt(0)-arc.TangentAt(1)).Length<1e-8,"continuidade entre curvas");
+        q.Gesture=SpatialGesture.First;
+        Check(At(1200,1100).Match==SpatialMatch.Free && At(0,0).Match==SpatialMatch.Node,"recentrar janela");
+        Console.WriteLine("Etapa D · interação espacial integrada verificada");
+    }
+}

@@ -77,7 +77,7 @@ namespace Urbanworks.Application
             snapped=point;
             long best=0;
             double limit=radius*radius;
-            foreach(var pair in ends)
+            foreach(var pair in NodesNear(point,Math.Abs(radius)))
             {
                 if(pair.Key==excludedNode)continue;
                 var node=pair.Value;

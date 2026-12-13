@@ -136,6 +136,7 @@ namespace Urbanworks.Client
                 case PickKind.Node:
                     title=L("Node","Nó")+" #"+selected.NodeId;
                     lines.Add(ShapeOf(selected.Arms));
+                    lines.Add(L("Drag the node to preview a move","Arraste o nó para prever o deslocamento"));
                     lines.Add("X "+Meters(selected.Location.X)+"  ·  Z "+Meters(selected.Location.Z));
                     if(selected.Arms>=2){MergeDiagnosis();lines.Add(mergeNote);}
                     if(actionNote!=null)lines.Add(actionNote);
@@ -223,7 +224,7 @@ namespace Urbanworks.Client
         private bool SelectionCard(Vector2 mouse)
         {
             RefreshSelection();
-            if(selected.IsEmpty || drawing)return false;
+            if(selected.IsEmpty || drawing || displaced)return false;
             var lines=Describe(out string title);
             if(lines.Count==0){ClearSelection();return false;}
             if(cardHead==null)
@@ -244,6 +245,11 @@ namespace Urbanworks.Client
             string reverse=selected.Kind==PickKind.Road?L("Reverse direction","Inverter sentido"):null;
             float h=48+lines.Count*22+(action!=null?44:0);
             var box=new Rect(14,74,w,h);
+            if(Event.current.type==EventType.Repaint)
+            {
+                var extent=GUI.matrix.MultiplyPoint3x4(new Vector3(box.xMax,box.yMax,0));
+                pillRects.Add(Rect.MinMaxRect(0,68,extent.x+4,extent.y+4));
+            }
             GUI.Box(box,GUIContent.none,caption);
             GUI.Label(new Rect(box.x+14,box.y+8,box.width-56,28),title,head);
             for(int i=0;i<lines.Count;i++)

@@ -286,6 +286,42 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
 
 **Próximas evidências.** Conferir terreno inteiro, órbita, guias, zoom e manutenção da medida numa curva. Verificar 350 m em quatro partes de 87,5 m, desfazer em um passo e confirmar ausência de quina. Validar os [casos quantitativos](../Tools/Urbanworks.Model.Checks/Program.cs). Em Play, conectar duas vias, mover a ponta compartilhada, cancelar, confirmar, desfazer, refazer e reabrir. Nenhuma dessas verificações foi executada nesta rodada. Para o alinhamento relacional: compilar na Unity 6000.7.0f1 em cópia isolada e conferir em Play os doze cenários listados na etapa correspondente, incluindo frente a frente, lado a lado, alça Bézier, referências concorrentes sem alternância, câmera girada, guias desligadas e saída da ferramenta. Para a inteligência geométrica avançada (Etapa C.1): compilar na Unity 6000.7.0f1 e conferir em Play os cenários listados na etapa, começando pela quadra em U.
 
+## Etapa D — Spatial Interaction System & Visual Experience
+
+### Auditoria e projeto de interação · 13/12/2026
+
+Base auditada em `134440c` após sincronização por avanço direto. As evidências anteriores pertencem às versões indicadas nas etapas C e C.1.
+
+| Área | Estado antes da D | Evidência e consequência |
+|---|---|---|
+| Retas, curvas, nós, junções, alça e histórico | Implementados, com checks e evidência visual parcial | `Alignment`, `Sketchbook`, `RoadReshape` e `SegmentTopology` cobrem desenho, projeção, edição, inversão, divisão e fusão. A quadrática tem uma alça. Duas tangentes independentes exigiriam decisão de representação. |
+| Fechamento e extensões | Implementados sem validação visual da C.1 | `EndAlignment` testa U, quadrado, retângulo e cadeia oblíqua. Não há reconhecimento semântico de quadra. As referências livres usam tangentes nas extremidades. |
+| Projeções, alinhamento múltiplo e prioridades | Duplicados no cliente, precisam de consolidação | `Pointer` pode aceitar uma interseção deslizante antes da disputa em `Guide`. `GuideCurveControl` repete a classificação e pode favorecer o primeiro conjunto. Histerese limitada a relações entre pontas. |
+| Paralelismo e tangência | Parciais | A direção local vem de `TangentAt`. Projetar perto do cursor não garante tangência na extremidade fixa da curva editada. O rótulo da guia não pode prometer continuidade sem conferir a direção. |
+| Seleção, hover e manipulação | Seleção individual entre junções validada pelo dono. Múltipla ausente | `NetworkPick` e `SelectionPanel` preservam o quadro de calçada a calçada. O arraste de alça pode indicar “conectar” embora só mova o controle. |
+| Prévia, recusa e cancelamento | Implementados com validação parcial | `SpatialDiagnostic`, proposta por revisão, histórico e revisão de arraste já existem. Não inferir circulação. Evitar rótulos concorrentes no mesmo alvo. |
+| HUD, guias e dimensões | Cotas aprovadas anteriormente. Legibilidade em densidade parcial | Manter barra inferior, painel contextual e pílulas. A classificação padrão de interseções como perpendicular é enganosa. A área reservada do cartão é excessiva durante o arraste. |
+| Custo | Necessita de melhoria | Varreduras repetidas por evento para eixos, pontas e guias. Evitar buscas e listas idênticas com o ponteiro parado. |
+
+**Integração escolhida.** Uma consulta transitória em Application recebe gesto, âncoras, exclusões e tolerância da vista. Reutiliza `AlignmentGuides`, `EndAlignment` e o domínio em vez de criar seis serviços. O cliente traduz o resultado em símbolos, texto e posição para a mesma prévia que será confirmada. Prioridade de nó, eixo, cruzamento de referências e guia simples, nessa ordem. Na disputa de cruzamentos, preservar o canto fixo da C.1 e desempatar de forma estável. Ímã desligado devolve o ponto livre. Alterar gesto, rede ou ferramenta invalida a retenção. Nenhuma referência provisória vai para o save.
+
+**Fluxo.** Repouso → realce → seleção ou desenho encadeado. Clique de desenho confirma somente proposta válida. Arraste de nó ou controle → prévia → revisão → confirmar ou descartar. Durante a revisão, câmera disponível e desenho bloqueado. Conservar painel por contexto e mostrar apenas a relação vencedora e as medidas úteis. A etapa não altera ADR, formato de save ou a ordem dos marcos.
+
+### Entrega D · fundação integrada, validação visual parcial
+
+**Implementado.** `SpatialInteraction` arbitra o início, a reta, o controle e o fim da Bézier quadrática, o movimento de nó e a edição de alça. `SpatialQuery` informa o contexto e `SpatialResult` devolve a posição e a referência vencedora. A vista mede a distância em pixels. A geometria continua em double. `SpatialWindow` limita candidatos com uma janela conservadora por revisão e posição, sem filtrar a validação de propostas. A vista reutiliza o resultado enquanto consulta, câmera, área de desenho e revisão permanecem iguais. A atualização da janela ainda percorre a rede. Não há medição de escala nesta entrega.
+
+- Em um eixo, a ferramenta distingue ponto médio por distância percorrida, passagem e, para reta sobre reta, projeções a 45° e 90°. Um controle alinhado a um nó recebe o rótulo de referência. Apenas uma proposta aceita determina conectividade.
+- O canto fixo concorre com cruzamentos móveis antes de desenhar a guia. Interseções coincidentes favorecem referências fixas. A retenção angular entra até 3° e sai acima de 4°, também sujeita ao limite em pixels. São tolerâncias de interação. As direções incluem os sentidos opostos das diagonais.
+- A projeção numérica na curva usa o parâmetro local e a tangente deriva da Bézier. Uma ponta livre pode fornecer a direção de chegada à próxima alça. Ao remodelar entre junções de dois braços, as tangentes vizinhas podem determinar em conjunto a posição do controle. Isso permite continuidade de direção quando compatível, sem garantir igualdade de curvatura.
+- `RoadPointer`, `SurveyOverlay`, `CurveHandle` e `EndpointInteraction` compartilham a consulta. O cartão cede espaço ao arraste, as guias de um cruzamento usam duas cores e cotas sem espaço livre são omitidas. A revisão identifica a operação e bloqueia a seleção pela câmera. Soltar um nó sobre o HUD ou sem proposta válida descarta o gesto. O histórico, os IDs e o UWR1 continuam sob os contratos existentes.
+
+**Testado automaticamente.** `dotnet run --project Tools/Urbanworks.Model.Checks -p:EnableSourceLink=false` passou com a suíte anterior e `SpatialChecks`. Casos integrados incluem U e fechamento no nó inicial, retenção e liberação, ímã desligado, eixo e ponto médio, projeção fora do meio da curva, duas curvas tangentes, edição por duas tangentes, propostas descartáveis, confirmação, desfazer/refazer e atualização da janela. Builds do modelo (net10.0 e netstandard2.1), checks e verificação C# com as referências da Unity passaram sem erros ou avisos. A suíte de modelo não injeta eventos de mouse.
+
+**Validado visualmente em parte.** Unity 6000.7.0f1, Windows, Direct3D 11, cópia temporária instrumentada com catálogo USA e shader incluído explicitamente. O player compilou. A janela oculta devolveu quadros pretos. Uma câmera com RenderTexture e consulta explícita em 1280 × 800 permitiu inspecionar a malha translúcida do terceiro lado do U em planta (cursor −59, 39 → canto −60, 40) e a direção inicial da alça em perspectiva (cursor 35, −19 → Z −20). O ensaio desenhou apenas a faixa de prévia, sem IMGUI ou recorte final da junção. Não constitui validação ponta a ponta em Play.
+
+**Pendente em Unity.** Repetir os dois cenários com mouse real, aproximar e afastar em perspectiva, conferir rótulos PT/EN e halos em quadras densas, soltar nó e alça sobre HUD e em posição inválida, cancelar e confirmar com câmera em movimento e conferir o histórico. Avaliar estabilidade em redes grandes. Seleção múltipla, reconhecimento semântico de formas, sugestões de curvatura contínua e edição altimétrica permanecem fora desta entrega.
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |

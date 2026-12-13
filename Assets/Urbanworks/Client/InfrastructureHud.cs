@@ -219,7 +219,7 @@ namespace Urbanworks.Client
                     {curve=false;ResetDraft();}
                     if(Item(new Rect(x+565,y,40,40),"Curve",L("Curve","Curva"),curve)&&!curve)
                     {curve=true;ResetDraft();}
-                    if(Item(new Rect(x+608,y,40,40),"Guides",L("Alignment guides","Guias de alinhamento"),magnet))magnet=!magnet;
+                    if(Item(new Rect(x+608,y,40,40),"Guides",L("Alignment guides","Guias de alinhamento"),magnet)){magnet=!magnet;ResetInteraction();ClearGuideState();}
                     if(Item(new Rect(x+651,y,40,40),"Cancel",L("Cancel preview","Cancelar prévia")))ResetDraft();
                 }
                 if(Item(new Rect(dock.xMax-96,y,42,40),"Undo",L("Undo","Desfazer"),false,book.CanUndo))

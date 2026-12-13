@@ -162,23 +162,21 @@ namespace Urbanworks.Client
             bool click=ev.type==EventType.MouseDown && ev.button==0;
             if(!click && ev.type!=EventType.MouseMove && ev.type!=EventType.Repaint)return;
             bool endpoint=clicks==0 || !curve || clicks==2;
-            var cursor=Pointer(mouse,endpoint,out bool snapped);
+            var cursor=Pointer(mouse,endpoint,out _);
             if(click)ev.Use();
 
             if(clicks==0)
             {
                 if(!click)return;
-                start=cursor;clicks=1;message="";
+                start=cursor;clicks=1;message="";ResetInteraction();
                 // Partir de uma ponta livre herda a tangente de chegada: continuidade tangencial.
                 long free=book.NearestEndpoint(cursor,0,1e-6,out _);
                 if(free!=0 && book.FreeEnd(free,out var tangent))incoming=tangent;
                 return;
             }
             Point guideAnchor=curve && clicks==2?control:start;
-            bool held=guideIntersection.HasValue;
-            if(!snapped)cursor=Guide(cursor,guideAnchor,out held,curve && clicks==1?
-                new RelationRequest{Active=true,Handle=true,Start=start}:
-                new RelationRequest{Active=true,From=guideAnchor,Anchor=book.NearestEndpoint(start,0,1e-6,out _)});
+            bool held=guideHeld;
+
             if(curve && clicks==1 && click){control=cursor;clicks=2;candidate=null;proposal=null;preview.Clear();return;}
             Point handle=curve && clicks==2?control:(start+cursor)*.5;
             if(candidate==null || candidate.End.X!=cursor.X || candidate.End.Z!=cursor.Z ||
@@ -223,7 +221,7 @@ namespace Urbanworks.Client
 
         // Os atalhos e o catálogo compartilham a mesma seleção de perfil.
 
-        private void ResetDraft(){ diagnostic=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear();ClearGuideState();relationKey=default; }
+        private void ResetDraft(){ diagnostic=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear();ClearGuideState();ResetInteraction(); }
         public bool CanTransfer => profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen;
 
         public byte[] SaveNetwork()

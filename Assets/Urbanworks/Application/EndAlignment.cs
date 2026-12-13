@@ -147,7 +147,7 @@ namespace Urbanworks.Application
                 approach=query.Approach.Value*(1/query.Approach.Value.Length);
 
             relations.Clear();
-            foreach(var pair in ends)
+            foreach(var pair in NodesNear(query.Cursor,ExtensionReach+query.Tolerance))
             {
                 if(pair.Key==query.AnchorNode)continue;
                 if(!Reference(pair.Key,pair.Value,query.Cursor,query.Tolerance,query.MovingNode,query.ExcludedRoad,
@@ -219,7 +219,7 @@ namespace Urbanworks.Application
             if(!start.Finite || (end.HasValue && !end.Value.Finite))return false;
             if(!Ready(cursor,tolerance,0,excludedRoad))return false;
             relations.Clear();
-            foreach(var pair in ends)
+            foreach(var pair in NodesNear(cursor,ExtensionReach+tolerance))
             {
                 if(!Reference(pair.Key,pair.Value,cursor,tolerance,0,excludedRoad,out _,out var exit))continue;
                 AddHandle(pair.Key,pair.Value.Point,exit,start,1,tolerance);

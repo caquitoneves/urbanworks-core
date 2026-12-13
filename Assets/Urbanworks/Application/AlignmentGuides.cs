@@ -51,9 +51,10 @@ namespace Urbanworks.Application
             if(maximum<=0)throw new ArgumentOutOfRangeException(nameof(maximum));
 
             var candidates=new List<AlignmentReference>();
-            for(int i=0;i<book.Count;i++)
+            var nearby=book.RoadsNear(cursor,radius);
+            for(int i=0;i<nearby.Count;i++)
             {
-                var road=book[i];
+                var road=nearby[i];
                 if(road.Id==excludedRoad)continue;
                 var path=road.Path;
                 if(!MayBeNear(path,cursor,radius))continue;
@@ -150,10 +151,11 @@ namespace Urbanworks.Application
                     double t=Cross(delta,second.Direction)/determinant;
                     var point=first.Origin+first.Direction*t;
                     if(!point.Finite || (point-cursor).Length>radius)continue;
-                    bool duplicate=false;
-                    foreach(var prior in result)
-                        if((prior.Position-point).Length<1e-6){duplicate=true;break;}
-                    if(!duplicate)result.Add(new AlignmentGuideIntersection(point,first,second));
+                    var hit=new AlignmentGuideIntersection(point,first,second);
+                    int index=0;
+                    while(index<result.Count && (result[index].Position-point).Length>=1e-6)index++;
+                    if(index==result.Count)result.Add(hit);
+                    else if(result[index].Sliding && !hit.Sliding)result[index]=hit;
                 }
             result.Sort((a,b)=>
             {
@@ -171,7 +173,7 @@ namespace Urbanworks.Application
             return Math.Abs((b.Foot-a.Foot).Dot(a.Direction.Left))<1e-6;
         }
 
-        private static bool MayBeNear(Alignment path,Point cursor,double radius)
+        internal static bool MayBeNear(Alignment path,Point cursor,double radius)
         {
             double minX=Math.Min(path.Start.X,Math.Min(path.Control.X,path.End.X));
             double maxX=Math.Max(path.Start.X,Math.Max(path.Control.X,path.End.X));

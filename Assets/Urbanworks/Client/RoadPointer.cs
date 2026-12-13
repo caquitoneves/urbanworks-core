@@ -27,44 +27,7 @@ namespace Urbanworks.Client
         private string snapHint;
         private Point snapPoint;
 
-        // A meia distância é uma referência, não um nó persistido.
-        private Point PrecisionTarget(PhysicalRoad road,Vector2 pixel,Point foot)
-        {
-            Point best=foot;
-            double limit=12*12;
-            void Offer(Point point,string label)
-            {
-                double distance=(ScreenPoint(point)-pixel).sqrMagnitude;
-                if(distance>limit)return;
-                limit=distance;
-                best=point;
-                snapHint=label;
-            }
-            var path=road.Path;
-            if(Math.Abs(path.HeightAt(path.Length*.5))<1e-6)
-                Offer(path.At(path.ParameterAtDistance(path.Length*.5)),L("Midpoint","Ponto médio"));
-            for(int i=1;i<road.NodeIds.Count-1;i++)
-                if(Math.Abs(road.Elevation(i))<1e-6)
-                    Offer(road.Position(i),L("Existing node","Nó intermediário"));
-            if(snapHint==null && !curve && clicks==1 && JunctionLayout.Straight(path))
-            {
-                var u=path.TangentAt(0);
-                var relative=start-path.Start;
-                double along=relative.Dot(u),normal=Math.Abs(relative.Dot(u.Left));
-                if(normal>.001)
-                {
-                    void Angle(double s,string label)
-                    {
-                        if(s<=0 || s>=path.Length || Math.Abs(path.HeightAt(s))>1e-6)return;
-                        Offer(path.Start+u*s,label);
-                    }
-                    Angle(along,"90°");
-                    Angle(along-normal,"45°");
-                    Angle(along+normal,"45°");
-                }
-            }
-            return best;
-        }
+
 
         private void HighlightAxis(PhysicalRoad road,Point pointer)
         {
@@ -88,67 +51,34 @@ namespace Urbanworks.Client
 
         private Point Pointer(Vector2 pixel,bool endpoint,out bool snapped)
         {
-            ClearGuideState();
             var raw=Project(pixel);
             var result=raw;
-            double radius=ScreenWorldRadius(pixel);
-            bool featureTarget=endpoint || drawing && curve && clicks==1;
-            snapped=featureTarget && magnet && book.SnapToRoad(raw,radius,out result);
-            if(snapped && (ScreenPoint(result)-pixel).sqrMagnitude>16*16)
+            snapped=false;
+            if(drawing)
             {
-                result=raw;
-                snapped=false;
+                var gesture=clicks==0?SpatialGesture.First:!curve?SpatialGesture.Line:
+                    clicks==1?SpatialGesture.CurveControl:SpatialGesture.CurveEnd;
+                result=Resolve(new SpatialQuery{Gesture=gesture,Cursor=raw,
+                    Anchor=clicks==0?default:curve && clicks==2?control:start,
+                    Incoming=clicks==0?null:curve && clicks==2?control-start:incoming,
+                    StartNode=clicks==0?0:book.NearestEndpoint(start,0,1e-6,out _)});
+                snapped=match!=SpatialMatch.Free;
+                snapHint=activeSnapLabel;
+                snapPoint=result;
             }
-            snapHint=null;
-            if(snapped)relationKey=default;
-            // Primeira ponta: ainda sem direção de chegada, só prolongamentos e cruzamentos de projeções.
-            // Nas pontas seguintes a relação entra em Guide.
-            var previous=relationKey;
-            Point relatedPoint=raw;
-            bool related=!snapped && endpoint && drawing && clicks==0 &&
-                Relate(raw,new RelationRequest{Active=true},null,out relatedPoint);
-            if(!snapped && featureTarget && magnet && drawing &&
-                TryGuideIntersection(raw,pixel,AlignmentGuides.Nearby(book,raw,120,3),out var guideHit) &&
-                !(related && EndAlignment.Precedes(relation.Value,guideHit,raw,previous)))
-            {
-                relation=null;
-                related=false;
-                result=guideHit.Position;
-                snapped=true;
-                relationKey=default;
-                guideIntersection=guideHit;
-                guideAxis=guideHit.First.Direction;
-                guideFoot=guideHit.First.Origin;
-                snapHint=L("Guide intersection","Interseção das guias");
-            }
-            if(related)
-            {
-                result=relatedPoint;
-                snapped=true;
-                snapHint=activeGuideLabel;
-            }
-            PhysicalRoad road=null;
-            Point foot=raw;
-            if(snapped && !relation.HasValue && book.NearestEndpoint(result,0,1e-6,out _)==0)
-            {
-                road=book.FindAxis(raw,radius,false,out foot);
-                if(road!=null)result=PrecisionTarget(road,pixel,foot);
-            }
-            snapPoint=result;
             if(Event.current.type!=EventType.Repaint)return result;
-            if(road==null)road=book.FindAxis(raw,radius,true,out foot);
+            var road=book.FindAxis(raw,ScreenWorldRadius(pixel),true,out var foot);
             if(road!=null)HighlightAxis(road,result);
             if(!drawing)return raw;
             if(snapped)
             {
-                if(guideIntersection.HasValue && clicks==0)DrawAlignmentGuide(result,Cyan);
-                if(relation.HasValue)DrawRelation(relation.Value);
+                if(clicks==0 && guideHeld)DrawAlignmentGuide(result,Cyan);
                 Stroke(pixel,ScreenPoint(result),Color.white,1,true);
-                if(clicks==0)Marker(result,31,Cyan);
-                if(clicks==0 || relation.HasValue || guideIntersection.HasValue || curve && clicks==1)
-                    PointerLabel(pixel,snapHint ?? (book.NearestEndpoint(result,0,1e-6,out _)!=0?
-                        L("Connect to node","Conectar ao nó"):L("On road axis","No eixo da via")));
+                if(clicks==0 && !guideHeld)Marker(result,31,Cyan);
+                if(activeSnapPoint.HasValue && (clicks==0 || curve && clicks==1))
+                    PointerLabel(ScreenPoint(result),activeSnapLabel);
             }
+
             else if(road!=null && endpoint && magnet)Marker(foot,10,new Color(.54f,.87f,1,.65f));
             if(clicks==0)
             {

@@ -120,3 +120,4 @@ Require(Alignment.TryCreate(new Point(0,26),new Point(60,0),new Point(120,26),12
 Console.WriteLine("U02/U03, junções e paralelas · verificações concluídas");
 
 JunctionChecks.Run();
+SpatialChecks.Run();
