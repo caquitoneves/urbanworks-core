@@ -8,12 +8,12 @@ namespace Urbanworks.Client
     public sealed partial class SketchView
     {
         private bool hideDraft;
-        private RoadOverlap? overlap;
+        private SpatialDiagnostic? diagnostic;
 
-        private void DrawOverlap()
+        private void DrawSpatialDiagnostic()
         {
-            if(!overlap.HasValue)return;
-            var p=overlap.Value.Location;
+            if(!diagnostic.HasValue)return;
+            var p=diagnostic.Value.Location;
             var pixel=ScreenPoint(p);
             if(pixel.x<0 || pixel.y<0 || pixel.x>Screen.width || pixel.y>Screen.height)return;
             var u=new Vector2(8,8);
@@ -23,7 +23,6 @@ namespace Urbanworks.Client
             Stroke(pixel-v,pixel+v,Color.black,5);
             Stroke(pixel-u,pixel+u,Color.white,2);
             Stroke(pixel-v,pixel+v,Color.white,2);
-            PointerLabel(pixel,L("Overlap","Sobreposição"));
         }
         private string snapHint;
         private Point snapPoint;
@@ -100,12 +99,12 @@ namespace Urbanworks.Client
 
         private Point Pointer(Vector2 pixel,bool endpoint,out bool snapped)
         {
+            ClearGuideState();
             var raw=Project(pixel);
             var result=raw;
-            double horizontal=(Project(pixel+Vector2.right*14)-raw).Length;
-            double depth=(Project(pixel+Vector2.up*14)-raw).Length;
-            double radius=Math.Min(10,Math.Max(horizontal,depth));
-            snapped=endpoint && magnet && book.SnapToRoad(raw,radius,out result);
+            double radius=ScreenWorldRadius(pixel);
+            bool featureTarget=endpoint || drawing && curve && clicks==1;
+            snapped=featureTarget && magnet && book.SnapToRoad(raw,radius,out result);
             if(snapped && (ScreenPoint(result)-pixel).sqrMagnitude>16*16)
             {
                 result=raw;
@@ -113,6 +112,16 @@ namespace Urbanworks.Client
             }
             snapHint=null;
             extension=null;
+            if(!snapped && featureTarget && magnet && drawing &&
+                TryGuideIntersection(raw,pixel,AlignmentGuides.Nearby(book,raw,120,3),out var guideHit))
+            {
+                result=guideHit.Position;
+                snapped=true;
+                guideIntersection=guideHit;
+                guideAxis=guideHit.First.Direction;
+                guideFoot=guideHit.First.Origin;
+                snapHint=L("Guide intersection","Interseção das guias");
+            }
             if(!snapped && endpoint && magnet && book.SnapToExtension(raw,radius,out var ext) &&
                 (ScreenPoint(ext.Point)-pixel).sqrMagnitude<=16*16)
             {
@@ -135,10 +144,11 @@ namespace Urbanworks.Client
             if(!drawing)return raw;
             if(snapped)
             {
+                if(guideIntersection.HasValue && clicks==0)DrawAlignmentGuide(result,Cyan);
                 if(extension.HasValue)DrawExtension(extension.Value);
                 Stroke(pixel,ScreenPoint(result),Color.white,1,true);
                 if(clicks==0)Marker(result,31,Cyan);
-                if(clicks==0 || extension.HasValue)
+                if(clicks==0 || extension.HasValue || guideIntersection.HasValue || curve && clicks==1)
                     PointerLabel(pixel,snapHint ?? (book.NearestEndpoint(result,0,1e-6,out _)!=0?
                         L("Connect to node","Conectar ao nó"):L("On road axis","No eixo da via")));
             }

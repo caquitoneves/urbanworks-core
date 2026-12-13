@@ -3,12 +3,28 @@ using System.Collections.Generic;
 
 namespace Urbanworks.Domain
 {
-    public readonly struct RoadOverlap
+    public enum SpatialDiagnosticKind
     {
-        public readonly long First,Second;
+        FootprintOverlap,
+        UnintendedCrossing,
+        GradeConflict,
+        ConnectionConflict,
+        ProfileDiscontinuity,
+        JunctionSpacing,
+        InvalidJunction
+    }
+
+    public readonly struct SpatialDiagnostic
+    {
+        public readonly SpatialDiagnosticKind Kind;
+        public readonly long NodeId,FirstRoadId,SecondRoadId;
         public readonly Point Location;
-        internal RoadOverlap(long first,long second,Point location)
-        {First=first;Second=second;Location=location;}
+        public SpatialDiagnostic(SpatialDiagnosticKind kind,Point location,
+            long nodeId=0,long firstRoadId=0,long secondRoadId=0)
+        {
+            Kind=kind;Location=location;NodeId=nodeId;
+            FirstRoadId=firstRoadId;SecondRoadId=secondRoadId;
+        }
     }
 
     // Consulta transitória de uma proposta em planta. As seções são geradas
@@ -99,16 +115,17 @@ namespace Urbanworks.Domain
             return Math.Abs(area2)>Epsilon*perimeter;
         }
 
-        public bool Intersects(PhysicalRoad first,PhysicalRoad second,out RoadOverlap overlap)
+        public bool Intersects(PhysicalRoad first,PhysicalRoad second,out SpatialDiagnostic diagnostic)
         {
-            overlap=default;
+            diagnostic=default;
             if(!Bounds.Of(first.Path).Meets(Bounds.Of(second.Path)))return false;
             var a=Cells(first);var b=Cells(second);
             foreach(var x in a)
                 foreach(var y in b)
                     if(x.Box.Meets(y.Box) && Clip(x,y,out var p))
                     {
-                        overlap=new RoadOverlap(first.Id,second.Id,p);
+                        diagnostic=new SpatialDiagnostic(
+                            SpatialDiagnosticKind.FootprintOverlap,p,0,first.Id,second.Id);
                         return true;
                     }
             return false;

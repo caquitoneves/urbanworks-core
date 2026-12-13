@@ -98,8 +98,12 @@ namespace Urbanworks.Domain
 
         public static bool TryPlan(IReadOnlyList<PhysicalRoad> roads,out JunctionLayout layout,out string error,
             IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null)
+            =>TryPlan(roads,out layout,out error,out _,profiles,previous);
+
+        public static bool TryPlan(IReadOnlyList<PhysicalRoad> roads,out JunctionLayout layout,out string error,
+            out SpatialDiagnostic? diagnostic,IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null)
         {
-            layout=null;error="";
+            layout=null;error="";diagnostic=null;
             var plan=new JunctionLayout();
             foreach(var road in roads){plan.Add(road,true);plan.Add(road,false);}
             var timer=System.Diagnostics.Stopwatch.StartNew();
@@ -131,7 +135,13 @@ namespace Urbanworks.Domain
                 {
                     var a=arms[i];var b=arms[(i+1)%arms.Count];
                     double gap=a.GapTo(b);
-                    if(gap<1e-7){error="Saída já ocupada";return false;}
+                    if(gap<1e-7)
+                    {
+                        error="Saída já ocupada";
+                        diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ConnectionConflict,
+                            a.Origin,node,a.Road.Id,b.Road.Id);
+                        return false;
+                    }
                     if(gap>=Math.PI-1e-8)continue;
                     // Interseção das duas bordas externas. A reserva para arredondar
                     // a esquina pertence ao nó e não muda a largura de nenhum braço.
@@ -148,19 +158,39 @@ namespace Urbanworks.Domain
                 if(arms.Count==2 && arms[0].Trim==0)
                 {
                     if(!Compatible(arms[0],arms[1]))
-                    {error="Perfis em linha exigem transição explícita";return false;}
+                    {
+                        error="Perfis em linha exigem transição explícita";
+                        diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ProfileDiscontinuity,
+                            arms[0].Origin,node,arms[0].Road.Id,arms[1].Road.Id);
+                        return false;
+                    }
                     continue;
                 }
                 foreach(var arm in arms)
                     if(arm.Trim>=arm.Road.Path.Length-.001)
-                    {error="Espaço insuficiente entre esquinas";return false;}
+                    {
+                        error="Espaço insuficiente entre esquinas";
+                        diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.JunctionSpacing,
+                            arm.Origin,node,arm.Road.Id);
+                        return false;
+                    }
                 if(!JunctionPatch.Build(arms,out var patch))
-                {error="Contorno inválido. Afaste a curva ou abra o ângulo.";return false;}
+                {
+                    error="Contorno inválido. Afaste a curva ou abra o ângulo.";
+                    diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.InvalidJunction,
+                        arms[0].Origin,node,arms[0].Road.Id,arms[1].Road.Id);
+                    return false;
+                }
                 foreach(var arm in arms)arm.Patch=patch;
             }
             foreach(var road in roads)
                 if(plan.Trim(road.Id,true)+plan.Trim(road.Id,false)>=road.Path.Length-.001)
-                {error="Espaço insuficiente entre esquinas";return false;}
+                {
+                    error="Espaço insuficiente entre esquinas";
+                    diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.JunctionSpacing,
+                        road.Path.At(.5),0,road.Id);
+                    return false;
+                }
             plan.BuildTicks=timer.ElapsedTicks;
             layout=plan;
             return true;

@@ -54,8 +54,14 @@ namespace Urbanworks.Client
             {
                 var road=book.Road(shapingRoad);
                 if(road!=null)CurveGuides(road,targetNode,!displaced || proposal!=null);
-                if(displaced){JunctionMarkers();DrawOverlap();}
+                if(displaced){JunctionMarkers();DrawSpatialDiagnostic();}
                 if(displaced && proposal!=null)DrawCurveDimensions();
+                if(displaced && guideHeld)DrawAlignmentGuide(targetNode,Cyan);
+                if(displaced && activeSnapPoint.HasValue)
+                {
+                    Marker(activeSnapPoint.Value,13,Cyan);
+                    PointerLabel(ScreenPoint(activeSnapPoint.Value),activeSnapLabel);
+                }
                 if(displaced && proposal==null && !blocked && !string.IsNullOrEmpty(message))
                     GUI.Label(new Rect(Mathf.Clamp(pixel.x-145,0,Mathf.Max(0,Screen.width-290)),
                         Mathf.Max(70,pixel.y-50),290,32),LocalMessage(message),caption);
@@ -65,6 +71,7 @@ namespace Urbanworks.Client
                 if(displaced && !blocked)ShapePreview(Project(pixel)+shapeGrab);
                 if(blocked || !displaced || proposal==null)EndMove();
                 else frozen=true;
+                ClearGuideState();
                 ev.Use();
             }
             return true;
@@ -90,9 +97,11 @@ namespace Urbanworks.Client
 
         private void ShapePreview(Point control)
         {
+            var original=book.Road(shapingRoad);
+            if(original!=null)control=GuideCurveControl(control,original.Path,shapingRoad,out _);
             targetNode=control;
             bool hidden=proposal!=null;
-            proposal=book.Reshape(shapingRoad,control,out message,out overlap);
+            proposal=book.Reshape(shapingRoad,control,out message,out diagnostic);
             preview.Clear();
             if(proposal==null)
             {

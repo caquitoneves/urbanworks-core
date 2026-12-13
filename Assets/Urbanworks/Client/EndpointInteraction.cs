@@ -39,9 +39,20 @@ namespace Urbanworks.Client
 
         private void MovePreview(Point location)
         {
+            var pixel=Event.current.mousePosition;
+            if(magnet && book.SnapToRoad(location,ScreenWorldRadius(pixel),out var snapped,draggedNode) &&
+                (ScreenPoint(snapped)-pixel).sqrMagnitude<=16*16)
+            {
+                ClearGuideState();
+                activeSnapPoint=snapped;
+                activeSnapLabel=book.NearestEndpoint(snapped,0,1e-6,out _)!=0?
+                    L("Connect to node","Conectar ao nó"):L("On road axis","No eixo da via");
+                location=snapped;
+            }
+            else location=Guide(location,dragStartNode,out _);
             targetNode=location;
             bool hiddenArms=proposal!=null;
-            proposal=book.Move(draggedNode,location,out message,out overlap);
+            proposal=book.Move(draggedNode,location,out message,out diagnostic);
             preview.Clear();
             if(proposal==null)
             {
@@ -60,6 +71,7 @@ namespace Urbanworks.Client
             displaced=frozen=false;
             draggedNode=0;
             shapingRoad=0;
+            ClearGuideState();
             ResetDraft();
             Bake();
         }
@@ -116,9 +128,15 @@ namespace Urbanworks.Client
             }
             if(ev.type==EventType.Repaint)
             {
-                if(displaced){JunctionMarkers();DrawOverlap();}
+                if(displaced){JunctionMarkers();DrawSpatialDiagnostic();}
                 Marker(targetNode,24,displaced && proposal==null?Coral:Cyan);
                 if(displaced && proposal!=null)DrawNodeDimensions();
+                if(displaced && guideHeld)DrawAlignmentGuide(targetNode,Cyan);
+                if(displaced && activeSnapPoint.HasValue)
+                {
+                    Marker(activeSnapPoint.Value,13,Cyan);
+                    PointerLabel(ScreenPoint(activeSnapPoint.Value),activeSnapLabel);
+                }
                 if(displaced && proposal==null && !blocked)
                     GUI.Label(new Rect(Mathf.Clamp(pixel.x-145,0,Mathf.Max(0,Screen.width-290)),
                         Mathf.Max(70,pixel.y-50),290,32),LocalMessage(message),caption);
@@ -130,6 +148,7 @@ namespace Urbanworks.Client
                 if(blocked || !displaced || proposal==null)EndMove();
                 if(tap)Select(dragOrigin);
                 else frozen=true;
+                ClearGuideState();
                 ev.Use();
             }
             return true;

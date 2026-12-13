@@ -150,7 +150,7 @@ namespace Urbanworks.Client
             bool blocked=DrawHud(mouse) || outside;
             hideDraft=drawing && (blocked || moving || rotating || orbitMode);
             if(orbitMode){CameraGesture(ev,mouse,blocked);return;}
-            if(!blocked && !drawing && draggedNode==0 && cameraButton<0 && ev.type==EventType.Repaint)
+            if(!blocked && !drawing && draggedNode==0 && shapingRoad==0 && cameraButton<0 && ev.type==EventType.Repaint)
                 Pointer(mouse,false,out _);
             if(!drawing && HandleCurve(ev,blocked))return;
             if(!drawing && HandleEndpoints(ev,blocked))return;
@@ -174,9 +174,9 @@ namespace Urbanworks.Client
                 if(free!=0 && book.FreeEnd(free,out var tangent))incoming=tangent;
                 return;
             }
-            bool held=false;
-            guideAxis=guideFoot=null;
-            if(!snapped && (!curve || clicks==1))cursor=Guide(cursor,out held);
+            Point guideAnchor=curve && clicks==2?control:start;
+            bool held=guideIntersection.HasValue;
+            if(!snapped)cursor=Guide(cursor,guideAnchor,out held);
             if(curve && clicks==1 && click){control=cursor;clicks=2;candidate=null;proposal=null;preview.Clear();return;}
             Point handle=curve && clicks==2?control:(start+cursor)*.5;
             if(candidate==null || candidate.End.X!=cursor.X || candidate.End.Z!=cursor.Z ||
@@ -184,17 +184,17 @@ namespace Urbanworks.Client
             {
                 preview.Clear();
                 proposal=null;
-                overlap=null;
+                diagnostic=null;
                 if(!Alignment.TryCreate(start,handle,cursor,p.width,out candidate,out message))
                 {
-                    if(ev.type==EventType.Repaint)DrawGuides(cursor,false);
+                    if(ev.type==EventType.Repaint)DrawGuides(cursor,held,guideAnchor);
                     return;
                 }
                 var buffers=new StripBuffers();
                 buffers.Append(candidate,p.elements,true);
                 if(!curve || clicks==2)
                 {
-                    proposal=book.Propose(p.id,candidate,out message,out overlap);
+                    proposal=book.Propose(p.id,candidate,out message,out diagnostic);
                     if(proposal!=null)buffers.Junctions(proposal.Junctions);
                 }
                 buffers.Apply(preview);
@@ -204,9 +204,9 @@ namespace Urbanworks.Client
             }
             if(ev.type==EventType.Repaint)
             {
-                DrawGuides(cursor,held);
+                DrawGuides(cursor,held,guideAnchor);
                 if(candidate!=null)DrawPathDimensions(candidate);
-                DrawOverlap();
+                DrawSpatialDiagnostic();
                 JunctionMarkers();
             }
             if(!click || proposal==null)return;
@@ -221,7 +221,7 @@ namespace Urbanworks.Client
 
         // Os atalhos e o catálogo compartilham a mesma seleção de perfil.
 
-        private void ResetDraft(){ overlap=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear(); }
+        private void ResetDraft(){ diagnostic=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear();ClearGuideState(); }
         public bool CanTransfer => profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen;
 
         public byte[] SaveNetwork()

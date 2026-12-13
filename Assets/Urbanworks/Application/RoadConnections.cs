@@ -15,20 +15,28 @@ namespace Urbanworks.Application
         }
 
         public bool SnapToRoad(Point input,double radius,out Point result)
+            =>SnapToRoad(input,radius,out result,0,0);
+
+        public bool SnapToRoad(Point input,double radius,out Point result,long excludedNode,long excludedRoad=0)
         {
-            if(NearestEndpoint(input,0,radius,out result)!=0)return true;
-            return FindAxis(input,radius,false,out result)!=null;
+            if(NearestEndpoint(input,0,radius,out result,excludedNode)!=0)return true;
+            return FindAxis(input,radius,false,out result,excludedNode,excludedRoad)!=null;
         }
 
         // A seleção cobre a seção inteira. O encaixe fica restrito ao eixo
         // dentro da tolerância do cursor e dá prioridade a nós existentes.
         public PhysicalRoad FindAxis(Point input,double radius,bool includeWidth,out Point projection)
+            =>FindAxis(input,radius,includeWidth,out projection,0,0);
+
+        public PhysicalRoad FindAxis(Point input,double radius,bool includeWidth,out Point projection,
+            long excludedNode,long excludedRoad=0)
         {
             PhysicalRoad best=null;
             double nearest=double.PositiveInfinity;
             projection=input;
             foreach(var road in roads)
             {
+                if(road.Id==excludedRoad || road.StartId==excludedNode || road.EndId==excludedNode)continue;
                 var path=road.Path;
                 double t=path.Project(input);
                 if(Math.Abs(path.HeightAt(path.DistanceAt(t)))>1e-6)continue;
@@ -41,9 +49,9 @@ namespace Urbanworks.Application
             return best;
         }
 
-        private Change SplitAtCrossings(string profile,Alignment path,long a,long b,long next,out string error,out RoadOverlap? conflict)
+        private Change SplitAtCrossings(string profile,Alignment path,long a,long b,long next,out string error,out SpatialDiagnostic? diagnostic)
         {
-            conflict=null;
+            diagnostic=null;
             var incoming=new List<Cut>{new Cut(0,a,path.Start),new Cut(1,b,path.End)};
             var before=new List<PhysicalRoad>();
             var replacements=new List<PhysicalRoad>();
@@ -69,14 +77,23 @@ namespace Urbanworks.Application
                 {
                     double t=hit.A,s=hit.B;
                     if(Math.Abs(path.HeightAt(path.DistanceAt(t))-axis.HeightAt(axis.DistanceAt(s)))>1e-6)
-                    {error="Desnível sem estrutura validada";return null;}
+                    {
+                        error="Desnível sem estrutura validada";
+                        diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.GradeConflict,path.At(t),0,id,old.Id);
+                        return null;
+                    }
                     Point p=path.At(t);
                     int ni=incoming.FindIndex(c=>(c.Position-p).Length<1e-6);
                     int oi=cuts.FindIndex(c=>(c.Position-p).Length<1e-6);
                     if(ni>=0 && oi>=0)
                     {
                         if(incoming[ni].Node!=cuts[oi].Node)
-                        {error="Pontas incompatíveis";return null;}
+                        {
+                            error="Pontas incompatíveis";
+                            diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ConnectionConflict,p,
+                                incoming[ni].Node,id,old.Id);
+                            return null;
+                        }
                         continue;
                     }
                     long node;
@@ -103,7 +120,7 @@ namespace Urbanworks.Application
             long firstNew=id;
             if(!Pieces(path,profile,0,incoming,out error))return null;
             replacements.AddRange(additions);
-            return CheckedChange(before.ToArray(),replacements.ToArray(),next,out error,firstNew,out conflict);
+            return CheckedChange(before.ToArray(),replacements.ToArray(),next,out error,firstNew,out diagnostic);
 
             bool Pieces(Alignment source,string key,long original,List<Cut> cuts,out string reason)
             {
@@ -124,42 +141,47 @@ namespace Urbanworks.Application
             }
         }
 
-        private static bool NewContact(PhysicalRoad a,PhysicalRoad b)
+        private static bool NewContact(PhysicalRoad a,PhysicalRoad b,out Point location)
         {
+            location=default;
             foreach(var hit in a.Path.Crossings(b.Path))
             {
                 long x=hit.A<1e-8?a.StartId:hit.A>1-1e-8?a.EndId:0;
                 long y=hit.B<1e-8?b.StartId:hit.B>1-1e-8?b.EndId:0;
-                if(x==0 || x!=y)return true;
+                if(x==0 || x!=y){location=a.Path.At(hit.A);return true;}
             }
-            return Touch(a,b) || Touch(b,a);
-            static bool Touch(PhysicalRoad source,PhysicalRoad target)
+            return Touch(a,b,out location) || Touch(b,a,out location);
+            static bool Touch(PhysicalRoad source,PhysicalRoad target,out Point contact)
             {
                 var axis=target.Path;
-                bool Interior(Point p)
+                bool Interior(Point p,out Point point)
                 {
                     double t=axis.Project(p);
-                    return t>1e-8 && t<1-1e-8 && (axis.At(t)-p).Length<1e-6;
+                    var q=axis.At(t);
+                    if(t<=1e-8 || t>=1-1e-8 || (q-p).Length>=1e-6){point=default;return false;}
+                    point=q;
+                    return true;
                 }
-                return Interior(source.Path.Start) || Interior(source.Path.End);
+                if(Interior(source.Path.Start,out contact))return true;
+                return Interior(source.Path.End,out contact);
             }
         }
 
-        private Change CheckedChange(PhysicalRoad[] before,PhysicalRoad[] after,long next,out string error,long firstNew,out RoadOverlap? conflict,
+        private Change CheckedChange(PhysicalRoad[] before,PhysicalRoad[] after,long next,out string error,long firstNew,out SpatialDiagnostic? diagnostic,
             PhysicalRoad[] removed=null)
         {
-            conflict=null;
+            diagnostic=null;
             var plan=new List<PhysicalRoad>(roads);
             for(int i=0;i<before.Length;i++)plan[slots[before[i].Id]]=after[i];
             for(int i=before.Length;i<after.Length;i++)plan.Add(after[i]);
             if(removed!=null)foreach(var road in removed)plan.Remove(road);
-            if(!JunctionLayout.TryPlan(plan,out var layout,out error,profiles,Layout))return null;
+            if(!JunctionLayout.TryPlan(plan,out var layout,out error,out diagnostic,profiles,Layout))return null;
             var footprints=new RoadFootprint(layout);
             foreach(var edited in after)
                 foreach(var other in plan)
                     if(edited.Id!=other.Id && footprints.Intersects(edited,other,out var hit))
                     {
-                        conflict=hit;
+                        diagnostic=hit;
                         error="As vias se sobrepõem. Afaste os eixos.";
                         return null;
                     }

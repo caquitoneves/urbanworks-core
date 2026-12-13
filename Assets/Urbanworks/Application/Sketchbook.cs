@@ -70,12 +70,16 @@ namespace Urbanworks.Application
         public int Degree(long id)=>ends.TryGetValue(id,out var node)?node.Arms.Count:0;
 
         public long NearestEndpoint(Point point,double height,double radius,out Point snapped)
+            =>NearestEndpoint(point,height,radius,out snapped,0);
+
+        public long NearestEndpoint(Point point,double height,double radius,out Point snapped,long excludedNode)
         {
             snapped=point;
             long best=0;
             double limit=radius*radius;
             foreach(var pair in ends)
             {
+                if(pair.Key==excludedNode)continue;
                 var node=pair.Value;
                 if(Math.Abs(node.Height-height)>1e-6)continue;
                 var delta=node.Point-point;
@@ -98,10 +102,15 @@ namespace Urbanworks.Application
 
         // Coincidência das tangentes na mesma direção cria braços sobrepostos.
         private bool Overlap(long node,Point direction,long except=0)
+            =>Overlap(node,direction,out _,except);
+
+        private bool Overlap(long node,Point direction,out long conflictingRoad,long except=0)
         {
+            conflictingRoad=0;
             if(!ends.TryGetValue(node,out var joint))return false;
             foreach(long id in joint.Arms)
-                if(id!=except && (roads[slots[id]].Outward(node)-direction).Length<1e-8)return true;
+                if(id!=except && (roads[slots[id]].Outward(node)-direction).Length<1e-8)
+                {conflictingRoad=id;return true;}
             return false;
         }
 
@@ -119,9 +128,9 @@ namespace Urbanworks.Application
         public Change Propose(string profile,Alignment path,out string error)
             =>Propose(profile,path,out error,out _);
 
-        public Change Propose(string profile,Alignment path,out string error,out RoadOverlap? conflict)
+        public Change Propose(string profile,Alignment path,out string error,out SpatialDiagnostic? diagnostic)
         {
-            conflict=null;
+            diagnostic=null;
             error="Perfil ou traçado inválido";
             if(path==null || string.IsNullOrWhiteSpace(profile))return null;
             long next=nextNode;
@@ -129,22 +138,43 @@ namespace Urbanworks.Application
             long b=ConnectionId(path.End,path.Grade.EndHeight);
             if(a==0)a=next++;
             if(b==0)b=next++;
-            if(a==b || Overlap(a,path.TangentAt(0)) || Overlap(b,path.TangentAt(1)*-1))
-            {error="Saída já ocupada";return null;}
-            return SplitAtCrossings(profile,path,a,b,next,out error,out conflict);
+            if(a==b)
+            {
+                error="Saída já ocupada";
+                diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ConnectionConflict,path.Start,a);
+                return null;
+            }
+            if(Overlap(a,path.TangentAt(0),out long atStart))
+            {
+                error="Saída já ocupada";
+                diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ConnectionConflict,ends[a].Point,a,atStart);
+                return null;
+            }
+            if(Overlap(b,path.TangentAt(1)*-1,out long atEnd))
+            {
+                error="Saída já ocupada";
+                diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ConnectionConflict,ends[b].Point,b,atEnd);
+                return null;
+            }
+            return SplitAtCrossings(profile,path,a,b,next,out error,out diagnostic);
         }
 
         public Change Move(long node,Point target,out string error)
             =>Move(node,target,out error,out _);
 
-        public Change Move(long node,Point target,out string error,out RoadOverlap? conflict)
+        public Change Move(long node,Point target,out string error,out SpatialDiagnostic? diagnostic)
         {
-            conflict=null;
+            diagnostic=null;
             error="Ponta indisponível";
             if(!target.Finite || !ends.TryGetValue(node,out var anchor))return null;
             if((target-anchor.Point).Length<1e-6)return null;
-            if(NearestEndpoint(target,anchor.Height,1e-6,out _)!=0)
-            {error="A fusão requer uma junção";return null;}
+            long nearby=NearestEndpoint(target,anchor.Height,1e-6,out var snappedTarget);
+            if(nearby!=0)
+            {
+                error="A fusão requer uma junção";
+                diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ConnectionConflict,snappedTarget,nearby);
+                return null;
+            }
 
             var arms=new List<long>(anchor.Arms);
             arms.Sort();
@@ -158,11 +188,21 @@ namespace Urbanworks.Application
                 var ids=Allocate(path,road.StartId,road.EndId,ref next,road);
                 var moved=new PhysicalRoad(road.Id,road.ProfileId,path,ids);
                 long other=node==road.StartId?road.EndId:road.StartId;
-                if(Overlap(other,moved.Outward(other),road.Id))
-                {error="Saída já ocupada";return null;}
+                if(Overlap(other,moved.Outward(other),out long occupied,road.Id))
+                {
+                    error="Saída já ocupada";
+                    diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ConnectionConflict,ends[other].Point,
+                        other,road.Id,occupied);
+                    return null;
+                }
                 for(int j=0;j<i;j++)
                     if((after[j].Outward(node)-moved.Outward(node)).Length<1e-8)
-                    {error="Saída já ocupada";return null;}
+                    {
+                        error="Saída já ocupada";
+                        diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ConnectionConflict,target,node,
+                            after[j].Id,moved.Id);
+                        return null;
+                    }
                 before[i]=road;after[i]=moved;
             }
             error="";
@@ -170,13 +210,23 @@ namespace Urbanworks.Application
             for(int i=0;i<after.Length;i++)
             {
                 foreach(var other in roads)
-                    if(!anchor.Arms.Contains(other.Id) && NewContact(after[i],other))
-                    {error="O movimento criaria outro cruzamento";return null;}
+                    if(!anchor.Arms.Contains(other.Id) && NewContact(after[i],other,out var contact))
+                    {
+                        error="O movimento criaria outro cruzamento";
+                        diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.UnintendedCrossing,contact,0,
+                            after[i].Id,other.Id);
+                        return null;
+                    }
                 for(int j=0;j<i;j++)
-                    if(NewContact(after[i],after[j]))
-                    {error="O movimento criaria outro cruzamento";return null;}
+                    if(NewContact(after[i],after[j],out var contact))
+                    {
+                        error="O movimento criaria outro cruzamento";
+                        diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.UnintendedCrossing,contact,0,
+                            after[i].Id,after[j].Id);
+                        return null;
+                    }
             }
-            return CheckedChange(before,after,next,out error,0,out conflict);
+            return CheckedChange(before,after,next,out error,0,out diagnostic);
         }
 
         private void Link(PhysicalRoad road)

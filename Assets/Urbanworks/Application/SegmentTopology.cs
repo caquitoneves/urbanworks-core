@@ -68,21 +68,21 @@ namespace Urbanworks.Application
 
         public Change Reverse(long roadId,out string error)=>Reverse(roadId,out error,out _);
 
-        public Change Reverse(long roadId,out string error,out RoadOverlap? conflict)
+        public Change Reverse(long roadId,out string error,out SpatialDiagnostic? diagnostic)
         {
-            conflict=null;
+            diagnostic=null;
             error="Via indisponível";
             if(!slots.TryGetValue(roadId,out int slot))return null;
             var road=roads[slot];
             if(!TryReverse(road,out var reversed,out error))return null;
-            return CheckedChange(new[]{road},new[]{reversed},nextNode,out error,0,out conflict);
+            return CheckedChange(new[]{road},new[]{reversed},nextNode,out error,0,out diagnostic);
         }
 
         // A primeira parte mantém o ID da via; a segunda recebe o próximo ID de via.
         // O nó de divisão é a passagem existente no ponto ou um ID de nó novo.
-        public Change Split(long roadId,Point at,out string error,out RoadOverlap? conflict)
+        public Change Split(long roadId,Point at,out string error,out SpatialDiagnostic? diagnostic)
         {
-            conflict=null;
+            diagnostic=null;
             error="Via indisponível";
             if(!at.Finite || !slots.TryGetValue(roadId,out int slot))return null;
             var road=roads[slot];
@@ -103,7 +103,7 @@ namespace Urbanworks.Application
             if(node==0)node=next++;
             var a=new PhysicalRoad(road.Id,road.ProfileId,first,Passages(first,road.StartId,node,pool,ref next));
             var b=new PhysicalRoad(nextRoad,road.ProfileId,second,Passages(second,node,road.EndId,pool,ref next));
-            var change=CheckedChange(new[]{road},new[]{a,b},next,out error,0,out conflict);
+            var change=CheckedChange(new[]{road},new[]{a,b},next,out error,0,out diagnostic);
             if(change==null && error=="Espaço insuficiente entre esquinas")
                 error="Ponto muito próximo de uma junção. Divida mais longe da esquina.";
             return change;
@@ -113,9 +113,9 @@ namespace Urbanworks.Application
 
         // Funde as duas vias de um nó de grau 2. Sobrevive o menor ID de via; o outro
         // é removido e a substituição fica registrada na operação (Change.Replaced).
-        public Change Merge(long node,out string error,out RoadOverlap? conflict)
+        public Change Merge(long node,out string error,out SpatialDiagnostic? diagnostic)
         {
-            conflict=null;
+            diagnostic=null;
             error="Nó indisponível";
             if(!ends.TryGetValue(node,out var joint))return null;
             if(joint.Arms.Count<2){error="Ponta livre: não há o que fundir";return null;}
@@ -184,7 +184,7 @@ namespace Urbanworks.Application
             pool.AddRange(InteriorOf(tail));
             pool.Add((node,m));
             var result=new PhysicalRoad(keep.Id,keep.ProfileId,merged,Passages(merged,lead.StartId,tail.EndId,pool,ref next));
-            var change=CheckedChange(new[]{keep},new[]{result},next,out error,0,out conflict,new[]{drop});
+            var change=CheckedChange(new[]{keep},new[]{result},next,out error,0,out diagnostic,new[]{drop});
             if(change!=null)change.Replaced=new Dictionary<long,long>{{drop.Id,keep.Id}};
             return change;
         }

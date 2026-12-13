@@ -96,7 +96,7 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
   - Capturas de player Windows com os dois encaixes. Os pontos registrados foram (20; 0) e (60; 0).
 - **Pendências.**
   - Inspeção em Play pelo dono.
-  - Itens da Etapa C ainda não feitos: alinhamento global por múltiplas referências além dos prolongamentos, alinhamento angular inteligente para curvas Bézier e diagnósticos espaciais mais completos.
+  - Conferência pelo dono, em Play no editor, do alinhamento global e dos diagnósticos registrados abaixo.
 
 **Etapa C · Divisão e fusão de segmentos (13/12/2026, Claude).**
 
@@ -139,15 +139,23 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
 
 **Etapa C · Dimensões dinâmicas (13/12/2026, Claude).**
 
-- `SurveyOverlay` compartilha as pílulas de comprimento e raio do desenho e da edição de curvas, ângulos com arco sutil, deslocamento `Δ` em relação ao nó original e espaçamento perpendicular da guia paralela. As cotas acompanham as prévias calculadas; o posicionamento busca evitar áreas reservadas do HUD e colisões entre pílulas. Não há largura flutuante nem entrada numérica direta.
+- `SurveyOverlay` compartilha as pílulas de comprimento e raio do desenho e da edição de curvas, ângulos com arco sutil, deslocamento `Δ` em relação ao nó original e espaçamento perpendicular da guia paralela. As cotas acompanham as prévias calculadas; o posicionamento busca evitar áreas reservadas do HUD e colisões entre pílulas. O raio é omitido quando a alça é numericamente indistinguível de reta. Não há largura flutuante nem entrada numérica direta.
 - **Evidência automatizada:** `dotnet run --project Tools\Urbanworks.Model.Checks -p:EnableSourceLink=false`, executado na raiz `base`, aprovado.
 - **Evidência de compilação:** Unity 6000.7.0f1 em modo batch na cópia isolada `uw-visual-claude-1`, compilação concluída sem erros. O log mantém o aviso preexistente `CS0618` em `Editor/Workspace.cs` para `FindFirstObjectByType`.
 - **Validação visual:** inspeção em Play aprovada pelo dono (“Está ótimo!”).
 
-**Etapa C · Alinhamento inteligente de curvas Bézier (pendente).**
+**Etapa C · Alinhamento global e angular (13/12/2026, Claude).**
 
-- Nas retas, o encaixe já sugere direções de 45° e 90°. Falta oferecer inteligência equivalente durante a construção e edição de curvas Bézier: reconhecer referências e direções relevantes e sugerir alinhamentos angulares enquanto o jogador move os pontos e as alças.
-- As sugestões devem ser opcionais e preservar o desenho livre; o jogador decide se as aproveita. As cotas dinâmicas não implementam nem concluem essa capacidade.
+- `AlignmentGuides` escolhe até três eixos próximos dentro de 120 m, elimina referências colineares duplicadas e fornece guias de 45°/90° e suas interseções. O encaixe preserva a prioridade nó > eixo existente > interseção > guia única. As sugestões só aparecem durante desenho e arraste; o traçado livre continua disponível.
+- O mesmo cálculo orienta a construção e o ajuste da alça Bézier, além do movimento de nós. Sem referências locais, não há linhas persistentes no mapa.
+- **Evidência automatizada:** os checks do modelo cobrem limite e ordenação das referências, deduplicação, direções e interseções de guias; `dotnet run --project Tools\Urbanworks.Model.Checks -p:EnableSourceLink=false`, na raiz `base`, aprovado.
+- **Evidência Unity:** compilação/player Windows na cópia isolada `uw-visual-claude-1`, 1280×800, sem erros. As capturas `Build\play-6-alignment-parallel.png`, `Build\play-7-alignment-90.png` e `Build\play-8-alignment-bezier-45.png` mostram paralela, perpendicular e sugestão angular Bézier. Play no editor ainda aguarda conferência do dono.
+
+**Etapa C · Diagnósticos espaciais localizados (13/12/2026, Claude).**
+
+- Propostas inválidas retornam `SpatialDiagnostic` com posição e IDs disponíveis: sobreposição de seção, conflito de nível, cruzamento não intencional ao mover/curvar, conexão ocupada, transição de perfil, falta de espaço e contorno de junção inválido. A camada de interface só mostra o marcador durante a prévia inválida; ao corrigir ou cancelar, ele some. Nenhuma regra operacional de tráfego é inferida.
+- **Evidência automatizada:** checks validam localização, tipo e ausência de mutação para sobreposição, conflito de nível, transição de perfil, espaçamento e cruzamento em edição.
+- **Evidência visual:** na cópia isolada, `Build\play-9-diagnostic-overlap-preview.png` registra a exceção durante a prévia e `Build\play-10-preview-valid-silence.png` registra a prévia válida sem erro. O Play do editor aguarda conferência do dono.
 
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 

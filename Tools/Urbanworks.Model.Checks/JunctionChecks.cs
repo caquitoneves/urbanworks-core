@@ -164,6 +164,8 @@ internal static class JunctionChecks
         Picking(catalog,Add);
         Reshaping(catalog,Add);
         Extending(catalog,Add);
+        Guiding(catalog,Add);
+        Diagnostics(catalog);
         Topology(catalog);
         Reversing(catalog);
     }
@@ -447,6 +449,94 @@ internal static class JunctionChecks
         Assert(city.Degree(city[0].EndId)==2 && !city.FreeEnd(city[0].EndId,out _) && city.Extensions().Count==4,"Continuidade tangencial");
         Assert(city.SnapToExtension(new Point(199.5,1),2,out var after) && after.Crossing && (after.First.Origin.X==150 || after.Second.Origin.X==150),"Prolongamento da nova ponta");
         Console.WriteLine("Prolongamentos: eixo, cruzamento de dois prolongamentos, ponta conectada e continuidade tangencial.");
+    }
+
+    static void Guiding(Dictionary<string,Band[]> catalog,Action<Sketchbook,string,double,double,double,double,Point?> add)
+    {
+        var directions=AlignmentGuides.Lines(new Point(0,0),new Point(1,0));
+        Assert(directions.Count==4 && directions[1].Angle==0 &&
+            (directions[1].Direction-new Point(1,0)).Length<1e-8 &&
+            Math.Abs(directions[2].Direction.X-Math.Sqrt(.5))<1e-8 &&
+            Math.Abs(directions[3].Direction.Z-1)<1e-8,"Direções base de 45° e 90°");
+
+        var nearby=new Sketchbook(catalog);
+        for(int i=0;i<4;i++)add(nearby,"local-mao-dupla",-100,40*i,100,40*i,null);
+        var references=AlignmentGuides.Nearby(nearby,new Point(0,5),120,3);
+        Assert(references.Count==3 && Math.Abs(references[0].Distance-5)<1e-8 &&
+            Math.Abs(references[1].Distance-35)<1e-8 && Math.Abs(references[2].Distance-75)<1e-8,
+            "Referências locais limitadas e ordenadas por distância");
+        var far=new Sketchbook(catalog);
+        add(far,"local-mao-dupla",-100,140,100,140,null);
+        Assert(AlignmentGuides.Nearby(far,new Point(0,0),120,3).Count==0,
+            "Referências fora do raio local ficam ocultas");
+
+        var crossing=new Sketchbook(catalog);
+        add(crossing,"local-mao-dupla",-100,0,100,0,null);
+        add(crossing,"local-mao-dupla",0,-100,0,100,null);
+        references=AlignmentGuides.Nearby(crossing,new Point(5,5),120,3);
+        Assert(references.Count==2,"Segmentos colineares compartilham uma referência");
+        var guides=AlignmentGuides.ReferenceLines(references);
+        var intersections=AlignmentGuides.Intersections(guides,new Point(5,5),10);
+        Assert(intersections.Any(x=>(x.Position-new Point(0,0)).Length<1e-8),
+            "Interseção das guias locais");
+        Assert(AlignmentGuides.Intersections(AlignmentGuides.ReferenceLines(references.GetRange(0,1)),
+            new Point(5,5),10).Count==0,"Uma referência não cria interseção global");
+        Console.WriteLine("Alinhamento global: três referências próximas, deduplicação de eixos e interseções de guias.");
+    }
+
+    static void Diagnostics(Dictionary<string,Band[]> catalog)
+    {
+        const string local="local-mao-dupla";
+        Alignment Make(string id,Point a,Point c,Point b,VerticalProfile grade=default)
+        {
+            Assert(Alignment.TryCreate(a,c,b,catalog[id].Sum(x=>x.width),grade,out var path,out var error),error);
+            return path;
+        }
+        void Put(Sketchbook book,string id,Point a,Point c,Point b)
+            =>Assert(book.Commit(book.Propose(id,Make(id,a,c,b),out var error)),id+" "+error);
+        void Rejected(Sketchbook book,string id,Alignment path,SpatialDiagnosticKind kind,string name)
+        {
+            var before=book.Save();
+            var change=book.Propose(id,path,out var error,out var diagnostic);
+            Assert(change==null && diagnostic.HasValue && diagnostic.Value.Kind==kind &&
+                diagnostic.Value.Location.Finite && before.SequenceEqual(book.Save()),name+"; "+error);
+        }
+
+        var overlap=new Sketchbook(catalog);
+        Put(overlap,local,new Point(-100,0),new Point(0,0),new Point(100,0));
+        var close=Make(local,new Point(-100,1),new Point(0,1),new Point(100,1));
+        Rejected(overlap,local,close,SpatialDiagnosticKind.FootprintOverlap,"Sobreposição localizada");
+
+        var grade=new Sketchbook(catalog);
+        Put(grade,local,new Point(-100,0),new Point(0,0),new Point(100,0));
+        var elevated=Make(local,new Point(0,-100),new Point(0,0),new Point(0,100),
+            new VerticalProfile(2,2,0,0));
+        Rejected(grade,local,elevated,SpatialDiagnosticKind.GradeConflict,"Conflito de nível localizado");
+
+        var transition=new Sketchbook(catalog);
+        Put(transition,"avenida-canteiro",new Point(-100,0),new Point(-50,0),new Point(0,0));
+        var continuation=Make(local,new Point(0,0),new Point(50,0),new Point(100,0));
+        Rejected(transition,local,continuation,SpatialDiagnosticKind.ProfileDiscontinuity,
+            "Descontinuidade de perfil localizada");
+
+        var spacing=new Sketchbook(catalog);
+        Put(spacing,local,new Point(-100,0),new Point(0,0),new Point(100,0));
+        var shortBranch=Make(local,new Point(0,0),new Point(0,.5),new Point(0,1));
+        Rejected(spacing,local,shortBranch,SpatialDiagnosticKind.JunctionSpacing,
+            "Espaçamento insuficiente localizado");
+
+        var crossing=new Sketchbook(catalog);
+        Put(crossing,local,new Point(-100,0),new Point(-25,0),new Point(50,0));
+        Put(crossing,local,new Point(100,-100),new Point(100,0),new Point(100,100));
+        var before=crossing.Save();
+        var moved=crossing.Move(crossing[1].StartId,new Point(0,-100),out var moveError,out var moveDiagnostic);
+        Assert(moved==null && moveDiagnostic.HasValue &&
+            moveDiagnostic.Value.Kind==SpatialDiagnosticKind.UnintendedCrossing &&
+            Math.Abs(moveDiagnostic.Value.Location.Z)<1e-6 && before.SequenceEqual(crossing.Save()),
+            "Movimento mostra cruzamento não intencional sem mutação; mudança="+(moved!=null)+
+            ", diagnóstico="+(moveDiagnostic.HasValue?moveDiagnostic.Value.Kind.ToString():"nenhum")+
+            ", erro="+moveError);
+        Console.WriteLine("Diagnósticos espaciais: sobreposição, nível, perfil, espaçamento e cruzamento localizados; sem mutação.");
     }
 
     // Edição da curva: mesma via, mesmas pontas, prévia isolada, recusa sem mutação,
