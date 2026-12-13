@@ -4,14 +4,14 @@ using Urbanworks.Domain;
 
 namespace Urbanworks.Application
 {
-    public enum PickKind { None, Node, Junction, Road, Arc }
+    public enum PickKind { None, Node, Junction, Road, Arc, PerimeterNode }
 
     // Resultado de consulta em planta. Não guarda referências mutáveis da rede:
     // identidades persistentes e medidas no estado canônico da revisão consultada.
     public readonly struct NetworkPick
     {
         public readonly PickKind Kind;
-        public readonly long NodeId, RoadId;
+        public readonly long NodeId, RoadId, ArcId;
         // Segmento (span) da via, faixa do perfil a partir da borda esquerda e seu tipo.
         public readonly int Span, Band;
         public readonly string BandKind;
@@ -22,14 +22,14 @@ namespace Urbanworks.Application
         public readonly Point Location;
 
         internal NetworkPick(PickKind kind,long node,long road,int span,int band,string bandKind,
-            double station,double offset,int arms,long revision,Point location)
+            double station,double offset,int arms,long revision,Point location,long arc=0)
         {
-            Kind=kind;NodeId=node;RoadId=road;Span=span;Band=band;BandKind=bandKind;
+            ArcId=arc;Kind=kind;NodeId=node;RoadId=road;Span=span;Band=band;BandKind=bandKind;
             Station=station;Offset=offset;Arms=arms;Revision=revision;Location=location;
         }
 
         public bool IsEmpty=>Kind==PickKind.None;
-        public bool SameTarget(NetworkPick other)=>Kind==other.Kind && NodeId==other.NodeId &&
+        public bool SameTarget(NetworkPick other)=>Kind==other.Kind && ArcId==other.ArcId && NodeId==other.NodeId &&
             RoadId==other.RoadId && Span==other.Span && Band==other.Band;
     }
 
@@ -43,14 +43,6 @@ namespace Urbanworks.Application
         // A consulta é em planta; desníveis sobrepostos não são distinguidos.
         public NetworkPick Pick(Point p,double nodeRadius)
         {
-            foreach(var pair in Layout.Rings)
-            {
-                var ring=pair.Value;
-                var d=p-ring.Center.Value;
-                int slot=Roundabout.Sector(Math.Atan2(d.Z,d.X));
-                if(d.Length>=ring.Inner && d.Length<=ring.Outer && ring.Has(slot))
-                    return new NetworkPick(PickKind.Arc,pair.Key,0,slot,-1,null,0,0,0,Revision,p);
-            }
             long nodeId=0;
             double nearest=nodeRadius*nodeRadius;
             Point nodeAt=default;
@@ -62,9 +54,22 @@ namespace Urbanworks.Application
             }
             // Só pontas e junções: passagens internas são técnicas e não são selecionáveis.
             foreach(var pair in ends)Offer(pair.Key,pair.Value.Point);
+            foreach(var ring in Layout.Rings.Values)
+                foreach(var n in ring.Graph.Nodes)Offer(n.Key,ring.At(ring.Center.Value,n.Value,ring.Outer));
+            if(nodeId!=0 && !ends.ContainsKey(nodeId))
+                return new NetworkPick(PickKind.PerimeterNode,nodeId,0,-1,-1,null,0,0,Degree(nodeId),Revision,nodeAt);
             if(nodeId!=0)
                 return new NetworkPick(PickKind.Node,nodeId,0,-1,-1,null,0,0,NodeDegree(nodeId),Revision,nodeAt);
 
+            foreach(var pair in Layout.Rings)
+            {
+                var ring=pair.Value;
+                var d=p-ring.Center.Value;
+                if(d.Length<ring.Inner || d.Length>ring.Outer)continue;
+                long arc=ring.Graph.ArcAt(Math.Atan2(d.Z,d.X));
+                if(arc!=0)return new NetworkPick(PickKind.Arc,pair.Key,0,-1,-1,null,0,0,0,Revision,p,arc);
+                return default;
+            }
             foreach(var pair in Layout.Nodes)
             {
                 var patch=pair.Value[0].Patch;
@@ -144,6 +149,9 @@ namespace Urbanworks.Application
         public bool TryNode(long id,out Point position)
         {
             position=default;
+            foreach(var ring in Layout.Rings.Values)
+                if(ring.Graph.Nodes.TryGetValue(id,out double a))
+                {position=ring.At(ring.Center.Value,a,ring.Outer);return true;}
             if(ends.TryGetValue(id,out var node)){position=node.Point;return true;}
             foreach(var road in roads)
                 for(int i=1;i<road.NodeIds.Count-1;i++)

@@ -9,22 +9,20 @@ namespace Urbanworks.Domain
     {
         public readonly double Radius,LaneWidth;
         public readonly int Lanes;
-        // Identidade persistente = ID do centro + setor, sem renumerar após cortes.
+        public RingGraph Graph {get;private set;}
+        public Roundabout WithGraph(RingGraph graph)=>new Roundabout(Radius,Lanes,LaneWidth){Center=Center,Graph=graph};
         public const double Step=Math.PI/4;
-        public readonly byte Mask;
-        public static int Sector(double angle)=>((int)Math.Floor(angle/Step+.5))&7;
-        public bool Has(int sector)=>sector>=0 && sector<8 && (Mask&(1<<sector))!=0;
-        public bool Present(double angle)=>Has(Sector(angle));
-        public Roundabout WithMask(byte mask)=>new Roundabout(Radius,Lanes,LaneWidth,mask){Center=Center};
+        public bool Present(double angle)=>Graph==null ||
+            Graph.ArcAt(angle)!=0 || Graph.Incidence(Graph.NodeAt(angle,1e-9))>0;
         public Point? Center {get;private set;}
-        public Roundabout Located(Point center)=>new Roundabout(Radius,Lanes,LaneWidth,Mask){Center=center};
+        public Roundabout Located(Point center)=>new Roundabout(Radius,Lanes,LaneWidth){Center=center,Graph=Graph};
         public double Width=>Lanes*LaneWidth;
         public double Inner=>Radius-Width*.5;
         public double Outer=>Radius+Width*.5;
-        public bool Valid=>Mask!=0 && Point.IsFinite(Radius+LaneWidth) && Lanes>=1 && Lanes<=8 &&
+        public bool Valid=>Point.IsFinite(Radius+LaneWidth) && Lanes>=1 && Lanes<=8 &&
             LaneWidth>.2 && Inner>.5 && Outer<=10000;
-        public Roundabout(double radius,int lanes=1,double laneWidth=4,byte mask=255)
-        {Mask=mask;Radius=radius;Lanes=lanes;LaneWidth=laneWidth;}
+        public Roundabout(double radius,int lanes=1,double laneWidth=4)
+        {Radius=radius;Lanes=lanes;LaneWidth=laneWidth;}
         public Point At(Point center,double angle,double radius)=>
             center+new Point(Math.Cos(angle),Math.Sin(angle))*radius;
     }
@@ -121,7 +119,7 @@ namespace Urbanworks.Domain
             {
                 // O recorte ocorre no raio exato do limite, mesmo se a amostragem
                 // adaptativa da concordância não contiver esse ângulo.
-                double cut=(Math.Floor(a/Roundabout.Step+.5+1e-10)+.5)*Roundabout.Step;
+                double cut=ring.Graph?.Boundary(a)??(Math.Floor(a/Roundabout.Step+.5+1e-10)+.5)*Roundabout.Step;
                 if(cut<b-1e-10)
                 {
                     var ray=new Point(Math.Cos(cut),Math.Sin(cut));

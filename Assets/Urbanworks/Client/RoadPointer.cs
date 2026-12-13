@@ -78,6 +78,16 @@ namespace Urbanworks.Client
                 snapPoint=result;
             }
             if(Event.current.type!=EventType.Repaint)return result;
+            foreach(var ring in book.Layout.Rings.Values)
+            {
+                double miss=System.Math.Abs((raw-ring.Center.Value).Length-ring.Outer);
+                if(miss>ring.Width+PixelRadius(pixel,28) && selected.NodeId==0 && !multi)continue;
+                foreach(var n in ring.Graph.Nodes)
+                {
+                    var pos=ring.At(ring.Center.Value,n.Value,ring.Outer);
+                    Marker(pos,(ScreenPoint(pos)-pixel).sqrMagnitude<=144?21:11,Cyan);
+                }
+            }
             var road=book.FindAxis(raw,ScreenWorldRadius(pixel),true,out var foot);
             if(road!=null)HighlightAxis(road,result);
             if(!drawing)return raw;

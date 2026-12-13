@@ -10,6 +10,7 @@ namespace Urbanworks.Application
     public sealed partial class Sketchbook
     {
         private const int Magic=0x31525755; // UWR1, little endian
+        private const int GraphMagic=0x35525755; // UWR5
         private const int ArcMagic=0x34525755; // UWR4
         private const int FreeMagic=0x33525755; // UWR3
         private const int RingMagic=0x32525755; // UWR2
@@ -22,10 +23,7 @@ namespace Urbanworks.Application
         {
             using var stream=new MemoryStream();
             using var w=new BinaryWriter(stream,Encoding.UTF8,true);
-            bool arcs=false;
-            foreach(var r in Layout.Rings.Values)if(r.Mask!=255)arcs=true;
-            bool free=arcs || Layout.Isolated.Count>0;
-            w.Write(arcs?ArcMagic:free?FreeMagic:Layout.Rings.Count==0?Magic:RingMagic);
+            w.Write(Layout.Rings.Count==0?Magic:GraphMagic);
             w.Write(nextRoad);w.Write(nextNode);w.Write(roads.Count);
             void WritePoint(Point p){w.Write(p.X);w.Write(p.Z);}
             foreach(var road in roads)
@@ -48,8 +46,15 @@ namespace Urbanworks.Application
                 {
                     var ring=Layout.CircleAt(node);
                     w.Write(node);w.Write(ring.Radius);w.Write(ring.Lanes);w.Write(ring.LaneWidth);
-                    if(free)WritePoint(ring.Center.Value);
-                    if(arcs)w.Write(ring.Mask);
+                    WritePoint(ring.Center.Value);
+                    var graph=ring.Graph;
+                    w.Write(graph.Nodes.Count);
+                    foreach(long id in new SortedSet<long>(graph.Nodes.Keys)){w.Write(id);w.Write(graph.Nodes[id]);}
+                    w.Write(graph.Arcs.Count);
+                    foreach(long id in new SortedSet<long>(graph.Arcs.Keys))
+                    {var arc=graph.Arcs[id];w.Write(id);w.Write(arc.From);w.Write(arc.To);}
+                    w.Write(graph.Ports.Count);
+                    foreach(long id in new SortedSet<long>(graph.Ports.Keys)){w.Write(id);w.Write(graph.Ports[id]);}
                 }
                 if(stream.Length>MaxFileBytes-ChecksumBytes)throw new InvalidDataException("Rede muito grande.");
             }
@@ -72,7 +77,7 @@ namespace Urbanworks.Application
             using var stream=new MemoryStream(bytes,0,size,false);
             using var r=new BinaryReader(stream,new UTF8Encoding(false,true));
             int format=r.ReadInt32();
-            if(format!=Magic && format!=RingMagic && format!=FreeMagic && format!=ArcMagic)throw new InvalidDataException("Versão de rede desconhecida.");
+            if(format!=GraphMagic && format!=Magic && format!=RingMagic && format!=FreeMagic && format!=ArcMagic)throw new InvalidDataException("Versão de rede desconhecida.");
             var city=new Sketchbook(catalog,crossings) { nextRoad=r.ReadInt64(),nextNode=r.ReadInt64() };
             int count=r.ReadInt32();
             if(count<0 || count>size/100 || city.nextRoad<=0 || city.nextNode<=0 ||
@@ -124,31 +129,66 @@ namespace Urbanworks.Application
                 city.Link(road);
             }
             var rings=new Dictionary<long,Roundabout>();
-            if(format==RingMagic || format==FreeMagic || format==ArcMagic)
+            long savedNext=city.nextNode;
+            var graphIds=new HashSet<long>();
+            int CountOf(int stride)
+            {
+                int total=r.ReadInt32();
+                if(total<0 || total>(size-stream.Position)/stride)throw new InvalidDataException("Tabela de perímetro inválida.");
+                return total;
+            }
+            long GraphId()
+            {
+                long id=r.ReadInt64();
+                if(id<=0 || id>=city.nextNode || city.ends.ContainsKey(id) || interior.Contains(id) || rings.ContainsKey(id) || !graphIds.Add(id))
+                    throw new InvalidDataException("ID de perímetro inválido.");
+                return id;
+            }
+            if(format!=Magic)
             {
                 if(size-stream.Position<4)throw new InvalidDataException("Rotatórias ausentes.");
                 int n=r.ReadInt32();
-                if(n<1 || size-stream.Position!=n*(format==ArcMagic?45L:format==FreeMagic?44L:28L))
+                if(n<1 || n>size/28 || format!=GraphMagic && size-stream.Position!=n*(format==ArcMagic?45L:format==FreeMagic?44L:28L))
                     throw new InvalidDataException("Contagem de rotatórias inválida.");
                 for(int i=0;i<n;i++)
                 {
                     long node=r.ReadInt64();
                     var ring=new Roundabout(r.ReadDouble(),r.ReadInt32(),r.ReadDouble());
-                    if(node<=0 || node>=city.nextNode || interior.Contains(node))throw new InvalidDataException("ID de rotatória inválido.");
-                    if(format==FreeMagic || format==ArcMagic)
+                    if(graphIds.Contains(node) || node<=0 || node>=savedNext || interior.Contains(node))throw new InvalidDataException("ID de rotatória inválido.");
+                    if(format!=RingMagic)
                     {
                         var center=ReadPoint();
                         if(!center.Finite || (city.ends.TryGetValue(node,out var endpoint) && (endpoint.Point-center).Length>1e-7))
                             throw new InvalidDataException("Centro de rotatória inválido.");
                         ring=ring.Located(center);
-                        if(format==ArcMagic)ring=ring.WithMask(r.ReadByte());
+                        if(format==ArcMagic)
+                        {
+                            byte mask=r.ReadByte();
+                            if(mask==0)throw new InvalidDataException("Rotatória vazia.");
+                            ring=ring.WithGraph(RingGraph.Seed(mask,ref city.nextNode));
+                        }
                     }
                     else if(!city.ends.ContainsKey(node))throw new InvalidDataException("Nó de rotatória ausente.");
+                    if(format==GraphMagic)
+                    {
+                        var nodes=new Dictionary<long,double>();
+                        for(int k=CountOf(16);k>0;k--)nodes.Add(GraphId(),r.ReadDouble());
+                        var edges=new List<(long,long,long)>();
+                        for(int k=CountOf(24);k>0;k--)edges.Add((GraphId(),r.ReadInt64(),r.ReadInt64()));
+                        var ports=new Dictionary<long,long>();
+                        for(int k=CountOf(16);k>0;k--)
+                            if(!ports.TryAdd(r.ReadInt64(),r.ReadInt64()))throw new InvalidDataException("Acesso duplicado.");
+                        var graph=RingGraph.Restore(nodes,edges,ports,1e-6/ring.Outer);
+                        if(graph==null)throw new InvalidDataException("Perímetro inválido.");
+                        ring=ring.WithGraph(graph);
+                    }
                     if(!ring.Valid || !rings.TryAdd(node,ring))throw new InvalidDataException("Rotatória inválida ou duplicada.");
                 }
             }
             if(stream.Position!=size)throw new InvalidDataException("Conteúdo inesperado.");
-            if(!JunctionLayout.TryPlan(city.roads,out var layout,out string issue,city.profiles,null,crossings,rings))
+            IReadOnlyDictionary<long,Roundabout> specs=rings;
+            if(!city.BindRings(city.roads,ref specs,ref city.nextNode,out string issue,format!=GraphMagic,format==GraphMagic) ||
+                !JunctionLayout.TryPlan(city.roads,out var layout,out issue,city.profiles,null,crossings,specs))
                 throw new InvalidDataException(issue);
             city.Layout=layout;
             return city;

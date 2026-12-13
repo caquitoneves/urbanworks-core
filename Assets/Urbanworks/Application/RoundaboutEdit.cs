@@ -6,22 +6,21 @@ namespace Urbanworks.Application
 {
     public sealed partial class Sketchbook
     {
-        public Change RemoveArcs(IEnumerable<(long node,int sector)> selection,out string error)
+        public Change RemoveArcs(IEnumerable<(long node,long arc)> selection,out string error)
         {
             error="Seleção inválida";
             var rings=new Dictionary<long,Roundabout>(Layout.Rings);
             var roadsById=new SortedDictionary<long,PhysicalRoad>();
             bool changed=false;
-            foreach(var (node,sector) in selection)
+            foreach(var (node,arc) in selection)
             {
-                if(!rings.TryGetValue(node,out var ring) || !ring.Has(sector))return null;
-                byte mask=(byte)(ring.Mask&~(1<<sector));
-                if(mask==0)
-                {
-                    if(Degree(node)>0){error="Remova os acessos antes do último arco.";return null;}
-                    rings.Remove(node);
-                }
-                else rings[node]=ring.WithMask(mask);
+                if(!rings.TryGetValue(node,out var ring) || !ring.Graph.Arcs.ContainsKey(arc))return null;
+                var graph=ring.Graph.Without(arc);
+                foreach(var port in graph.Ports)
+                    if(graph.Incidence(port.Value)==0 && (ring.Graph.Incidence(port.Value)>0 || graph.Arcs.Count==0))
+                    {error="O corte isolaria o acesso da via #"+port.Key+".";return null;}
+                if(graph.Arcs.Count==0)rings.Remove(node);
+                else rings[node]=ring.WithGraph(graph);
                 var arms=Layout.ArmsAt(node);
                 if(arms!=null)foreach(var arm in arms)roadsById[arm.Road.Id]=arm.Road;
                 changed=true;
@@ -48,7 +47,7 @@ namespace Urbanworks.Application
             return id;
         }
 
-        // A ligação topológica usa o centro. A Bézier passa pelo ponto escolhido
+        // O prolongamento geométrico usa o centro. A Bézier passa pelo ponto escolhido
         // no anel e o recorte da junção resolve a concordância com o meio-fio.
         public Change FromRim(long id,string profile,Alignment visible,bool atStart,out string error,out SpatialDiagnostic? diagnostic)
         {

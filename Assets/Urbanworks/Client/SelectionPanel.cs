@@ -241,6 +241,12 @@ namespace Urbanworks.Client
         private bool SelectionCard(Vector2 mouse)
         {
             RefreshSelection();
+            if(!drawing && !displaced && selected.Kind==PickKind.PerimeterNode && groupArcs.Count==0)
+            {
+                var card=new Rect(16,80,280,54);
+                GUI.Box(card,L("Perimeter node #","Nó do anel #")+selected.NodeId+"   ·   "+selected.Arms+L(" links"," ligações"),caption);
+                return card.Contains(mouse);
+            }
             if(!drawing && !displaced && (selected.Kind==PickKind.Arc || groupArcs.Count!=0))return ArcCard(mouse);
             if(selected.IsEmpty || drawing || displaced)return false;
             var lines=Describe(out string title);
@@ -306,18 +312,25 @@ namespace Urbanworks.Client
             else
             {
                 var ring=book.Layout.CircleAt(selected.NodeId);
-                label=L("Ring #","Anel #")+selected.NodeId+"  /  "+L("Arc ","Arco ")+(selected.Span+1)+"   ·   45°   ·   R "+Meters(ring.Radius);
+                label=L("Ring #","Anel #")+selected.NodeId+"  /  "+L("Arc ","Arco ")+selected.ArcId+"   ·   "+(ring.Graph.Arcs[selected.ArcId].Sweep*180/System.Math.PI).ToString("0.##")+"°   ·   R "+Meters(ring.Radius);
             }
             GUI.Label(new Rect(box.x+8,box.y+5,298,35),label,normal);
             if(!string.IsNullOrEmpty(actionNote))GUI.Label(new Rect(box.x+6,box.y+39,302,36),actionNote,normal);
             var old=GUI.color;GUI.color=Coral;
-            var removeBox=new Rect(box.x+9,box.yMax-55,186,42);
+            var removeBox=new Rect(box.x+9,box.yMax-55,several?186:110,42);
             GUI.DrawTexture(new Rect(removeBox.x+4,removeBox.y+11,3,20),Texture2D.whiteTexture);
             bool remove=GUI.Button(removeBox,L("Remove arc","Remover arco")+(several?" × "+groupArcs.Count:""),normal) && !groupDown;
             GUI.color=old;
+            if(!several && Item(new Rect(box.x+121,box.yMax-55,78,42),null,L("Split","Dividir"),false,true,true))
+            {
+                var split=book.SplitArc(selected.NodeId,selected.ArcId,selectedAt,out string why);
+                if(split!=null && book.Commit(split)){ClearSelection();Bake();}
+                else actionNote=LocalMessage(why);
+                return true;
+            }
             if(remove)
             {
-                IEnumerable<(long,int)> keys=several?groupArcs:new[]{(selected.NodeId,selected.Span)};
+                IEnumerable<(long,long)> keys=several?groupArcs:new[]{(selected.NodeId,selected.ArcId)};
                 var change=book.RemoveArcs(keys,out string reason);
                 if(change!=null && book.Commit(change)){ClearSelection();groupArcs.Clear();Bake();}
                 else actionNote=LocalMessage(reason);
@@ -328,13 +341,13 @@ namespace Urbanworks.Client
             return box.Contains(mouse);
         }
 
-        private void HighlightArc(long node,int sector)
+        private void HighlightArc(long node,long id)
         {
             var ring=book.Layout.CircleAt(node);
-            if(ring==null || !ring.Has(sector))return;
+            if(ring==null || !ring.Graph.Arcs.TryGetValue(id,out var arc))return;
             var center=ring.Center.Value;
             var glow=new Color(.02f,.66f,1,.38f);
-            Vector2 At(double t,double r)=>ScreenPoint(ring.At(center,(sector-.5+t)*Roundabout.Step,r));
+            Vector2 At(double t,double r)=>ScreenPoint(ring.At(center,arc.Start+t*arc.Sweep,r));
             void Edge(Vector2 a,Vector2 b){Stroke(a,b,glow,6);Stroke(a,b,Cyan,2);}
             for(int i=0;i<32;i++)
             {
@@ -347,7 +360,8 @@ namespace Urbanworks.Client
         private void DrawSelection()
         {
             if(selected.IsEmpty || drawing || shapingRoad!=0 || Event.current.type!=EventType.Repaint)return;
-            if(selected.Kind==PickKind.Arc){HighlightArc(selected.NodeId,selected.Span);return;}
+            if(selected.Kind==PickKind.PerimeterNode){Marker(selected.Location,28,Cyan);return;}
+            if(selected.Kind==PickKind.Arc){HighlightArc(selected.NodeId,selected.ArcId);return;}
             var glow=new Color(.02f,.66f,1,.34f);
             var line=new Color(.62f,.96f,1);
             void Path(IReadOnlyList<Point> points,bool closed,float width=2)

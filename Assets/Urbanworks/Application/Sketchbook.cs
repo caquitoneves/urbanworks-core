@@ -70,7 +70,17 @@ namespace Urbanworks.Application
         public bool CanUndo=>cursor>0;
         public bool CanRedo=>cursor<history.Count;
         public PhysicalRoad this[int index]=>roads[index];
-        public int Degree(long id)=>ends.TryGetValue(id,out var node)?node.Arms.Count:0;
+        public int Degree(long id)
+        {
+            if(ends.TryGetValue(id,out var node))return node.Arms.Count;
+            foreach(var ring in Layout.Rings.Values)if(ring.Graph.Nodes.ContainsKey(id))
+            {
+                int degree=ring.Graph.Incidence(id);
+                foreach(long port in ring.Graph.Ports.Values)if(port==id)degree++;
+                return degree;
+            }
+            return 0;
+        }
 
         public long NearestEndpoint(Point point,double height,double radius,out Point snapped)
             =>NearestEndpoint(point,height,radius,out snapped,0);

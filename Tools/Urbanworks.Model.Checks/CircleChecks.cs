@@ -14,6 +14,19 @@ static class CircleChecks
         params Sketchbook[] examples)
     {
         const string local="local-mao-dupla";
+        // Uma única rotatória por fixture. UWR2 termina nos parâmetros, UWR3
+        // acrescenta o centro e UWR4 acrescenta a máscara. Tabela viária comum.
+        byte[] Legacy(Sketchbook city,char version,byte mask=255)
+        {
+            var g=city.Layout.Rings.Values.Single().Graph;
+            var bytes=city.Save();
+            int length=bytes.Length-32-12-16*g.Nodes.Count-24*g.Arcs.Count-16*g.Ports.Count;
+            if(version=='2')length-=16;
+            if(version=='4')bytes[length++]=mask;
+            bytes[3]=(byte)version;
+            using var sha=System.Security.Cryptography.SHA256.Create();
+            return bytes.Take(length).Concat(sha.ComputeHash(bytes,0,length)).ToArray();
+        }
         void Verify(Sketchbook book,double radius,int lanes)
         {
             var city=Sketchbook.Open(book.Save(),catalog);
@@ -44,8 +57,10 @@ static class CircleChecks
             }
             Check(city.Commit(p),"confirmar");
             var bytes=city.Save();
-            Check(bytes[3]=='2' && Sketchbook.Open(bytes,catalog).Save().SequenceEqual(bytes),"reabrir");
-            city.Undo();Check(city.Save().SequenceEqual(old),"undo");
+            Check(bytes[3]=='5' && Sketchbook.Open(bytes,catalog).Save().SequenceEqual(bytes),"reabrir");
+            var v2=Sketchbook.Open(Legacy(city,'2'),catalog);
+            Check(v2.Layout.CircleAt(id).Graph.Ports.Count==city.Degree(id),"migrar UWR2");
+            city.Undo();Check(city.Layout.Rings.Count==0 && city.Save().Skip(20).SkipLast(32).SequenceEqual(old.Skip(20).SkipLast(32)),"undo");
             city.Redo();Check(city.Save().SequenceEqual(bytes),"redo");
             Check(city.EditRing(id,default,new Roundabout(2,3),null,null,out _)==null,"ilha inválida");
             Check(city.EditRing(id,default,new Roundabout(120),null,null,out _)==null,"acesso curto");
@@ -60,7 +75,9 @@ static class CircleChecks
         long key=island.Layout.Isolated.Keys.Single();
         Check(island.Layout.RingPatch(key).Faces.All(face=>(face.A.P-center0).Length>=spec.Inner-1e-6 &&
             (face.B.P-center0).Length>=spec.Inner-1e-6 && (face.C.P-center0).Length>=spec.Inner-1e-6),"centro sem preenchimento");
-        Check(island.Save()[3]=='3' && Sketchbook.Open(island.Save(),catalog).Save().SequenceEqual(island.Save()),"UWR3");
+        Check(island.Save()[3]=='5' && Sketchbook.Open(island.Save(),catalog).Save().SequenceEqual(island.Save()),"UWR3");
+        var v3=Sketchbook.Open(Legacy(island,'3'),catalog);
+        Check(v3.Layout.CircleAt(key).Graph.Nodes.Count==8 && (v3.Layout.CircleAt(key).Center.Value-center0).Length<1e-8,"migrar UWR3");
         island.Undo();Check(island.Layout.Rings.Count==0,"desfazer anel");island.Redo();
         Check(island.EditRing(0,center0+new Point(24,0),spec,null,null,out _)==null,"anéis sobrepostos");
         foreach(double a in new[]{.37,2.23,4.74})
@@ -75,36 +92,68 @@ static class CircleChecks
         island.Undo();island.Undo();island.Undo();
         Check(island.Layout.Isolated.ContainsKey(key),"restaurar anel livre");
         island.Redo();Check(island.Degree(key)==1,"refazer primeiro braço");
+        foreach(byte mask in new byte[]{238,254})
+        {
+            var migrated=Sketchbook.Open(Legacy(island,'4',mask),catalog);
+            var ring=migrated.Layout.CircleAt(key);
+            Check(!ring.Present(0) && ring.Graph.Ports.Count==1 && ring.Radius==spec.Radius && ring.Width==spec.Width,"migrar UWR4");
+            Check(Sketchbook.Open(migrated.Save(),catalog).Save().SequenceEqual(migrated.Save()),"UWR4 para UWR5");
+        }
         var partialCity=Sketchbook.Open(island.Save(),catalog);
         Point AtArc(int slot)=>spec.At(center0,slot*Roundabout.Step,spec.Radius);
+        long Arc(int slot)=>partialCity.Layout.CircleAt(key).Graph.ArcAt(slot*Roundabout.Step);
         var pick=partialCity.Pick(AtArc(3),1);
-        Check(pick.Kind==PickKind.Arc && pick.NodeId==key && pick.Span==3,"identidade do arco");
-        Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,3)},out reason)),"abrir arco "+reason);
-        Check(partialCity.Pick(AtArc(3),1).IsEmpty && partialCity.Pick(AtArc(2),1).Span==2,"abertura e vizinho");
+        Check(pick.Kind==PickKind.Arc && pick.NodeId==key && pick.ArcId==Arc(3),"identidade do arco");
+        Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,Arc(3))},out reason)),"abrir arco "+reason);
+        Check(partialCity.Pick(AtArc(3),1).IsEmpty && partialCity.Pick(AtArc(2),1).ArcId==Arc(2),"abertura e vizinho");
         Check(partialCity.RimAt(AtArc(3),6,out _)==0 && partialCity.Degree(key)==1,"sem encaixe no vazio");
         var oneCut=partialCity.Save();
-        Check(oneCut[3]=='4' && Sketchbook.Open(oneCut,catalog).Save().SequenceEqual(oneCut),"UWR4");
-        Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,1),(key,6)},out reason)),"corte múltiplo "+reason);
+        Check(oneCut[3]=='5' && Sketchbook.Open(oneCut,catalog).Save().SequenceEqual(oneCut),"UWR4");
+        Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,Arc(1)),(key,Arc(6))},out reason)),"corte múltiplo "+reason);
         var multiple=partialCity.Save();
         partialCity.Undo();Check(partialCity.Save().SequenceEqual(oneCut),"undo arcos");
         partialCity.Redo();Check(partialCity.Save().SequenceEqual(multiple),"redo arcos");
-        Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,0)},out reason)) && partialCity.Degree(key)==1,"braço preservado "+reason);
+        Check(partialCity.Commit(partialCity.RemoveArcs(new[]{(key,Arc(0))},out reason)) && partialCity.Degree(key)==1,"braço preservado "+reason);
+        var cutGraph=partialCity.Layout.CircleAt(key).Graph;
+        long port=partialCity.TopologicalEndpoint(partialCity[0],true);
+        Check(cutGraph.Ports[partialCity[0].Id]==port && !partialCity.Neighbors(key).Any() &&
+            partialCity.Neighbors(port).Count()==2,"adjacência sem atalho pelo centro");
+        var lastLink=cutGraph.Arcs.Values.Single(a=>a.From==port || a.To==port);
+        Check(partialCity.RemoveArcs(new[]{(key,lastLink.Id)},out reason)==null && reason.Contains("acesso"),"bloquear isolamento");
         var arcs=new Sketchbook(catalog);
         Check(arcs.Commit(arcs.EditRing(0,center0,spec,null,null,out _)),"segundo anel livre");
         long tag=arcs.Layout.Isolated.Keys.Single();
-        Check(arcs.Commit(arcs.RemoveArcs(new[]{(tag,0),(tag,4)},out _)),"arcos opostos");
+        var seed=arcs.Layout.CircleAt(tag).Graph;
+        Check(seed.Nodes.Count==8 && seed.Arcs.Count==8,"ciclo inicial");
+        foreach(var n in seed.Nodes)
+        {
+            var hit=arcs.Pick(spec.At(center0,n.Value,spec.Outer),.1);
+            Check(hit.Kind==PickKind.PerimeterNode && hit.NodeId==n.Key && hit.Arms==2,"nó individual");
+        }
+        foreach(var a in seed.Arcs.Values)
+            Check(arcs.Pick(spec.At(center0,a.Start+a.Sweep*.5,spec.Radius),.1).ArcId==a.Id,"arco individual");
+        var point=spec.At(center0,.23,spec.Radius);
+        Check(arcs.Commit(arcs.SplitArc(tag,seed.ArcAt(.23),point,out reason)),"divisão "+reason);
+        var splitGraph=arcs.Layout.CircleAt(tag).Graph;
+        Check(splitGraph.Nodes.Count==9 && splitGraph.Arcs.Count==9 && seed.Arcs.Keys.All(splitGraph.Arcs.ContainsKey),"IDs da divisão");
+        arcs.Undo();Check(arcs.Layout.CircleAt(tag).Graph==seed,"undo divisão");
+        arcs.Redo();Check(arcs.Layout.CircleAt(tag).Graph==splitGraph,"redo divisão");arcs.Undo();
+        Check(arcs.Commit(arcs.RemoveArcs(new[]{(tag,seed.ArcAt(0)),(tag,seed.ArcAt(Math.PI))},out _)),"arcos opostos");
         foreach(var face in arcs.Layout.RingPatch(tag).Faces)
         {
             var d=(face.A.P+face.B.P+face.C.P)*(1d/3)-center0;
             Check(arcs.Layout.CircleAt(tag).Present(Math.Atan2(d.Z,d.X)),"nenhuma face nas aberturas");
         }
         var restored=Sketchbook.Open(arcs.Save(),catalog);
-        Check(restored.Layout.Isolated.ContainsKey(tag) && restored.Layout.CircleAt(tag).Mask==238,"dois arcos isolados");
+        Check(arcs.Commit(arcs.RemoveArcs(arcs.Layout.CircleAt(tag).Graph.Arcs.Keys.Select(a=>(tag,a)),out reason)) &&
+            arcs.Layout.Rings.Count==0,"último arco livre");
+        arcs.Undo();Check(arcs.Layout.CircleAt(tag).Graph.Arcs.Count==6,"restaurar componentes");
+        Check(restored.Layout.Isolated.ContainsKey(tag) && !restored.Layout.CircleAt(tag).Present(0) && !restored.Layout.CircleAt(tag).Present(Math.PI),"dois arcos isolados");
         var edge2=spec.At(center0,Math.PI/2,spec.Outer);
         var far2=spec.At(center0,Math.PI/2,120);
         Check(Alignment.TryCreate(edge2,(edge2+far2)*.5,far2,12,out var path2,out _),"eixo no arco");
         Check(restored.Commit(restored.FromRim(tag,local,path2,true,out reason,out _)) &&
-            restored.Layout.CircleAt(tag).Mask==238,"conectar sem fechar "+reason);
+            !restored.Layout.CircleAt(tag).Present(0) && !restored.Layout.CircleAt(tag).Present(Math.PI),"conectar sem fechar "+reason);
         var reverse=Sketchbook.Open(island.Save(),catalog);
         var outlying=spec.At(center0,3.2,120);
         var target=spec.At(center0,3.2,spec.Outer);
@@ -139,7 +188,7 @@ static class CircleChecks
         var reopened=Sketchbook.Open(saved,catalog);
         Check(reopened.Layout.CircleAt(node).Radius==19 && reopened.Pick(default,1).NodeId==node,"seleção e raio");
         Check(reopened.Commit(reopened.Move(node,new Point(1,1),out msg)) && reopened.Layout.CircleAt(node).Radius==19,"mover centro "+msg);
-        reopened.Undo();Check(saved.SequenceEqual(reopened.Save()),"repor centro");
+        reopened.Undo();Check(saved.Skip(20).SkipLast(32).SequenceEqual(reopened.Save().Skip(20).SkipLast(32)),"repor centro");
         free.Undo();free.Undo();Check(free.Degree(tips[0])==1 && free.Layout.Rings.Count==0,"restaurar pontas");
         Console.WriteLine("Rotatórias · geometria, acessos e persistência verificados");
     }

@@ -177,6 +177,7 @@ namespace Urbanworks.Application
             for(int i=0;i<before.Length;i++)plan[slots[before[i].Id]]=after[i];
             for(int i=before.Length;i<after.Length;i++)plan.Add(after[i]);
             if(removed!=null)foreach(var road in removed)plan.Remove(road);
+            if(!BindRings(plan,ref rings,ref next,out error))return null;
             if(!JunctionLayout.TryPlan(plan,out var layout,out error,out diagnostic,profiles,Layout,null,rings))return null;
             var footprints=new RoadFootprint(layout);
             foreach(var edited in after)

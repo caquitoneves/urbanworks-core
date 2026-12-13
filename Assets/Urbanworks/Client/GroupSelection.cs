@@ -11,7 +11,7 @@ namespace Urbanworks.Client
         private Vector2 groupOrigin;
         private NetworkPick groupPick;
         private readonly HashSet<long> groupRoads=new HashSet<long>(),groupNodes=new HashSet<long>();
-        private readonly HashSet<(long node,int sector)> groupArcs=new HashSet<(long,int)>();
+        private readonly HashSet<(long node,long arc)> groupArcs=new HashSet<(long,long)>();
         private int GroupCount=>groupArcs.Count+groupRoads.Count+groupNodes.Count;
         private void ClearGroup()
         {
@@ -24,7 +24,7 @@ namespace Urbanworks.Client
             {
                 if(!displaced)
                 {
-                    foreach(var arc in groupArcs)HighlightArc(arc.node,arc.sector);
+                    foreach(var arc in groupArcs)HighlightArc(arc.node,arc.arc);
                     foreach(long id in groupRoads)
                     {
                         var road=book.Road(id);
@@ -65,7 +65,7 @@ namespace Urbanworks.Client
                 if(release)
                 {
                     groupDown=false;
-                    var keyArc=(groupPick.NodeId,groupPick.Span);
+                    var keyArc=(groupPick.NodeId,groupPick.ArcId);
                     if(!groupArcs.Add(keyArc))groupArcs.Remove(keyArc);
                     actionNote=null;
                 }
@@ -90,9 +90,11 @@ namespace Urbanworks.Client
                 foreach(var pair in book.Layout.Rings)
                 {
                     var ring=pair.Value;
-                    for(int k=0;k<8;k++)
-                        if(ring.Has(k) && rect.Contains(ScreenPoint(ring.At(ring.Center.Value,k*Roundabout.Step,ring.Radius))))
-                            groupArcs.Add((pair.Key,k));
+                    foreach(var arc in ring.Graph.Arcs.Values)
+                        if(rect.Contains(ScreenPoint(ring.At(ring.Center.Value,arc.Start+arc.Sweep*.5,ring.Radius))))
+                            groupArcs.Add((pair.Key,arc.Id));
+                    foreach(var n in ring.Graph.Nodes)
+                        if(rect.Contains(ScreenPoint(ring.At(ring.Center.Value,n.Value,ring.Outer))))groupNodes.Add(n.Key);
                 }
                 for(int i=0;i<book.Count;i++)
                 {
