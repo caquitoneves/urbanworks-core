@@ -62,6 +62,46 @@ static class SpatialChecks
         Check(city.Degree(city.Pick(q.Anchor,1).NodeId)==3,"confirmar T na curva");
     }
 
+    static void CurveAngles()
+    {
+        var city=new Sketchbook();
+        var tool=new SpatialInteraction();
+        var q=new SpatialQuery{Enabled=true,Radius=2.8,Incoming=new Point(.8,.6)};
+        SpatialResult At(Point p)
+        {
+            q.Cursor=p;
+            return tool.Resolve(city,q,x=>(p-x).Length*5);
+        }
+        foreach(var gesture in new[]{SpatialGesture.CurveControl,SpatialGesture.CurveEnd})
+        {
+            q.Gesture=gesture;
+            foreach(int angle in new[]{45,90,135,180,-45,-90,-135})
+            {
+                var a=angle*Math.PI/180;
+                var u=q.Incoming.Value;
+                var v=u*Math.Cos(a)+u.Left*Math.Sin(a);
+                foreach(double miss in new[]{3.2,4.8,-4.8,3.2})
+                    Check((At(v*100+v.Left*miss).Position-v*100).Length<1e-7,"Bézier "+gesture+" "+angle);
+                Check(At(v*100+v.Left*7).Match==SpatialMatch.Free,"soltar ângulo");
+            }
+        }
+        Add(city,default,new Point(230,30),new Point(80,60));
+        var arc=city[0];
+        q.Gesture=SpatialGesture.Reshape;q.Incoming=null;q.Road=arc.Id;q.Finish=arc.Path.End;
+        foreach(bool start in new[]{true,false})
+        {
+            var origin=start?arc.Path.Start:arc.Path.End;
+            var u=arc.Path.TangentAt(start?0:1).Left;
+            var hit=At(origin+u*90+u.Left*3);
+            Check(Math.Abs((hit.Position-origin).Dot(u.Left))<1e-6,"tangente local da alça");
+        }
+        q.Road=0;q.Gesture=SpatialGesture.CurveControl;q.Anchor=new Point(0,-60);q.Finish=null;
+        Check(At(new Point(1,0)).Match==SpatialMatch.Node,"nó antes de ângulo");
+        Check(At(arc.Path.At(.3)).Match==SpatialMatch.Axis,"eixo antes de ângulo");
+        q.Enabled=false;
+        Check(At(default).Match==SpatialMatch.Free,"Bézier livre");
+    }
+
     public static void Run()
     {
         var book=new Sketchbook();
@@ -143,6 +183,7 @@ static class SpatialChecks
         q.Gesture=SpatialGesture.First;
         Check(At(1200,1100).Match==SpatialMatch.Free && At(0,0).Match==SpatialMatch.Node,"recentrar janela");
         AngularSnaps();
+        CurveAngles();
         Console.WriteLine("Etapa D · interação espacial integrada verificada");
     }
 }

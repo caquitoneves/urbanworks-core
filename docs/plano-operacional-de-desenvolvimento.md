@@ -362,6 +362,12 @@ Na edição válida de uma junção com dois braços, G0 indica somente posiçã
 
 **Pendente.** Validar com mouse e touchpad em Play a disputa entre HUD e mapa, a leitura dos rótulos e o ciclo de revisão em cenas densas. Medir custo em redes grandes. A seleção por caixa percorre a rede ao soltar e a validação de grupo ainda compara cada via afetada às demais. Não houve aceite de marco, simulação de pedestres ou edição manual de listras.
 
+## Pós-E · A — Alinhamento angular Bézier
+
+Implementado em SpatialInteraction e SurveyOverlay. A criação herda a direção de partida, o fim usa a direção início–controle, e a edição usa as tangentes locais nas duas pontas, preferindo a continuação vizinha quando disponível. A direção da segunda ponta aponta para o controle. As guias de 45°, 90°, 135° e sentidos opostos usam retenção de 4°/22 px para entrar e 5°/28 px para sair. Um alinhamento de 180° não autoriza uma Bézier degenerada. Nó, eixo, interseções e referências simples continuam antes das sugestões angulares.
+
+SpatialChecks cobre quadrantes, as duas alças virtuais da mesma Bézier quadrática, retenção, liberação, ímã desligado e prioridades. Suíte do modelo e compilação externa com referências Unity passaram. Pendente em Play — começar numa rua oblíqua, marcar a alça perto de 45°, finalizar perto de 90°, selecionar a curva e arrastar a alça nos dois sentidos com e sem ímã. Conferir o T e o desfazer.
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |

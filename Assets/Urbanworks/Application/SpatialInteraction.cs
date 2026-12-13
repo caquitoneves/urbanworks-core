@@ -77,7 +77,7 @@ namespace Urbanworks.Application
                     Offer(path.At(path.ParameterAtDistance(path.Length*.5)),SpatialMatch.Midpoint);
                 for(int i=1;i<road.NodeIds.Count-1;i++)
                     if(Math.Abs(road.Elevation(i))<1e-6)Offer(road.Position(i),SpatialMatch.Passage);
-                if(q.Gesture==SpatialGesture.Line && JunctionLayout.Straight(path))
+                if((q.Gesture==SpatialGesture.Line || q.Gesture==SpatialGesture.CurveEnd) && JunctionLayout.Straight(path))
                 {
                     var u=path.TangentAt(0);
                     var relative=q.Anchor-path.Start;
@@ -184,6 +184,19 @@ namespace Urbanworks.Application
                             Guide=new AlignmentGuide(q.Road,mid,normal,90),Axis=chord};
                 }
             }
+            int fixedGuides=lines.Count;
+            Point startAxis=default,endAxis=default;
+            int second=lines.Count;
+            if(q.Gesture==SpatialGesture.Reshape && book.Road(q.Road) is PhysicalRoad shape)
+            {
+                // Os vetores apontam das pontas para a alça, no sentido do gesto.
+                if(!book.Continuation(shape.StartId,q.Road,out startAxis))startAxis=shape.Path.TangentAt(0);
+                if(!book.Continuation(shape.EndId,q.Road,out endAxis))endAxis=shape.Path.TangentAt(1)*-1;
+                lines.AddRange(AlignmentGuides.Lines(shape.Path.Start,startAxis));
+                second=lines.Count;
+                lines.AddRange(AlignmentGuides.Lines(shape.Path.End,endAxis));
+            }
+            bool bezier=handle || q.Gesture==SpatialGesture.CurveEnd;
             score=double.PositiveInfinity;
             for(int i=0;i<lines.Count;i++)
             {
@@ -192,7 +205,7 @@ namespace Urbanworks.Application
                 bool retained=previous.Guide is AlignmentGuide g && g.RoadId==line.RoadId &&
                     (line.Origin-g.Origin).Length<1e-6 && Math.Abs(line.Direction.Dot(g.Direction))>.99999;
                 // Em retas longas, poucos graus já deslocam a ponta por muitos pixels.
-                bool angular=q.Gesture==SpatialGesture.Line && (line.Angle==45 || line.Angle==90);
+                bool angular=bezier || (q.Gesture==SpatialGesture.Line && (line.Angle==45 || line.Angle==90));
                 int degrees=angular?(retained?5:4):(retained?4:3);
                 if(offset.Length<.001 || Math.Abs(offset.Dot(line.Direction.Left))>
                     offset.Length*Math.Sin(degrees*Math.PI/180))continue;
@@ -205,10 +218,12 @@ namespace Urbanworks.Application
                 foreach(var r in refs)
                     if(r.RoadId==line.RoadId)
                     {reference=r.Direction;foot=r.Foot;priority=r.Distance/120;break;}
-                bool tangent=i>=ordinary || (q.Gesture==SpatialGesture.CurveControl && q.Incoming.HasValue &&
+                if(i>=fixedGuides)reference=i<second?startAxis:endAxis;
+                bool tangent=(i>=ordinary && i<fixedGuides) || (q.Gesture==SpatialGesture.CurveControl && q.Incoming.HasValue &&
                     line.RoadId==0 && line.Angle==0 && offset.Dot(line.Direction)>0);
                 if(angular && line.RoadId==0 && q.Incoming.HasValue)priority=-3;
                 if(tangent){reference=line.Direction;priority=-3;}
+                if(bezier && !tangent)priority+=line.RoadId!=0 && line.Angle==0?0:32;
                 d+=priority-(retained?2:0);
                 if(d>=score)continue;
                 score=d;

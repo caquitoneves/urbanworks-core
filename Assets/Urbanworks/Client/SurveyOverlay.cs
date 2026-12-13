@@ -102,6 +102,8 @@ namespace Urbanworks.Client
                     default:activeSnapLabel=L("On road axis","No eixo da via");break;
                 }
             }
+            if(query.Gesture==SpatialGesture.Reshape && match==SpatialMatch.Direction && guideAxis.HasValue)
+                activeGuideLabel=Number(AngleDegrees(guideAxis.Value,hit.Position-guideAnchor))+"°";
             return hit.Position;
         }
 
