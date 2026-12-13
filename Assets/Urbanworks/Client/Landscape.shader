@@ -58,7 +58,7 @@ Shader "Urbanworks/Landscape"
                 }
                 else if(i.paint.x<-.5)
                 {
-                    rgb=i.paint.x<-2.5?float3(.97,1,1):i.paint.x<-1.5?float3(.57,.93,1):float3(.025,.62,.96);
+                    rgb=i.paint.x<-3.5?float3(.17,.55,.44):i.paint.x<-2.5?float3(.97,1,1):i.paint.x<-1.5?float3(.57,.93,1):float3(.025,.62,.96);
                     opacity=i.paint.x<-2.5?1:i.paint.x<-1.5?.81:.64;
                 }
                 else

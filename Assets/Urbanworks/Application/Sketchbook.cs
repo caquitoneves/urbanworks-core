@@ -26,6 +26,7 @@ namespace Urbanworks.Application
         {
             internal readonly Sketchbook Owner;
             internal JunctionLayout Proposed;
+            internal readonly IReadOnlyDictionary<long,Roundabout> OldRings,NewRings;
             public JunctionLayout PreviewLayout=>Proposed;
             public int Rebuilt {get;}
             public long BuildTicks {get;}
@@ -43,6 +44,7 @@ namespace Urbanworks.Application
             internal Change(Sketchbook owner,PhysicalRoad[] before,PhysicalRoad[] after,long next,
                 List<IReadOnlyList<JunctionLayout.Arm>> junctions,JunctionLayout layout)
             {
+                OldRings=owner.Layout.Rings;NewRings=layout.Rings;
                 Proposed=layout;Rebuilt=layout.Rebuilt;BuildTicks=layout.BuildTicks;
                 Owner=owner;Version=owner.Revision;Before=before;
                 Junctions=junctions.AsReadOnly();After=Array.AsReadOnly(after);NextNode=next;
@@ -299,7 +301,7 @@ namespace Urbanworks.Application
             if(forward && change.Proposed!=null)Layout=change.Proposed;
             else
             {
-                if(!JunctionLayout.TryPlan(roads,out var restored,out string error,profiles,Layout))
+                if(!JunctionLayout.TryPlan(roads,out var restored,out string error,profiles,Layout,null,forward?change.NewRings:change.OldRings))
                     throw new InvalidOperationException(error);
                 Layout=restored;
             }

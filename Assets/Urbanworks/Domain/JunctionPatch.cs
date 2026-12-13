@@ -13,7 +13,7 @@ namespace Urbanworks.Domain
 
     // O setor de entrada mantém as bandas do perfil até a boca interna.
     // O espaço comum não estabelece movimentos nem travessias operacionais.
-    public sealed class JunctionPatch
+    public sealed partial class JunctionPatch
     {
         public readonly struct Vertex
         {
@@ -76,7 +76,7 @@ namespace Urbanworks.Domain
             return new Vertex(p,path.HeightAt(station));
         }
 
-        private (Side right,Side left,Point first,Point last) Mouth(Arm arm,Band[] bands)
+        private (Side right,Side left,Point first,Point last) Mouth(Arm arm,Band[] bands,bool radial=false)
         {
             var road=arm.Road;
             double outer=arm.Station;
@@ -95,7 +95,7 @@ namespace Urbanworks.Domain
                 Triangle(a,c,d,band.kind,road.Id,index);
                 if(i==0 && band.kind=="Sidewalk")right=new Side(d,a);
                 else if(i==bands.Length-1 && band.kind=="Sidewalk")left=new Side(a,d);
-                else Triangle(center,a,d);
+                else if(!radial)Triangle(center,a,d);
                 if(i==bands.Length-1 && band.kind!="Sidewalk")left=new Side(d,d);
                 a=d;b=c;
             }

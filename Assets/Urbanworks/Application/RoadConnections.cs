@@ -170,14 +170,14 @@ namespace Urbanworks.Application
         }
 
         private Change CheckedChange(PhysicalRoad[] before,PhysicalRoad[] after,long next,out string error,long firstNew,out SpatialDiagnostic? diagnostic,
-            PhysicalRoad[] removed=null)
+            PhysicalRoad[] removed=null,IReadOnlyDictionary<long,Roundabout> rings=null)
         {
             diagnostic=null;
             var plan=new List<PhysicalRoad>(roads);
             for(int i=0;i<before.Length;i++)plan[slots[before[i].Id]]=after[i];
             for(int i=before.Length;i<after.Length;i++)plan.Add(after[i]);
             if(removed!=null)foreach(var road in removed)plan.Remove(road);
-            if(!JunctionLayout.TryPlan(plan,out var layout,out error,out diagnostic,profiles,Layout))return null;
+            if(!JunctionLayout.TryPlan(plan,out var layout,out error,out diagnostic,profiles,Layout,null,rings))return null;
             var footprints=new RoadFootprint(layout);
             foreach(var edited in after)
                 foreach(var other in plan)

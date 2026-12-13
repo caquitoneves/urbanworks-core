@@ -19,6 +19,13 @@ O laboratório usa o renderizador embutido e uma interface provisória. O catál
 - Na seleção individual, arraste a alça para ajustar uma curva. Para substituir o perfil, escolha o destino no catálogo de vias, saia do desenho e selecione a via. **Aplicar** exibe a largura do perfil ativo. **Remover** se refere ao eixo identificado pelo número no cartão. Confira a prévia antes de confirmar.
 - Em uma junção com três ou mais braços, cada acesso compatível recebe uma faixa automática. Clique no nó para consultar a quantidade. Consulte a [Etapa E](docs/plano-operacional-de-desenvolvimento.md#etapa-e) para critérios, testes e limites.
 
+### Rotatórias
+
+1. Desenhe um X com braços longos. Abra **Rotatória / Roundabout** na barra inferior e clique no cruzamento. Alternativamente, marque um centro no terreno e depois de fixar o raio clique em pelo menos três pontas livres de ruas distintas.
+2. Mova o cursor e clique para fixar o raio. Clique em **R** para ajustar de novo. Os pares de botões ao lado ajustam o número de faixas e a largura individual em metros.
+3. Arraste os pontos de acesso. **Guias** alterna o encaixe angular. Se o contorno ficar vermelho, confira o diagnóstico, ajuste o raio ou separe os acessos. Confirme ou cancele.
+4. Reabra a ferramenta e clique na rotatória para editá-la ou restaurar a junção convencional. Confira desfazer, refazer e reabertura. Redes com rotatórias exigem o leitor UWR2 desta versão. [Escopo e capturas](docs/plano-operacional-de-desenvolvimento.md#pós-e--b--rotatórias-paramétricas).
+
 ## Escopo real
 
 - [Domínio](Assets/Urbanworks/Domain) calcula a curva, amostra o eixo e deriva bordas da tangente analítica em metros. A tolerância de 2,5 cm limita a aproximação do eixo por cordas. O comprimento é integrado ao longo da curva. Os anéis intermediários representam divisões de igual comprimento, com IDs internos de passagem. O teste de curvatura detecta o dobramento local da borda interna. Propostas verificam sobreposição de seções, conflitos de nível e conexões comprovados pelo modelo; os diagnósticos são transitórios e localizados.

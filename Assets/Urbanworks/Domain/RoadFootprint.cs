@@ -115,6 +115,54 @@ namespace Urbanworks.Domain
             return Math.Abs(area2)>Epsilon*perimeter;
         }
 
+        private static Bounds Envelope(JunctionPatch patch)
+        {
+            var lo=patch.Contour[0];var hi=lo;
+            foreach(var p in patch.Contour)
+            {
+                lo=new Point(Math.Min(lo.X,p.X),Math.Min(lo.Z,p.Z));
+                hi=new Point(Math.Max(hi.X,p.X),Math.Max(hi.Z,p.Z));
+            }
+            return new Bounds(lo,hi,lo,hi);
+        }
+
+        internal bool RingConflict(IReadOnlyList<PhysicalRoad> roads,out SpatialDiagnostic? diagnostic)
+        {
+            diagnostic=null;
+            foreach(var id in layout.Rings.Keys)
+            {
+                var group=layout.ArmsAt(id);
+                var patch=group[0].Patch;
+                // Descarte por contorno antes de testar os triângulos do anel.
+                var extent=Envelope(patch);
+                var nearby=new List<PhysicalRoad>();
+                foreach(var road in roads)
+                    if(extent.Meets(Bounds.Of(road.Path)))nearby.Add(road);
+                var neighbors=new List<Cell>();
+                foreach(var other in layout.Nodes)
+                {
+                    var neighbor=other.Value[0].Patch;
+                    if(other.Key==id || neighbor==null || !extent.Meets(Envelope(neighbor)))continue;
+                    foreach(var tri in neighbor.Faces)
+                        neighbors.Add(new Cell(tri.A.P,tri.B.P,tri.C.P,tri.C.P));
+                }
+                foreach(var face in patch.Faces)
+                {
+                    var a=new Cell(face.A.P,face.B.P,face.C.P,face.C.P);
+                    foreach(var road in nearby)
+                    {
+                        foreach(var b in Cells(road))
+                            if(a.Box.Meets(b.Box) && Clip(a,b,out var p))
+                            {diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.FootprintOverlap,p,id,road.Id);return true;}
+                    }
+                    foreach(var b in neighbors)
+                        if(a.Box.Meets(b.Box) && Clip(a,b,out var p))
+                        {diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.FootprintOverlap,p,id);return true;}
+                }
+            }
+            return false;
+        }
+
         public bool Intersects(PhysicalRoad first,PhysicalRoad second,out SpatialDiagnostic diagnostic)
         {
             diagnostic=default;

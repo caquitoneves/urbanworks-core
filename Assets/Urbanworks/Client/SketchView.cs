@@ -136,6 +136,7 @@ namespace Urbanworks.Client
             var ev=Event.current;
             if(ev.type==EventType.Repaint)BeginPills();
             var mouse=ev.mousePosition;
+            if(ringTool){RingInput(ev,mouse);return;}
             if(frozen)
             {
                 bool reviewPanel=new Rect(Screen.width*.5f-156,14,312,52).Contains(mouse);
@@ -148,6 +149,7 @@ namespace Urbanworks.Client
             DrawSelection();
             if(ev.type==EventType.KeyDown && ev.keyCode==KeyCode.Escape && !drawing && !selected.IsEmpty){ClearSelection();ev.Use();}
             bool blocked=DrawHud(mouse) || outside;
+            if(ringTool)return;
             if(displaced && ev.type==EventType.Repaint)CrossingFeedback();
             if(frozen)return;
             hideDraft=drawing && (blocked || moving || rotating || orbitMode);
@@ -222,7 +224,7 @@ namespace Urbanworks.Client
         // Os atalhos e o catálogo compartilham a mesma seleção de perfil.
 
         private void ResetDraft(){ diagnostic=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear();ClearGuideState();ResetInteraction(); }
-        public bool CanTransfer => profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen && !groupDown;
+        public bool CanTransfer => !ringTool && profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen && !groupDown;
 
         public byte[] SaveNetwork()
         {

@@ -58,13 +58,15 @@ namespace Urbanworks.Domain
         public static bool Straight(Alignment path)=>
             Math.Abs((path.End-path.Start).Dot(path.TangentAt(0).Left))<1e-7;
 
+        public IReadOnlyDictionary<long,Roundabout> Rings {get;private set;}
+        public Roundabout CircleAt(long node)=>Rings.TryGetValue(node,out var ring)?ring:null;
         public int Rebuilt {get;private set;}
         public long BuildTicks {get;private set;}
         public IEnumerable<KeyValuePair<long,List<Arm>>> Nodes=>groups;
 
         private bool Reuse(long node,List<Arm> arms,JunctionLayout previous)
         {
-            if(previous==null || !previous.groups.TryGetValue(node,out var old) || old.Count!=arms.Count)return false;
+            if(previous==null || CircleAt(node)!=previous.CircleAt(node) || !previous.groups.TryGetValue(node,out var old) || old.Count!=arms.Count)return false;
             foreach(var a in arms)
                 if(!previous.ends.TryGetValue((a.Road.Id,a.Start),out var cached) || cached.Road!=a.Road)return false;
             groups[node]=old;
@@ -97,15 +99,19 @@ namespace Urbanworks.Domain
         }
 
         public static bool TryPlan(IReadOnlyList<PhysicalRoad> roads,out JunctionLayout layout,out string error,
-            IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null,CrosswalkProfile rules=null)
-            =>TryPlan(roads,out layout,out error,out _,profiles,previous,rules);
+            IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null,CrosswalkProfile rules=null,IReadOnlyDictionary<long,Roundabout> rings=null)
+            =>TryPlan(roads,out layout,out error,out _,profiles,previous,rules,rings);
 
         public static bool TryPlan(IReadOnlyList<PhysicalRoad> roads,out JunctionLayout layout,out string error,
-            out SpatialDiagnostic? diagnostic,IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null,CrosswalkProfile rules=null)
+            out SpatialDiagnostic? diagnostic,IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null,CrosswalkProfile rules=null,IReadOnlyDictionary<long,Roundabout> rings=null)
         {
             layout=null;error="";diagnostic=null;
             var plan=new JunctionLayout{Rules=rules??previous?.Rules??CrosswalkProfile.Default};
+            plan.Rings=rings??previous?.Rings??new Dictionary<long,Roundabout>();
             foreach(var road in roads){plan.Add(road,true);plan.Add(road,false);}
+            foreach(var id in plan.Rings.Keys)
+                if(!plan.groups.TryGetValue(id,out var joint) || joint.Count<3)
+                {error="Mantenha três acessos ou remova a rotatória primeiro.";return false;}
             var timer=System.Diagnostics.Stopwatch.StartNew();
             foreach(long node in new List<long>(plan.groups.Keys))
             {
@@ -131,6 +137,16 @@ namespace Urbanworks.Domain
                 if(arms.Count<2)continue;
                 plan.Rebuilt++;
                 arms.Sort((a,b)=>a.Angle.CompareTo(b.Angle));
+                if(plan.CircleAt(node) is Roundabout circle)
+                {
+                    if(!JunctionPatch.Circle(arms,circle,out var disk,out error))
+                    {
+                        diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.InvalidJunction,arms[0].Origin,node);
+                        return false;
+                    }
+                    foreach(var arm in arms)arm.Patch=disk;
+                    continue;
+                }
                 for(int i=0;i<arms.Count;i++)
                 {
                     var a=arms[i];var b=arms[(i+1)%arms.Count];
@@ -192,6 +208,8 @@ namespace Urbanworks.Domain
                     return false;
                 }
             foreach(var road in roads)plan.PlanCrossings(road,previous);
+            if(plan.Rings.Count>0 && new RoadFootprint(plan).RingConflict(roads,out diagnostic))
+            {error="A rotatória invade outra superfície. Reduza o raio ou afaste as vias.";return false;}
             plan.BuildTicks=timer.ElapsedTicks;
             layout=plan;
             return true;

@@ -57,6 +57,18 @@ namespace Urbanworks.Client
             if(portuguese)return value;
             switch(value)
             {
+                case "Aumente o raio ou reduza a largura da pista circular.":return "Increase the radius or narrow the ring.";
+                case "Rotatória disponível apenas em vias no plano de referência.":return "Roundabouts require level roads at ground height.";
+                case "Escolha uma via sem barreira central.":return "Choose a road without a central barrier.";
+                case "Acesso curto. Reduza o raio ou afaste a próxima junção.":return "Short approach. Reduce radius or move the next junction farther away.";
+                case "Acesso incompatível. Aumente o raio ou suavize a curva de chegada.":return "Increase the radius or ease the approach curve.";
+                case "Acessos próximos demais. Aumente o raio ou separe as entradas.":return "Approaches too close. Increase radius or spread them apart.";
+                case "Suavize a curva de acesso.":return "Ease the approach curve.";
+                case "Transição invertida. Altere o raio ou o ângulo dos braços.":return "Inverted transition. Change the radius or approach angles.";
+                case "Mantenha três acessos ou remova a rotatória primeiro.":return "Keep three approaches or remove the roundabout first.";
+                case "A rotatória invade outra superfície. Reduza o raio ou afaste as vias.":return "Overlap. Reduce the radius or move the roads apart.";
+                case "O acesso criaria outro cruzamento. Reposicione a entrada.":return "This approach would create another crossing. Move the entrance.";
+                case "Escolha um nó ou pelo menos três pontas livres.":return "Choose a junction or at least three distinct free ends.";
                 case "Ponta indisponível":return "Choose a new endpoint position";
                 case "O movimento criaria outro cruzamento":return "Moving this node would create another crossing";
                 case "Espaço insuficiente entre esquinas":return "Not enough room between junctions";
@@ -188,9 +200,8 @@ namespace Urbanworks.Client
             bool blocked=CameraPanel(mouse)||top.Contains(mouse)||language.Contains(mouse);
             blocked|=SelectionCard(mouse);
             float y=height-60;
-            float size=drawing?796:286;
+            float size=drawing?796:398;
             var dock=new Rect((width-size)/2,y-7,size,54);
-            if(drawing || book.Count>0 || book.CanRedo)
             {
                 GUI.Box(dock,GUIContent.none,caption);
                 blocked|=dock.Contains(mouse);
@@ -200,8 +211,7 @@ namespace Urbanworks.Client
                     Item(new Rect(x,y,96,40),"Road",L("Roads","Vias"),true,true,true);
                     Future(x+99,y,"LotsZoning",L("Lots & Zoning","Lotes e zoneamento"));
                     Future(x+142,y,"Transit",L("Transit","Transporte coletivo"));
-                    Future(x+185,y,"Utilities",L("Utilities","Redes de serviço"));
-                    Future(x+228,y,"Landscape",L("Landscape","Paisagismo"));
+                    if(Item(new Rect(x+185,y,86,40),null,L("Roundabout","Rotatória"),false,true,true)){BeginCircle();return true;}
                     if(Item(new Rect(x+275,y,40,40),"Plus",L("Road catalog","Catálogo de vias"),catalogOpen))
                         catalogOpen=!catalogOpen;
                     for(int i=0;i<shortcuts.Count;i++)
@@ -224,6 +234,7 @@ namespace Urbanworks.Client
                 }
                 if(!drawing)
                 {
+                    if(Item(new Rect(x+178,y,104,40),null,L("Roundabout","Rotatória"),false,!groupDown,true)){BeginCircle();return true;}
                     string label=multi?L("Group ","Grupo ")+GroupCount:L("Multi-select","Seleção múltipla");
                     if(Item(new Rect(x,y,174,40),null,label,multi,true,true))
                     {

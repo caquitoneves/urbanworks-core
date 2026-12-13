@@ -50,6 +50,7 @@ static class StageEChecks
     {
         const string local="local-mao-dupla";
         Inspect(tee.Layout,3);Inspect(x.Layout,4);Inspect(y.Layout,3);Inspect(ob.Layout,4);
+        CircleChecks.Run(catalog,add,tee,x,y,ob);
         var curved=Inspect(arc.Layout,3);
         long curve=arc.Pick(new Point(6,-45),1).RoadId;
         Test(arc.Commit(arc.Reshape(curve,new Point(-5,-45),out var why)) && Inspect(arc.Layout,3)!=curved,"editar curva "+why);

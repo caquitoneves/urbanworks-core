@@ -368,6 +368,20 @@ Implementado em SpatialInteraction e SurveyOverlay. A criação herda a direçã
 
 SpatialChecks cobre quadrantes, as duas alças virtuais da mesma Bézier quadrática, retenção, liberação, ímã desligado e prioridades. Suíte do modelo e compilação externa com referências Unity passaram. Pendente em Play — começar numa rua oblíqua, marcar a alça perto de 45°, finalizar perto de 90°, selecionar a curva e arrastar a alça nos dois sentidos com e sem ímã. Conferir o T e o desfazer.
 
+## Pós-E · B — Rotatórias paramétricas
+
+O centro é o nó da junção. O domínio conserva o raio de referência no meio da pista e deriva os limites a meia largura para cada lado. A largura é o número de faixas vezes a largura de cada uma. A ilha ocupa o disco interno. A malha subdivide os arcos e liga as bordas por concordâncias tangentes. Cada acesso conserva o perfil até a boca. A validação recusa inversões, áreas inconsistentes, sobreposição e espaço insuficiente.
+
+[EditRing](../Assets/Urbanworks/Application/RoundaboutEdit.cs) usa a mesma transação das vias. Ao conectar pontas livres, as vias passam a compartilhar o nó central, preservando os IDs viários. Desfazer restaura as pontas. Arrastar um acesso altera a tangente da Bézier quadrática, o que pode mudar a curva até a outra extremidade. As guias sugerem múltiplos de 45° em relação ao eixo global ou aos demais braços. A confirmação exige três ou mais vias distintas. Para remover o anel mantendo as vias, use **Restaurar junção** e confirme.
+
+**Compatibilidade.** Redes sem rotatórias continuam em UWR1. UWR2 acrescenta a tabela de nós com raio, contagem e largura de faixa, coberta pelo SHA-256. O leitor atual aceita os dois formatos. Leitores antigos só abrem UWR1. A orientação resulta dos eixos já persistidos. O histórico de edição continua restrito à sessão.
+
+**Escopo.** Plano de referência com greide zero, sem barreira central. Uma a oito faixas são admitidas pela ferramenta, sujeitas à geometria. Não há simulação de circulação no anel. O teste em rede de grande porte permanece pendente.
+
+**Verificação.** [CircleChecks](../Tools/Urbanworks.Model.Checks/CircleChecks.cs) e suíte completa do modelo passaram, incluindo área, raios, larguras, interferência com rua vizinha, acessos, movimento, cancelamento, histórico e reabertura. Compilação externa com referências Unity sem erros ou avisos. Player Windows isolado com cinco cenários e eventos sintéticos de centro e raio, arraste com guia no X e cancelamento da prévia. Os gestos foram injetados sem o painel. A validação manual no Play permanece pendente.
+
+Capturas de superfície do Player sem HUD — [avenida](evidencias/rotatorias/avenida.png), [quatro acessos](evidencias/rotatorias/quatro-acessos.png), [oito acessos](evidencias/rotatorias/oito-acessos.png), [curva em perspectiva](evidencias/rotatorias/curva.png) e [prévia](evidencias/rotatorias/previa.png).
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |

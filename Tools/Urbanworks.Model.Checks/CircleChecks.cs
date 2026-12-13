@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Urbanworks.Domain;
+using Urbanworks.Application;
+
+static class CircleChecks
+{
+    static void Check(bool ok,string name)
+    {
+        if(!ok)throw new Exception("Rotatória · "+name);
+    }
+    public static void Run(Dictionary<string,Band[]> catalog,Action<Sketchbook,string,double,double,double,double,Point?> add,
+        params Sketchbook[] examples)
+    {
+        const string local="local-mao-dupla";
+        void Verify(Sketchbook book,double radius,int lanes)
+        {
+            var city=Sketchbook.Open(book.Save(),catalog);
+            var id=city.Pick(default,1).NodeId;
+            var ring=new Roundabout(radius,lanes,3.5);
+            var old=city.Save();
+            var p=city.EditRing(id,default,ring,null,null,out string why);
+            Check(p!=null,"prévia "+city.Count+" braços R"+radius+" "+why);
+            Check(old.SequenceEqual(city.Save()),"descarte");
+            var patch=p.PreviewLayout.ArmsAt(id)[0].Patch;
+            double area=0;
+            for(int i=0;i<patch.Contour.Count;i++)
+            {
+                var a=patch.Contour[i];var b=patch.Contour[(i+1)%patch.Contour.Count];
+                area+=a.Left.Dot(b)*.5;
+            }
+            Check(Math.Abs(area-patch.Area)<.00001,"área fechada "+area+" / "+patch.Area);
+            foreach(var arm in p.PreviewLayout.ArmsAt(id))
+            {
+                var cut=JunctionLayout.Section(arm.Road.Path,arm.Station);
+                Check(Math.Abs((cut.left-cut.right).Length-arm.Road.Path.Width)<1e-8,"largura");
+            }
+            for(int i=0;i<360;i++)
+            {
+                var center=new Point(-17,82);
+                var inner=ring.At(center,i*.01,ring.Inner);var outer=ring.At(center,i*.01,ring.Outer);
+                Check(Math.Abs((outer-inner).Length-lanes*3.5)<1e-8 && Math.Abs((inner-center).Length-ring.Inner)<1e-8,"raios");
+            }
+            Check(city.Commit(p),"confirmar");
+            var bytes=city.Save();
+            Check(bytes[3]=='2' && Sketchbook.Open(bytes,catalog).Save().SequenceEqual(bytes),"reabrir");
+            city.Undo();Check(city.Save().SequenceEqual(old),"undo");
+            city.Redo();Check(city.Save().SequenceEqual(bytes),"redo");
+            Check(city.EditRing(id,default,new Roundabout(2,3),null,null,out _)==null,"ilha inválida");
+            Check(city.EditRing(id,default,new Roundabout(120),null,null,out _)==null,"acesso curto");
+            Check(city.Commit(city.EditRing(id,default,null,null,null,out _)) && city.Save()[3]=='1',"restaurar UWR1");
+        }
+        foreach(var book in examples)Verify(book,30,2);
+        var eight=new Sketchbook(catalog);
+        for(int i=0;i<8;i++)add(eight,local,0,0,110*Math.Cos(i*Math.PI/4),110*Math.Sin(i*Math.PI/4),null);
+        Verify(eight,26,1);
+        Check(eight.EditRing(eight[0].StartId,default,new Roundabout(8),null,null,out _)==null,"sobreposição");
+        var curved=new Sketchbook(catalog);
+        add(curved,local,-110,0,0,0,null);add(curved,local,0,0,110,0,null);
+        add(curved,local,0,0,0,110,new Point(4,55));
+        Verify(curved,17,1);
+        var blocked=new Sketchbook(catalog);
+        add(blocked,local,-110,0,110,0,null);add(blocked,local,0,-110,0,0,null);
+        add(blocked,local,-14,23,14,23,null);
+        var junction=blocked.Pick(default,1).NodeId;
+        Check(blocked.EditRing(junction,default,new Roundabout(19),null,null,out _)==null,"rua dentro do anel");
+        Check(blocked.EditRing(junction,default,new Roundabout(12),null,null,out var whyClear)!=null,"rua fora do anel "+whyClear);
+        var free=new Sketchbook(catalog);
+        add(free,local,-110,0,-44,0,null);add(free,local,45,0,110,0,null);add(free,local,0,110,0,43,null);
+        long[] tips={free[0].EndId,free[1].StartId,free[2].EndId};
+        Check(free.Commit(free.EditRing(0,default,new Roundabout(18),tips,null,out var msg)),"pontas livres "+msg);
+        var node=free[0].EndId;
+        Check(free.Commit(free.EditRing(node,default,new Roundabout(19),null,
+            new Dictionary<long,double>{{free[1].Id,.05}},out msg)),"ajuste de acesso "+msg);
+        var saved=free.Save();
+        var reopened=Sketchbook.Open(saved,catalog);
+        Check(reopened.Layout.CircleAt(node).Radius==19 && reopened.Pick(default,1).NodeId==node,"seleção e raio");
+        Check(reopened.Commit(reopened.Move(node,new Point(1,1),out msg)) && reopened.Layout.CircleAt(node).Radius==19,"mover centro "+msg);
+        reopened.Undo();Check(saved.SequenceEqual(reopened.Save()),"repor centro");
+        free.Undo();free.Undo();Check(free.Degree(tips[0])==1 && free.Layout.Rings.Count==0,"restaurar pontas");
+        Console.WriteLine("Rotatórias · geometria, acessos e persistência verificados");
+    }
+}

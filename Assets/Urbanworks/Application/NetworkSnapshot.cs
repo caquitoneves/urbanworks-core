@@ -10,6 +10,7 @@ namespace Urbanworks.Application
     public sealed partial class Sketchbook
     {
         private const int Magic=0x31525755; // UWR1, little endian
+        private const int RingMagic=0x32525755; // UWR2
         public const int MaxFileBytes=64*1024*1024;
         private const int ChecksumBytes=32;
 
@@ -19,7 +20,7 @@ namespace Urbanworks.Application
         {
             using var stream=new MemoryStream();
             using var w=new BinaryWriter(stream,Encoding.UTF8,true);
-            w.Write(Magic);
+            w.Write(Layout.Rings.Count==0?Magic:RingMagic);
             w.Write(nextRoad);w.Write(nextNode);w.Write(roads.Count);
             void WritePoint(Point p){w.Write(p.X);w.Write(p.Z);}
             foreach(var road in roads)
@@ -33,6 +34,16 @@ namespace Urbanworks.Application
                 w.Write(path.Grade.StartSlope);w.Write(path.Grade.EndSlope);
                 w.Write(road.NodeIds.Count);
                 foreach(long id in road.NodeIds)w.Write(id);
+                if(stream.Length>MaxFileBytes-ChecksumBytes)throw new InvalidDataException("Rede muito grande.");
+            }
+            if(Layout.Rings.Count!=0)
+            {
+                w.Write(Layout.Rings.Count);
+                foreach(long node in new SortedSet<long>(Layout.Rings.Keys))
+                {
+                    var ring=Layout.CircleAt(node);
+                    w.Write(node);w.Write(ring.Radius);w.Write(ring.Lanes);w.Write(ring.LaneWidth);
+                }
                 if(stream.Length>MaxFileBytes-ChecksumBytes)throw new InvalidDataException("Rede muito grande.");
             }
             w.Flush();
@@ -53,7 +64,8 @@ namespace Urbanworks.Application
                 if(bytes[size+i]!=digest[i])throw new InvalidDataException("Arquivo incompleto ou alterado.");
             using var stream=new MemoryStream(bytes,0,size,false);
             using var r=new BinaryReader(stream,new UTF8Encoding(false,true));
-            if(r.ReadInt32()!=Magic)throw new InvalidDataException("Versão de rede desconhecida.");
+            int format=r.ReadInt32();
+            if(format!=Magic && format!=RingMagic)throw new InvalidDataException("Versão de rede desconhecida.");
             var city=new Sketchbook(catalog,crossings) { nextRoad=r.ReadInt64(),nextNode=r.ReadInt64() };
             int count=r.ReadInt32();
             if(count<0 || count>size/100 || city.nextRoad<=0 || city.nextNode<=0 ||
@@ -104,8 +116,22 @@ namespace Urbanworks.Application
                 city.roads.Add(road);
                 city.Link(road);
             }
+            var rings=new Dictionary<long,Roundabout>();
+            if(format==RingMagic)
+            {
+                if(size-stream.Position<4)throw new InvalidDataException("Rotatórias ausentes.");
+                int n=r.ReadInt32();
+                if(n<1 || n>city.ends.Count || size-stream.Position!=n*28L)
+                    throw new InvalidDataException("Contagem de rotatórias inválida.");
+                for(int i=0;i<n;i++)
+                {
+                    long node=r.ReadInt64();
+                    var ring=new Roundabout(r.ReadDouble(),r.ReadInt32(),r.ReadDouble());
+                    if(!ring.Valid || !rings.TryAdd(node,ring))throw new InvalidDataException("Rotatória inválida ou duplicada.");
+                }
+            }
             if(stream.Position!=size)throw new InvalidDataException("Conteúdo inesperado.");
-            if(!JunctionLayout.TryPlan(city.roads,out var layout,out string issue,city.profiles,null,crossings))
+            if(!JunctionLayout.TryPlan(city.roads,out var layout,out string issue,city.profiles,null,crossings,rings))
                 throw new InvalidDataException(issue);
             city.Layout=layout;
             return city;

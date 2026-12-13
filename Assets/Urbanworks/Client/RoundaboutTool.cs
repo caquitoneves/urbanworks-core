@@ -1,0 +1,218 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Urbanworks.Application;
+using Urbanworks.Domain;
+
+namespace Urbanworks.Client
+{
+    public sealed partial class SketchView
+    {
+        private bool ringTool,ringPlaced,ringLocked,restoreJunction;
+        private long ringNode,ringDrag;
+        private Point ringCenter;
+        private Roundabout ringSpec;
+        private readonly HashSet<long> ringTips=new HashSet<long>();
+        private readonly Dictionary<long,double> ringAngles=new Dictionary<long,double>();
+        private readonly SortedDictionary<long,double> ringArms=new SortedDictionary<long,double>();
+        private bool RingInvalid=>ringPlaced && (!ringSpec.Valid || (proposal==null && ringArms.Count>=3));
+
+        private void BeginCircle()
+        {
+            ClearSelection();ClearGroup();ResetDraft();
+            drawing=orbitMode=catalogOpen=hideDraft=false;
+            ringTool=true;
+            ringPlaced=ringLocked=restoreJunction=false;
+            ringNode=ringDrag=0;
+            ringTips.Clear();ringAngles.Clear();ringArms.Clear();
+            ringSpec=new Roundabout(20);
+        }
+
+        private void EndCircle(bool apply)
+        {
+            if(apply && !book.Commit(proposal))return;
+            ringTool=false;
+            ringDrag=0;
+            ResetDraft();
+            if(apply)Bake();
+        }
+
+        private void PreviewCircle()
+        {
+            ringArms.Clear();
+            void Include(long node)
+            {
+                foreach(var arm in book.Layout.ArmsAt(node))
+                {
+                    long id=arm.Road.Id;
+                    double angle=arm.Angle;
+                    if(node!=ringNode && arm.Road.MoveEndpoint(node,ringCenter,out var path,out _))
+                    {
+                        var dir=path.TangentAt(arm.Start?0:1)*(arm.Start?1:-1);
+                        angle=Math.Atan2(dir.Z,dir.X);
+                    }
+                    ringArms[id]=ringAngles.TryGetValue(id,out double adjusted)?adjusted:angle;
+                }
+            }
+            if(ringNode!=0)Include(ringNode);
+            foreach(long tip in ringTips)Include(tip);
+            proposal=restoreJunction?book.EditRing(ringNode,ringCenter,null,null,null,out message):
+                book.EditRing(ringNode,ringCenter,ringSpec,ringTips,ringAngles,out message);
+            RenderProposal();
+        }
+
+        private void RotateEntry(Point target)
+        {
+            var delta=target-ringCenter;
+            if(delta.Length<.01)return;
+            double raw=Math.Atan2(delta.Z,delta.X),angle=raw;
+            double best=4*Math.PI/180;
+            void Compare(Point axis)
+            {
+                foreach(var line in AlignmentGuides.Lines(ringCenter,axis))
+                {
+                    var d=line.Direction;
+                    double offset=Math.IEEERemainder(Math.Atan2(d.Z,d.X)-raw,Math.PI);
+                    if(Math.Abs(offset)>best)continue;
+                    best=Math.Abs(offset);angle=raw+offset;
+                }
+            }
+            if(magnet)
+            {
+                Compare(new Point(1,0));
+                foreach(var arm in ringArms)
+                    if(arm.Key!=ringDrag)Compare(new Point(Math.Cos(arm.Value),Math.Sin(arm.Value)));
+            }
+            ringAngles[ringDrag]=angle;
+            PreviewCircle();
+        }
+
+        private bool RingPanel(Vector2 mouse)
+        {
+            float w=Math.Min(668,Screen.width-12),x=(Screen.width-w)*.5f,y=Screen.height-118;
+            var panel=new Rect(x,y,w,112);
+            GUI.Box(panel,GUIContent.none,caption);
+            Rect Cell(float left,float top,float width)=>new Rect(x+left*w/668,y+top,width*w/668,32);
+            bool Button(float left,float top,float size,string label,bool on=false,bool enabled=true)=>
+                Item(Cell(left,top,size),null,label,on,enabled,true);
+            var r=ringSpec;
+            string hint=restoreJunction?L("Restore standard junction?","Restaurar junção convencional?"):
+                !ringPlaced?L("Click a junction or place the center","Clique numa junção ou defina o centro"):
+                !ringLocked?L("Move to set radius and click to lock","Mova para ajustar o raio e clique para fixar"):
+                L("Click free ends · Drag access points","Clique em pontas livres · Arraste os acessos");
+            if(RingInvalid)hint=!r.Valid?L("Increase radius or narrow the ring","Aumente o raio ou reduza a largura"):LocalMessage(message);
+            GUI.Label(Cell(6,2,656),hint,normal);
+            if(Button(6,37,122,"R  "+Meters(r.Radius),!ringLocked,ringPlaced && !restoreJunction))ringLocked=false;
+            int lanes=r.Lanes;
+            double width=r.LaneWidth;
+            if(Button(132,37,32,"−",false,lanes>1 && !restoreJunction))lanes--;
+            GUI.Label(Cell(166,37,85),lanes+(lanes==1?L(" lane"," faixa"):L(" lanes"," faixas")),normal);
+            if(Button(253,37,32,"+",false,lanes<8 && !restoreJunction))lanes++;
+            if(Button(291,37,32,"−",false,width>.5 && !restoreJunction))width-=.25;
+            GUI.Label(Cell(325,37,88),width.ToString("0.##")+" m",normal);
+            if(Button(415,37,32,"+",false,!restoreJunction))width+=.25;
+            if(Button(453,37,88,L("Guides","Guias"),magnet))magnet=!magnet;
+            if(Button(547,37,115,L("Reset angles","Zerar ângulos"),false,ringAngles.Count>0 && !restoreJunction))
+            {ringAngles.Clear();PreviewCircle();}
+            if(lanes!=r.Lanes || width!=r.LaneWidth)
+            {
+                ringSpec=new Roundabout(r.Radius,lanes,width);
+                if(ringPlaced)PreviewCircle();
+            }
+            if(Button(6,74,122,L("New center","Novo centro"))){BeginCircle();return true;}
+            if(Button(132,74,154,L("Restore junction","Restaurar junção"),restoreJunction,book.Layout.CircleAt(ringNode)!=null))
+            {restoreJunction=!restoreJunction;ringLocked=true;PreviewCircle();}
+            GUI.Label(Cell(290,74,126),ringArms.Count+L(" accesses"," acessos"),normal);
+            if(Button(420,74,108,L("Cancel","Cancelar"))){EndCircle(false);return true;}
+            if(Button(533,74,129,L("Confirm","Confirmar"),true,ringLocked && proposal!=null)){EndCircle(true);return true;}
+            return panel.Contains(mouse);
+        }
+
+        private void RingInput(Event ev,Vector2 mouse)
+        {
+            bool blocked=RingPanel(mouse) || mouse.x<0 || mouse.y<0 || mouse.x>=Screen.width || mouse.y>=Screen.height;
+            if(!ringTool)return;
+            if(ev.type==EventType.MouseUp && ev.button==0)ringDrag=0;
+            if(cameraButton>=0 || ev.type==EventType.ScrollWheel || ev.button!=0)
+            {if(CameraGesture(ev,mouse,blocked))return;}
+            if(restoreJunction || (ev.type!=EventType.MouseDown && ev.type!=EventType.MouseDrag && ev.type!=EventType.Repaint))return;
+            var world=Project(mouse);
+            bool click=!blocked && ev.type==EventType.MouseDown && ev.button==0;
+            if(ringDrag!=0 && ev.type==EventType.MouseDrag && !blocked){RotateEntry(world);ev.Use();return;}
+            long node=blocked?0:book.Pick(world,PixelRadius(mouse,14)).NodeId;
+            if(!ringPlaced)
+            {
+                if(blocked)return;
+                bool found=book.Degree(node)>1 && book.Layout.ArmsAt(node)!=null;
+                var center=found?book.Layout.ArmsAt(node)[0].Origin:world;
+                if(click)
+                {
+                    ringNode=found?node:0;ringCenter=center;ringPlaced=true;
+                    var saved=book.Layout.CircleAt(ringNode);
+                    if(saved!=null){ringSpec=saved;ringLocked=true;}
+                    PreviewCircle();ev.Use();
+                }
+                else if(ev.type==EventType.Repaint)Marker(center,24,Cyan);
+                return;
+            }
+            if(!ringLocked && !blocked)
+            {
+                double radius=Math.Max(.5,Math.Round((world-ringCenter).Length*10)/10);
+                if(radius!=ringSpec.Radius)
+                {
+                    ringSpec=new Roundabout(radius,ringSpec.Lanes,ringSpec.LaneWidth);
+                    PreviewCircle();
+                }
+                if(click){ringLocked=true;ev.Use();return;}
+            }
+            if(click)
+            {
+                foreach(var arm in ringArms)
+                {
+                    var at=ringSpec.At(ringCenter,arm.Value,ringSpec.Outer);
+                    if(Vector2.Distance(ScreenPoint(at),mouse)>13)continue;
+                    ringDrag=arm.Key;ev.Use();return;
+                }
+                if(book.Degree(node)==1)
+                {
+                    long road=book.Layout.ArmsAt(node)[0].Road.Id;
+                    if(ringTips.Remove(node))ringAngles.Remove(road);
+                    else if(!ringArms.ContainsKey(road))ringTips.Add(node);
+                    PreviewCircle();
+                }
+                ev.Use();return;
+            }
+            if(ev.type!=EventType.Repaint)return;
+            DrawRing();
+            if(!blocked && !ringLocked)PointerLabel(mouse,"R "+Meters(ringSpec.Radius));
+            if(!blocked && ringLocked && book.Degree(node)==1 && book.TryNode(node,out var end))Marker(end,22,Cyan);
+        }
+
+        private void DrawRing()
+        {
+            var tint=RingInvalid?Color.red:Cyan;
+            Marker(ringCenter,18,tint);
+            void Circle(double radius,bool dashed)
+            {
+                if(radius<=0)return;
+                var previous=ScreenPoint(ringSpec.At(ringCenter,0,radius));
+                int steps=Math.Clamp((int)Math.Ceiling(Math.PI/Math.Acos(1-Math.Min(1,Alignment.ChordTolerance/radius))),48,1024);
+                for(int i=1;i<=steps;i++)
+                {
+                    var p=ScreenPoint(ringSpec.At(ringCenter,i*Math.PI*2/steps,radius));
+                    if(!dashed || i%2==0)Stroke(previous,p,tint,dashed?1:2);
+                    previous=p;
+                }
+            }
+            for(int i=0;i<=ringSpec.Lanes;i++)Circle(ringSpec.Inner+i*ringSpec.LaneWidth,i>0 && i<ringSpec.Lanes);
+            foreach(var arm in ringArms)
+            {
+                var at=ringSpec.At(ringCenter,arm.Value,ringSpec.Outer);
+                Stroke(ScreenPoint(ringCenter),ScreenPoint(at),tint,1,true);
+                Marker(at,22,arm.Key==ringDrag?RelationTint:tint);
+                if(arm.Key==ringDrag)PointerLabel(ScreenPoint(at),((arm.Value*180/Math.PI+360)%360).ToString("0.#")+"°");
+            }
+            foreach(long id in ringTips)if(book.TryNode(id,out var tip))Marker(tip,16,RelationTint);
+        }
+    }
+}

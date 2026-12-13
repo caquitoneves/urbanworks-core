@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using Arm=Urbanworks.Domain.JunctionLayout.Arm;
+
+namespace Urbanworks.Domain
+{
+    // A referência é o meio da pista. O centro pertence ao nó físico.
+    public sealed class Roundabout
+    {
+        public readonly double Radius,LaneWidth;
+        public readonly int Lanes;
+        public double Width=>Lanes*LaneWidth;
+        public double Inner=>Radius-Width*.5;
+        public double Outer=>Radius+Width*.5;
+        public bool Valid=>Point.IsFinite(Radius+LaneWidth) && Lanes>=1 && Lanes<=8 &&
+            LaneWidth>.2 && Inner>.5 && Outer<=10000;
+        public Roundabout(double radius,int lanes=1,double laneWidth=4)
+        {Radius=radius;Lanes=lanes;LaneWidth=laneWidth;}
+        public Point At(Point center,double angle,double radius)=>
+            center+new Point(Math.Cos(angle),Math.Sin(angle))*radius;
+    }
+
+    public sealed partial class JunctionPatch
+    {
+        private sealed class Entry
+        {
+            public int Mouth;
+            public Point First,Last;
+            public double Right,Left,WalkRight,WalkLeft;
+            public readonly List<Side> Edges=new List<Side>();
+        }
+
+        internal static bool Circle(List<Arm> arms,Roundabout ring,out JunctionPatch patch,out string error)
+        {
+            var surface=new JunctionPatch();
+            patch=surface;
+            error="Aumente o raio ou reduza a largura da pista circular.";
+            if(!ring.Valid || arms.Count<3)return false;
+            var origin=arms[0].Origin;
+            surface.center=new Vertex(origin,0);
+            const double turn=2*Math.PI;
+            double maxStep=2*Math.Acos(1-Alignment.ChordTolerance/(ring.Outer+10));
+            var entries=new List<Entry>();
+            double Angle(Point p)=>Math.Atan2(p.Z-origin.Z,p.X-origin.X);
+            Vertex Polar(double a,double r)=>new Vertex(ring.At(origin,a,r),0);
+            foreach(var arm in arms)
+            {
+                var path=arm.Road.Path;
+                var grade=path.Grade;
+                error="Rotatória disponível apenas em vias no plano de referência.";
+                if(grade.StartHeight!=0 || grade.EndHeight!=0 || grade.StartSlope!=0 || grade.EndSlope!=0)return false;
+                var bands=arm.Bands;
+                double walk=0;
+                foreach(var band in bands)
+                {
+                    if(band.kind=="Barrier"){error="Escolha uma via sem barreira central.";return false;}
+                    if(band.kind=="Sidewalk")walk=Math.Max(walk,band.width);
+                }
+                double fillet=walk+2;
+                double reach=ring.Outer+fillet+path.Width*.3+1;
+                error="Acesso curto. Reduza o raio ou afaste a próxima junção.";
+                if(path.Length<=reach+.01)return false;
+                arm.Trim=reach;
+                var mouth=surface.Mouth(arm,bands,true);
+                double station=arm.Station+(arm.Start?-.65:.65);
+                var u=path.TangentAt(path.ParameterAtDistance(station))*(arm.Start?1:-1);
+                var entry=new Entry{First=mouth.first,Last=mouth.last};
+                // Centro do arco de concordância: interseção da paralela ao
+                // meio-fio com o círculo externo dilatado pelo raio do arco.
+                bool Edge(Side side,int sign)
+                {
+                    var n=u.Left*sign;
+                    var offset=side.Inner.P-origin+n*fillet;
+                    double h=offset.Dot(n),distance=ring.Outer+fillet;
+                    if(h<=0 || h>=distance)return false;
+                    double run=offset.Dot(u)-Math.Sqrt(distance*distance-h*h);
+                    if(run<=0)return false;
+                    var c=origin+offset-u*run;
+                    var radial=(c-origin)*(1/distance);
+                    double az=Angle(c);
+                    double width=(side.Outer.P-side.Inner.P).Length;
+                    if(sign<0){entry.Right=az;entry.WalkRight=width;}
+                    else {entry.Left=az;entry.WalkLeft=width;}
+                    var start=radial*-1;
+                    double sweep=Math.Atan2(Cross(start,n*-1),start.Dot(n*-1));
+                    int steps=Math.Max(4,(int)Math.Ceiling(Math.Abs(sweep)/Math.Min(.12,maxStep)));
+                    if(sign>0)entry.Edges.Add(side);
+                    for(int j=0;j<=steps;j++)
+                    {
+                        double angle=sweep*(sign<0?j:steps-j)/steps;
+                        var v=start*Math.Cos(angle)+start.Left*Math.Sin(angle);
+                        entry.Edges.Add(new Side(new Vertex(c+v*fillet,0),new Vertex(c+v*(fillet-width),0)));
+                    }
+                    if(sign<0)entry.Edges.Add(side);
+                    return true;
+                }
+                error="Acesso incompatível. Aumente o raio ou suavize a curva de chegada.";
+                if(!Edge(mouth.right,-1))return false;
+                entry.Mouth=entry.Edges.Count;
+                if(!Edge(mouth.left,1))return false;
+                entries.Add(entry);
+            }
+            entries.Sort((a,b)=>a.Right.CompareTo(b.Right));
+            void Quad(Vertex a,Vertex b,Vertex c,Vertex d,string kind)
+            {
+                surface.Triangle(a,b,c,kind);surface.Triangle(a,c,d,kind);
+            }
+            void Slice(double a,double b,Side p,Side q)
+            {
+                double radius=ring.Inner;
+                surface.Triangle(surface.center,Polar(a,radius),Polar(b,radius),"Median");
+                void BandTo(double next,string kind)
+                {
+                    Quad(Polar(a,radius),Polar(a,next),Polar(b,next),Polar(b,radius),kind);
+                    radius=next;
+                }
+                for(int lane=1;lane<ring.Lanes;lane++)
+                {
+                    double mark=ring.Inner+lane*ring.LaneWidth;
+                    BandTo(mark-.055,"TravelLane");BandTo(mark+.055,"LaneMark");
+                }
+                BandTo(ring.Outer,"TravelLane");
+                Quad(Polar(a,ring.Outer),p.Inner,q.Inner,Polar(b,ring.Outer),"TravelLane");
+                Quad(p.Inner,p.Outer,q.Outer,q.Inner,"Sidewalk");
+                surface.contour.Add(p.Outer.P);
+            }
+            for(int i=0;i<entries.Count;i++)
+            {
+                var e=entries[i];var next=entries[(i+1)%entries.Count];
+                double a=e.Right,b=e.Left<a?e.Left+turn:e.Left;
+                double end=next.Right+(i==entries.Count-1?turn:0);
+                error="Acessos próximos demais. Aumente o raio ou separe as entradas.";
+                if(end-b<1e-5)return false;
+                var prior=e.Edges[0];
+                for(int j=1;j<e.Edges.Count;j++)
+                {
+                    int seam=surface.contour.Count;
+                    var to=e.Edges[j];
+                    double angle=Angle(to.Inner.P);
+                    if(angle<e.Right-1e-8)angle+=turn;
+                    if(angle<=a || angle>b+1e-7){error="Suavize a curva de acesso.";return false;}
+                    int count=(int)Math.Ceiling((angle-a)/maxStep);
+                    var from=prior;double first=a;
+                    for(int k=1;k<=count;k++)
+                    {
+                        double t=(double)k/count;
+                        Vertex Lerp(Vertex x,Vertex y)=>new Vertex(x.P+(y.P-x.P)*t,0);
+                        var s=new Side(Lerp(from.Inner,to.Inner),Lerp(from.Outer,to.Outer));
+                        double f=k==count?angle:Angle(s.Inner.P);
+                        if(f<first-1e-8)f+=turn;
+                        Slice(a,f,prior,s);prior=s;a=f;
+                    }
+                    if(j==e.Mouth)
+                    {
+                        surface.contour.RemoveRange(seam+1,surface.contour.Count-seam-1);
+                        surface.contour.Add(e.First);surface.contour.Add(e.Last);
+                    }
+                }
+                int steps=(int)Math.Ceiling((end-b)/maxStep);
+                for(int k=1;k<=steps;k++)
+                {
+                    double t=(double)k/steps,f=b+(end-b)*t;
+                    var s=new Side(Polar(f,ring.Outer),Polar(f,ring.Outer+e.WalkLeft*(1-t)+next.WalkRight*t));
+                    Slice(a,f,prior,s);prior=s;a=f;
+                }
+            }
+            double area=0;
+            for(int i=0;i<surface.contour.Count;i++)
+                area+=Cross(surface.contour[i]-origin,surface.contour[(i+1)%surface.contour.Count]-origin)*.5;
+            if(surface.inverted || Math.Abs(area-surface.Area)>1e-7*Math.Max(area,1)){error="Transição invertida. Altere o raio ou o ângulo dos braços.";return false;}
+            error="";return true;
+        }
+    }
+}
