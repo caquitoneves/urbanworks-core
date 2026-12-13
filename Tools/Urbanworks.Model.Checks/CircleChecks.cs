@@ -155,6 +155,16 @@ static class CircleChecks
         Check(island.Layout.RingPatch(key).Faces.All(face=>(face.A.P-center0).Length>=spec.Inner-1e-6 &&
             (face.B.P-center0).Length>=spec.Inner-1e-6 && (face.C.P-center0).Length>=spec.Inner-1e-6),"centro sem preenchimento");
         Check(island.Save()[3]=='5' && Sketchbook.Open(island.Save(),catalog).Save().SequenceEqual(island.Save()),"UWR3");
+        var firstAccess=new Sketchbook(catalog);
+        var radius20=new Roundabout(20);
+        Check(firstAccess.Commit(firstAccess.EditRing(0,center0,radius20,null,null,out reason)),"anel R20 "+reason);
+        long firstRing=firstAccess.Layout.Isolated.Keys.Single();
+        var firstEdge=radius20.At(center0,Math.PI*.25,radius20.Outer);
+        var firstFar=radius20.At(center0,Math.PI*.25,67);
+        Check(Alignment.TryCreate(firstEdge,(firstEdge+firstFar)*.5,firstFar,12,out var firstPath,out _),"eixo R20");
+        Check(firstAccess.Commit(firstAccess.FromRim(firstRing,local,firstPath,true,out reason,out _)),
+            "primeiro acesso R20 "+reason);
+        Check(firstAccess.Degree(firstRing)==1,"grau R20");
         var v3=Sketchbook.Open(Legacy(island,'3'),catalog);
         Check(v3.Layout.CircleAt(key).Graph.Nodes.Count==8 && (v3.Layout.CircleAt(key).Center.Value-center0).Length<1e-8,"migrar UWR3");
         island.Undo();Check(island.Layout.Rings.Count==0,"desfazer anel");island.Redo();

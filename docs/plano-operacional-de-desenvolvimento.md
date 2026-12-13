@@ -414,6 +414,8 @@ A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, proje
 
 **Centerline e gizmos · 13/12/2026.** A posição topológica dos nós passou a usar o raio do eixo central (`Radius`) em seleção, consulta, snapping, caixa de seleção, persistência e edição. O contato físico dos acessos continua usando `Outer`, preservando a concordância de boca. A prévia da ferramenta mostra apenas os nós principais no eixo central; fora dela, o hover destaca somente o arco atingido, sem polígonos de nós permanentes. `CircleChecks` passou com a posição de nó na centerline e a referência externa separada. A suíte completa do modelo e a compilação batch da Unity 6000.7.0f1 passaram. A inspeção manual em Play permanece pendente.
 
+**Preview do nó e primeiro acesso · 13/12/2026.** O hover fora da ferramenta passou a mostrar o nó do perímetro na centerline quando o cursor coincide com ele. O `RoadFootprint` deixou de comparar o próprio acesso com a superfície da rotatória: a boca já é parte da superfície gerada, e a comparação antiga podia produzir um falso conflito no primeiro acesso. `CircleChecks` cobre o primeiro acesso de uma rua de 12 m a um anel de raio 20 m, além das recusas reais de sobreposição. A suíte completa do modelo passou. A compilação da Unity e a inspeção manual em Play permanecem pendentes.
+
 **Play.** Criar um anel de raio 42 m. Clicar em um arco, dividir e selecionar o novo nó. Desfazer a divisão. Com alinhamento ativo, desenhar as seis saídas e conferir as cotas ao aproximar e afastar o cursor. Alternar reta e Bézier. Remover dois arcos livres por seleção múltipla, testar uma abertura e conferir Undo/Redo e reabertura.
 
 ## 2. Sequência proposta dentro dos marcos existentes

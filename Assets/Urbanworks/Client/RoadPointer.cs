@@ -71,6 +71,7 @@ namespace Urbanworks.Client
             {
                 var hover=book.Pick(raw,PixelRadius(pixel,14));
                 if(hover.Kind==PickKind.Arc)HighlightArc(hover.NodeId,hover.ArcId);
+                else if(hover.Kind==PickKind.PerimeterNode)Marker(hover.Location,21,Cyan);
             }
             var road=book.FindAxis(raw,ScreenWorldRadius(pixel),true,out var foot);
             if(road!=null)HighlightAxis(road,result);

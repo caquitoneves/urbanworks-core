@@ -153,6 +153,10 @@ namespace Urbanworks.Domain
                     var a=new Cell(face.A.P,face.B.P,face.C.P,face.C.P);
                     foreach(var road in nearby)
                     {
+                        // A boca do próprio acesso já pertence à superfície da
+                        // rotatória. Compará-la novamente cria um falso conflito
+                        // quando o recorte começa na concordância externa.
+                        if(road.StartId==id || road.EndId==id)continue;
                         foreach(var b in Cells(road))
                             if(a.Box.Meets(b.Box) && Clip(a,b,out var p))
                             {diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.FootprintOverlap,p,id,road.Id);return true;}
