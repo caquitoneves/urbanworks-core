@@ -98,6 +98,25 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
   - Inspeção em Play pelo dono.
   - Itens da Etapa C ainda não feitos: alinhamento global por múltiplas referências além dos prolongamentos, dimensões dinâmicas, divisão e fusão de segmentos e diagnósticos espaciais mais completos.
 
+**Etapa C · Divisão e fusão de segmentos (13/12/2026, Claude).**
+
+- **Divisão** ([SegmentTopology](../Assets/Urbanworks/Application/SegmentTopology.cs)).
+  - Usa a subdivisão exata da Bézier quadrática e do greide de Hermite.
+  - A primeira parte mantém o ID da via e a segunda recebe o próximo ID. O nó de divisão é novo, ou é a passagem existente no ponto. Nenhum ID é reutilizado.
+  - O nó em linha não recebe recorte, então a superfície fica contínua.
+  - Recusa a menos de 1 m das pontas, fora da via e dentro da reserva de uma junção. O valor de 1 m é parâmetro do laboratório.
+- **Fusão.**
+  - Só vale num nó de grau 2, com o mesmo perfil e o mesmo sentido de traçado. Sem ângulo, os dois trechos precisam formar, dentro de 1 µm, uma única Bézier: a alça é reconstruída pela interseção das tangentes externas.
+  - Sobrevive o menor ID de via. A operação registra `Replaced` (removido → sobrevivente), `RemovedRoads` com a posição original e `RetiredNodes`. `Successor` segue as fusões aplicadas.
+  - Recusas com diagnóstico: ramificação, ponta livre, ângulo, reta seguida de curva tangente, perfis diferentes, sentidos opostos e anel.
+- **Histórico.** A operação passou a remover vias e a reinseri-las na posição original ao desfazer. A ordem da rede e o UWR1 voltam idênticos. O formato não mudou.
+- **Interface.** O cartão de via oferece **Dividir aqui**, com o ponto marcado no eixo, e seleciona o novo nó. O cartão de nó mostra o diagnóstico de fusão e **Fundir vias** quando é seguro.
+- **Evidência.**
+  - Afastamento entre a geometria original e as partes: 5,7·10⁻¹⁴ m na reta e 1,6·10⁻¹¹ m na Bézier.
+  - Casos automatizados: retas, Bézier, incompatíveis, ramificação, Undo/Redo e UWR1. Comparam ordem, IDs, nós, geometria e greide em representação exata.
+  - Compilação na Unity sem erros. Player Windows: divisão, nó com fusão possível, fusão, T com recusa e desfazer até o estado inicial.
+- **Limitação.** As passagens internas (nós automáticos a cada 100 m no máximo, sem conexões) são recalculadas pela geometria de cada parte. O ID é mantido quando a posição coincide; caso contrário a passagem é registrada em `RetiredNodes` e Desfazer a restaura. A substituição de IDs não é gravada no UWR1, porque o histórico não é persistido.
+
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 
 **Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.

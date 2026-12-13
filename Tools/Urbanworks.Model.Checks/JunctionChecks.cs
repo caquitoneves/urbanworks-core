@@ -164,6 +164,161 @@ internal static class JunctionChecks
         Picking(catalog,Add);
         Reshaping(catalog,Add);
         Extending(catalog,Add);
+        Topology(catalog);
+    }
+
+    // Estado completo e exato da rede (ordem, IDs, nós, geometria e greide em "R").
+    static string State(Sketchbook book)
+    {
+        string P(Point q)=>q.X.ToString("R")+","+q.Z.ToString("R");
+        return string.Join("\n",Enumerable.Range(0,book.Count).Select(i=>book[i]).Select(r=>
+            $"{r.Id}|{r.ProfileId}|{P(r.Path.Start)}|{P(r.Path.Control)}|{P(r.Path.End)}|{r.Path.Grade.StartHeight:R},{r.Path.Grade.EndHeight:R}|{string.Join(",",r.NodeIds)}"));
+    }
+
+    // Maior afastamento entre a geometria original e a união das partes.
+    static double Gap(Alignment original,params Alignment[] parts)
+    {
+        double worst=0;
+        for(int i=0;i<=400;i++)
+        {
+            var q=original.At(i/400.0);
+            worst=Math.Max(worst,parts.Min(x=>(x.At(x.Project(q))-q).Length));
+        }
+        foreach(var x in parts)
+            for(int i=0;i<=200;i++)
+            {
+                var q=x.At(i/200.0);
+                worst=Math.Max(worst,(original.At(original.Project(q))-q).Length);
+            }
+        return worst;
+    }
+
+    static void Topology(Dictionary<string,Band[]> catalog)
+    {
+        Alignment Make(string id,Point a,Point c,Point b)
+        {
+            Assert(Alignment.TryCreate(a,c,b,catalog[id].Sum(x=>x.width),out var path,out var e),e);
+            return path;
+        }
+        void Put(Sketchbook book,string id,Point a,Point c,Point b)
+            =>Assert(book.Commit(book.Propose(id,Make(id,a,c,b),out var e)),id+" "+e);
+        const string local="local-mao-dupla";
+
+        // 1. Reta de 300 m com ramal na ponta: divisão, desfazer, refazer, UWR1 e fusão.
+        var city=new Sketchbook(catalog);
+        Put(city,local,new Point(0,0),new Point(150,0),new Point(300,0));
+        Put(city,local,new Point(300,0),new Point(300,50),new Point(300,100));
+        var original=city[0];
+        long branchNode=original.EndId;
+        var before=State(city);var beforeBytes=city.Save();
+        var allNodes=new HashSet<long>(Enumerable.Range(0,city.Count).SelectMany(i=>city[i].NodeIds));
+        var allRoads=new HashSet<long>(Enumerable.Range(0,city.Count).Select(i=>city[i].Id));
+        var split=city.Split(original.Id,new Point(150,.5),out var error);
+        Assert(split!=null && city.Save().AsSpan().SequenceEqual(beforeBytes),"Divisão: prévia isolada "+error);
+        Assert(city.Commit(split),"Divisão aplicada");
+        var a=city.Road(original.Id);
+        var b=city[city.Count-1];
+        Assert(city.Count==3 && !allRoads.Contains(b.Id) && b.Id>allRoads.Max(),"Divisão: ID novo de via, sem reutilizar");
+        long cut=a.EndId;
+        Assert(cut==b.StartId && !allNodes.Contains(cut) && cut>allNodes.Max(),"Divisão: ID novo de nó");
+        Assert(a.StartId==original.StartId && b.EndId==branchNode && city.Degree(branchNode)==2 && city.Degree(cut)==2,
+            "Divisão: pontas, ramal e conectividade preservados");
+        Assert(a.ProfileId==local && b.ProfileId==local && a.Path.Width==original.Path.Width && b.Path.Width==original.Path.Width,"Divisão: perfil preservado");
+        double straightGap=Gap(original.Path,a.Path,b.Path);
+        Assert(straightGap<1e-9 && Math.Abs(a.Path.Length+b.Path.Length-original.Path.Length)<1e-9,"Divisão: geometria da reta "+straightGap);
+        Assert(city.Layout.Trim(a.Id,false)==0 && city.Layout.Trim(b.Id,true)==0,"Divisão: nó em linha sem recorte");
+        var afterSplit=State(city);var splitBytes=city.Save();
+        Assert(State(Sketchbook.Open(splitBytes,catalog))==afterSplit && Sketchbook.Open(splitBytes,catalog).Save().AsSpan().SequenceEqual(splitBytes),"Divisão: UWR1");
+        city.Undo();
+        Assert(State(city)==before && city.Degree(cut)==0,"Divisão: desfazer restaura IDs e geometria");
+        city.Redo();
+        Assert(State(city)==afterSplit,"Divisão: refazer");
+        var merge=city.Merge(cut,out error);
+        Assert(merge!=null && city.Save().AsSpan().SequenceEqual(splitBytes),"Fusão: prévia isolada "+error);
+        Assert(merge.Replaced.Count==1 && merge.Replaced[b.Id]==a.Id && merge.RemovedRoads.Single().Id==b.Id,"Fusão: substituição registrada");
+        Assert(merge.RetiredNodes.Contains(cut),"Fusão: nó de divisão registrado como retirado");
+        Assert(!split.RetiredNodes.Contains(original.StartId) && !split.RetiredNodes.Contains(branchNode),"Divisão: pontas nunca retiradas");
+        Assert(city.Commit(merge),"Fusão aplicada");
+        var m=city.Road(a.Id);
+        Assert(city.Count==2 && city.Road(b.Id)==null && city.Successor(b.Id)==a.Id && city.Degree(cut)==0,"Fusão: ID sobrevivente determinístico");
+        Assert(m.StartId==original.StartId && m.EndId==branchNode && city.Degree(branchNode)==2,"Fusão: conectividade");
+        Assert(Gap(original.Path,m.Path)<1e-9 && (m.Path.Control-original.Path.Control).Length<1e-9,"Fusão: geometria original");
+        var afterMerge=State(city);var mergeBytes=city.Save();
+        Assert(State(Sketchbook.Open(mergeBytes,catalog))==afterMerge,"Fusão: UWR1");
+        city.Undo();
+        Assert(State(city)==afterSplit && city.Successor(b.Id)==b.Id && city.Degree(cut)==2,"Fusão: desfazer restaura ID removido, nó e referências");
+        city.Redo();
+        Assert(State(city)==afterMerge,"Fusão: refazer");
+        city.Undo();city.Undo();
+        Assert(State(city)==before,"Desfazer em cadeia até a rede original");
+        Console.WriteLine($"Divisão e fusão em reta: afastamento {straightGap:E1} m, IDs novos {b.Id}/{cut}, sobrevivente {a.Id}");
+
+        // 2. Divisão sobre passagem existente reaproveita o ID dessa passagem.
+        var passage=original.NodeIds[1];
+        var onNode=city.Split(original.Id,original.Position(1),out error);
+        Assert(onNode!=null && city.Commit(onNode) && city.Road(original.Id).EndId==passage,"Divisão sobre passagem existente "+error);
+        city.Undo();
+
+        // 3. Bézier: subdivisão exata e reconstrução da alça na fusão.
+        var curve=new Sketchbook(catalog);
+        Put(curve,local,new Point(0,0),new Point(100,80),new Point(200,0));
+        var arc=curve[0];
+        var cs=curve.Split(arc.Id,arc.Path.At(.37),out error);
+        Assert(cs!=null && curve.Commit(cs),"Divisão de curva "+error);
+        var c1=curve.Road(arc.Id);var c2=curve[1];
+        double curveGap=Gap(arc.Path,c1.Path,c2.Path);
+        Assert(curveGap<1e-9 && (c1.Path.TangentAt(1)-c2.Path.TangentAt(0)).Length<1e-12,"Divisão de curva sem alteração "+curveGap);
+        Assert(curve.Layout.Trim(c1.Id,false)==0,"Curva dividida sem recorte");
+        var cm=curve.Merge(c1.EndId,out error);
+        Assert(cm!=null && curve.Commit(cm) && (curve.Road(arc.Id).Path.Control-arc.Path.Control).Length<1e-7,"Fusão de curva reconstrói a alça "+error);
+        Assert(Gap(arc.Path,curve.Road(arc.Id).Path)<1e-7,"Fusão de curva sem alteração");
+        curve.Undo();curve.Undo();
+        Assert(State(curve)==State(Sketchbook.Open(curve.Save(),catalog)) && curve.Count==1,"Curva: desfazer");
+        Console.WriteLine($"Divisão e fusão em Bézier: afastamento {curveGap:E1} m, alça reconstruída");
+
+        // 4. Recusas sem mutação, com diagnóstico.
+        void Refuse(Sketchbook book,Func<Sketchbook.Change> attempt,string expected,string name)
+        {
+            var state=book.Save();
+            var change=attempt();
+            Assert(change==null && book.Save().AsSpan().SequenceEqual(state),name+": recusa sem mutação");
+            Console.WriteLine($"  {name}: {expected}");
+        }
+        string why="";
+        var kink=new Sketchbook(catalog);
+        Put(kink,local,new Point(0,0),new Point(50,0),new Point(100,0));
+        Put(kink,local,new Point(100,0),new Point(150,25),new Point(200,50));
+        Refuse(kink,()=>kink.Merge(kink[0].EndId,out why),"ângulo","Fusão com ângulo");
+        Assert(why=="Há um ângulo no nó. A fusão alteraria o traçado.",why);
+        var g1=new Sketchbook(catalog);
+        Put(g1,local,new Point(0,0),new Point(50,0),new Point(100,0));
+        Put(g1,local,new Point(100,0),new Point(150,0),new Point(200,50));
+        Refuse(g1,()=>g1.Merge(g1[0].EndId,out why),"duas curvas","Reta seguida de curva tangente");
+        Assert(why.StartsWith("Os trechos não formam uma única curva"),why);
+        var mixed=new Sketchbook(catalog);
+        Put(mixed,local,new Point(0,0),new Point(50,0),new Point(100,0));
+        Put(mixed,"tree-lined-local",new Point(100,0),new Point(125,40),new Point(150,80));
+        Refuse(mixed,()=>mixed.Merge(mixed[0].EndId,out why),"perfis","Perfis diferentes");
+        Assert(why=="Perfis diferentes. A fusão exige o mesmo perfil.",why);
+        var opposed=new Sketchbook(catalog);
+        Put(opposed,local,new Point(0,0),new Point(50,0),new Point(100,0));
+        Put(opposed,local,new Point(200,0),new Point(150,0),new Point(100,0));
+        Refuse(opposed,()=>opposed.Merge(opposed[0].EndId,out why),"sentidos","Sentidos opostos");
+        Assert(why.StartsWith("Sentidos de traçado opostos"),why);
+        var tee=new Sketchbook(catalog);
+        Put(tee,local,new Point(-100,0),new Point(0,0),new Point(100,0));
+        Put(tee,local,new Point(0,0),new Point(0,-50),new Point(0,-100));
+        var stem=Enumerable.Range(0,tee.Count).Select(i=>tee[i]).Single(r=>r.Path.End.Z<-99);
+        long hub=stem.StartId;
+        Assert(tee.Degree(hub)==3,"T montado");
+        Refuse(tee,()=>tee.Merge(hub,out why),"ramificação","Ramificação");
+        Assert(why=="O nó tem ramificação. A fusão eliminaria uma conexão.",why);
+        Refuse(tee,()=>tee.Merge(stem.EndId,out why),"ponta livre","Ponta livre");
+        Refuse(tee,()=>tee.Split(stem.Id,new Point(0,-7),out why),"junção","Divisão junto à junção");
+        Assert(why=="Ponto muito próximo de uma junção. Divida mais longe da esquina.",why);
+        Refuse(tee,()=>tee.Split(stem.Id,new Point(.2,-99.6),out why),"ponta","Divisão junto à ponta");
+        Refuse(tee,()=>tee.Split(stem.Id,new Point(40,-50),out why),"fora","Divisão fora da via");
+        Console.WriteLine("Topologia: recusas com diagnóstico e sem mutação.");
     }
 
     // Prolongamentos virtuais: só pontas livres, no sentido de saída; o cruzamento

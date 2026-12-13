@@ -145,12 +145,14 @@ namespace Urbanworks.Application
             }
         }
 
-        private Change CheckedChange(PhysicalRoad[] before,PhysicalRoad[] after,long next,out string error,long firstNew,out RoadOverlap? conflict)
+        private Change CheckedChange(PhysicalRoad[] before,PhysicalRoad[] after,long next,out string error,long firstNew,out RoadOverlap? conflict,
+            PhysicalRoad[] removed=null)
         {
             conflict=null;
             var plan=new List<PhysicalRoad>(roads);
             for(int i=0;i<before.Length;i++)plan[slots[before[i].Id]]=after[i];
             for(int i=before.Length;i<after.Length;i++)plan.Add(after[i]);
+            if(removed!=null)foreach(var road in removed)plan.Remove(road);
             if(!JunctionLayout.TryPlan(plan,out var layout,out error,profiles,Layout))return null;
             var footprints=new RoadFootprint(layout);
             foreach(var edited in after)
@@ -171,7 +173,19 @@ namespace Urbanworks.Application
                 foreach(var arm in arms)
                     if(changed.Contains(arm.Road.Id)){junctions.Add(arms);break;}
             }
-            return new Change(this,before,after,next,junctions,layout);
+            var change=new Change(this,before,after,next,junctions,layout);
+            var kept=new HashSet<long>();
+            foreach(var road in after)foreach(long id in road.NodeIds)kept.Add(id);
+            var retired=new SortedSet<long>();
+            foreach(var road in before)foreach(long id in road.NodeIds)if(!kept.Contains(id))retired.Add(id);
+            if(removed!=null)foreach(var road in removed)foreach(long id in road.NodeIds)if(!kept.Contains(id))retired.Add(id);
+            change.RetiredNodes=new List<long>(retired);
+            if(removed!=null)
+            {
+                change.Removed=new (PhysicalRoad,int)[removed.Length];
+                for(int i=0;i<removed.Length;i++)change.Removed[i]=(removed[i],slots[removed[i].Id]);
+            }
+            return change;
         }
     }
 }

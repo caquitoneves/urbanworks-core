@@ -71,6 +71,19 @@ namespace Urbanworks.Client
                 case "Saída já ocupada":return "This direction is already occupied";
                 case "A curva criaria outro cruzamento":return "This curve would create another crossing";
                 case "Via indisponível":return "Road unavailable";
+                case "Escolha um ponto sobre a via":return "Pick a point on the road";
+                case "Divida a mais de 1 m das pontas":return "Split more than 1 m from the ends";
+                case "Ponto muito próximo de uma junção. Divida mais longe da esquina.":return "Too close to a junction. Split farther from the corner.";
+                case "Nó indisponível":return "Node unavailable";
+                case "Ponta livre: não há o que fundir":return "Dead end: nothing to merge";
+                case "O nó tem ramificação. A fusão eliminaria uma conexão.":return "This node branches. Merging would remove a connection.";
+                case "Perfis diferentes. A fusão exige o mesmo perfil.":return "Different cross-sections. Merging requires the same profile.";
+                case "Sentidos de traçado opostos. A inversão de via ainda não existe.":return "Opposite drawing directions. Reversing a road is not available yet.";
+                case "As vias formam um anel; a fusão eliminaria o nó de fechamento.":return "The roads form a loop; merging would remove the closing node.";
+                case "Há um ângulo no nó. A fusão alteraria o traçado.":return "There is an angle at this node. Merging would change the alignment.";
+                case "Os trechos não formam uma única curva.":
+                case "Os trechos não formam uma única curva. A fusão alteraria o traçado.":return "These pieces are not one single curve. Merging would change the alignment.";
+                case "Via fechada sobre si mesma":return "Closed road";
                 case "A fusão requer uma junção":return "Merging requires a junction";
                 case "Coordenadas ou largura inválidas":return "Invalid coordinates or width";
                 case "Afaste os pontos ou reposicione a alça":return "Move the points apart or adjust the handle";

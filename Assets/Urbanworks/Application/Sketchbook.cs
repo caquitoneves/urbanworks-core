@@ -32,6 +32,13 @@ namespace Urbanworks.Application
             internal readonly PhysicalRoad[] Before;
             public IReadOnlyList<PhysicalRoad> After { get; }
             public IReadOnlyList<IReadOnlyList<JunctionLayout.Arm>> Junctions {get;}
+            // Vias retiradas pela operação, com a posição que ocupavam. A fusão registra
+            // aqui o ID removido e, em Replaced, o ID que o substitui.
+            internal (PhysicalRoad Road,int Index)[] Removed=Array.Empty<(PhysicalRoad,int)>();
+            public IReadOnlyDictionary<long,long> Replaced {get;internal set;}=new Dictionary<long,long>();
+            // Nós que existiam nas vias alteradas e deixam de existir (Desfazer os restaura).
+            public IReadOnlyList<long> RetiredNodes {get;internal set;}=Array.Empty<long>();
+            public IReadOnlyList<PhysicalRoad> RemovedRoads {get{var list=new PhysicalRoad[Removed.Length];for(int i=0;i<list.Length;i++)list[i]=Removed[i].Road;return list;}}
             internal Change(Sketchbook owner,PhysicalRoad[] before,PhysicalRoad[] after,long next,
                 List<IReadOnlyList<JunctionLayout.Arm>> junctions,JunctionLayout layout)
             {
@@ -195,9 +202,23 @@ namespace Urbanworks.Application
 
         // Primeiro vêm as substituições com ID preservado, depois os novos
         // trechos. Desfazer remove só o sufixo da operação e restaura os originais.
+        private void Reindex()
+        {
+            slots.Clear();
+            for(int i=0;i<roads.Count;i++)slots.Add(roads[i].Id,i);
+        }
+
         private void Apply(Change change,bool forward)
         {
             int existing=change.Before.Length;
+            if(!forward && change.Removed.Length>0)
+            {
+                // Reinserção na posição original: a ordem da rede e o UWR1 voltam idênticos.
+                var removed=new List<(PhysicalRoad Road,int Index)>(change.Removed);
+                removed.Sort((a,b)=>a.Index.CompareTo(b.Index));
+                foreach(var item in removed){roads.Insert(item.Index,item.Road);Link(item.Road);}
+                Reindex();
+            }
             if(!forward)
                 for(int i=change.After.Count-1;i>=existing;i--)
                 {
@@ -217,6 +238,13 @@ namespace Urbanworks.Application
                     var road=change.After[i];
                     slots.Add(road.Id,roads.Count);roads.Add(road);Link(road);
                 }
+            if(forward && change.Removed.Length>0)
+            {
+                var removed=new List<(PhysicalRoad Road,int Index)>(change.Removed);
+                removed.Sort((a,b)=>b.Index.CompareTo(a.Index));
+                foreach(var item in removed){Unlink(roads[item.Index]);roads.RemoveAt(item.Index);}
+                Reindex();
+            }
             if(forward && change.Proposed!=null)Layout=change.Proposed;
             else
             {
@@ -236,6 +264,7 @@ namespace Urbanworks.Application
             history.Add(change);cursor++;
             nextNode=change.NextNode;
             nextRoad+=change.After.Count-change.Before.Length;
+            // A fusão não devolve o ID removido ao contador: identificadores nunca são reutilizados.
             return true;
         }
 

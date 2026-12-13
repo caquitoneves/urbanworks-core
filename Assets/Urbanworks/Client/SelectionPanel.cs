@@ -14,6 +14,10 @@ namespace Urbanworks.Client
         private NetworkPick selected;
         private Point selectedAt;
         private GUIStyle cardHead,cardBody;
+        // Diagnóstico de fusão do nó selecionado, recalculado só quando a rede muda.
+        private string mergeNote,actionNote;
+        private bool mergeOk;
+        private long noteRevision=-1,noteNode;
         private readonly List<(Point left,Point right,double distance)> selectionRows=new List<(Point,Point,double)>();
 
         private double PixelRadius(Vector2 pixel,float pixels)
@@ -24,11 +28,46 @@ namespace Urbanworks.Client
 
         private void Select(Vector2 pixel)
         {
+            actionNote=null;
             selectedAt=Project(pixel);
             selected=book.Pick(selectedAt,PixelRadius(pixel,14));
         }
 
-        private void ClearSelection()=>selected=default;
+        private void ClearSelection(){selected=default;actionNote=null;}
+
+        private void MergeDiagnosis()
+        {
+            if(noteRevision==book.Revision && noteNode==selected.NodeId)return;
+            noteRevision=book.Revision;noteNode=selected.NodeId;
+            if(book.Degree(selected.NodeId)==0)
+            {mergeOk=false;mergeNote=L("Internal passage of a single road","Passagem interna de uma única via");return;}
+            var change=book.Merge(selected.NodeId,out string why);
+            mergeOk=change!=null;
+            if(!mergeOk){mergeNote=LocalMessage(why);return;}
+            foreach(var pair in change.Replaced)
+                mergeNote=L("Roads #","Vias #")+pair.Value+L(" and #"," e #")+pair.Key+L(" can merge; #"," podem ser fundidas; fica a #")+pair.Value+L(" stays","");
+        }
+
+        // Divide no ponto clicado e seleciona o novo nó; a operação é desfeita por Desfazer.
+        private void SplitHere()
+        {
+            var change=book.Split(selected.RoadId,selectedAt,out string why);
+            if(change==null || !book.Commit(change)){actionNote=LocalMessage(why);return;}
+            Bake();
+            long node=change.After[0].EndId;
+            if(book.TryNode(node,out var at)){selectedAt=at;selected=book.Pick(at,1e-6);}
+            actionNote=null;
+        }
+
+        private void MergeHere()
+        {
+            var change=book.Merge(selected.NodeId,out string why);
+            if(change==null || !book.Commit(change)){actionNote=LocalMessage(why);return;}
+            Bake();
+            var at=selected.Location;
+            selectedAt=at;selected=book.Pick(at,0);
+            actionNote=null;
+        }
 
         private void RefreshSelection()
         {
@@ -87,6 +126,8 @@ namespace Urbanworks.Client
                     title=L("Node","Nó")+" #"+selected.NodeId;
                     lines.Add(ShapeOf(selected.Arms));
                     lines.Add("X "+Meters(selected.Location.X)+"  ·  Z "+Meters(selected.Location.Z));
+                    if(selected.Arms>=2){MergeDiagnosis();lines.Add(mergeNote);}
+                    if(actionNote!=null)lines.Add(actionNote);
                     break;
                 case PickKind.Junction:
                 {
@@ -127,6 +168,7 @@ namespace Urbanworks.Client
                     double r=road.Path.MinimumRadius;
                     if(!double.IsInfinity(r))lines.Add(L("Min radius ","Raio mínimo ")+Meters(r));
                     lines.Add(L("Drag the handle to bend the road","Arraste a alça para curvar a via"));
+                    if(actionNote!=null)lines.Add(actionNote);
                     break;
                 }
             }
@@ -158,12 +200,19 @@ namespace Urbanworks.Client
             float w=head.CalcSize(new GUIContent(title)).x+(curved!=null && !JunctionLayout.Straight(curved.Path)?150:70);
             foreach(var text in lines)w=Mathf.Max(w,body.CalcSize(new GUIContent(text)).x+36);
             w=Mathf.Clamp(w,240,400);
-            float h=48+lines.Count*22;
+            string action=selected.Kind==PickKind.Road?L("Split here","Dividir aqui"):
+                selected.Kind==PickKind.Node && selected.Arms==2 && mergeOk?L("Merge roads","Fundir vias"):null;
+            float h=48+lines.Count*22+(action!=null?44:0);
             var box=new Rect(14,74,w,h);
             GUI.Box(box,GUIContent.none,caption);
             GUI.Label(new Rect(box.x+14,box.y+8,box.width-56,28),title,head);
             for(int i=0;i<lines.Count;i++)
                 GUI.Label(new Rect(box.x+14,box.y+38+i*22,box.width-24,22),lines[i],body);
+            if(action!=null && Item(new Rect(box.x+10,box.yMax-46,124,36),null,action,false,true,true))
+            {
+                if(selected.Kind==PickKind.Road)SplitHere();else MergeHere();
+                return box.Contains(mouse);
+            }
             if(Item(new Rect(box.xMax-38,box.y+7,30,30),null,"×",false,true,true))ClearSelection();
             var road=SelectedRoad();
             if(road!=null && !JunctionLayout.Straight(road.Path) &&
@@ -245,6 +294,8 @@ namespace Urbanworks.Client
                             if(d==from){e0.Insert(0,p0);e1.Insert(0,p1);}else{e0.Add(p0);e1.Add(p1);}
                         }
                         Path(e0,false,2.6f);Path(e1,false,2.6f);
+                        // Ponto de divisão sobre o eixo.
+                        Marker(path.At(path.Project(selectedAt)),13,Cyan);
                         Stroke(ScreenPoint(e0[0]),ScreenPoint(e1[0]),line,2.6f);
                         Stroke(ScreenPoint(e0[e0.Count-1]),ScreenPoint(e1[e1.Count-1]),line,2.6f);
                     }
