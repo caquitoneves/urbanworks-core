@@ -166,7 +166,7 @@ namespace Urbanworks.Client
                 orbitMode=false;
                 drawing=!drawing;
                 catalogOpen=false;
-                ClearSelection();
+                ClearGroup();ClearSelection();
                 ResetDraft();
             }
             void Future(float x,float y,string icon,string name)
@@ -188,7 +188,7 @@ namespace Urbanworks.Client
             bool blocked=CameraPanel(mouse)||top.Contains(mouse)||language.Contains(mouse);
             blocked|=SelectionCard(mouse);
             float y=height-60;
-            float size=drawing?796:104;
+            float size=drawing?796:286;
             var dock=new Rect((width-size)/2,y-7,size,54);
             if(drawing || book.Count>0 || book.CanRedo)
             {
@@ -222,10 +222,20 @@ namespace Urbanworks.Client
                     if(Item(new Rect(x+608,y,40,40),"Guides",L("Alignment guides","Guias de alinhamento"),magnet)){magnet=!magnet;ResetInteraction();ClearGuideState();}
                     if(Item(new Rect(x+651,y,40,40),"Cancel",L("Cancel preview","Cancelar prévia")))ResetDraft();
                 }
-                if(Item(new Rect(dock.xMax-96,y,42,40),"Undo",L("Undo","Desfazer"),false,book.CanUndo))
-                {book.Undo();Bake();ResetDraft();}
-                if(Item(new Rect(dock.xMax-51,y,42,40),"Redo",L("Redo","Refazer"),false,book.CanRedo))
-                {book.Redo();Bake();ResetDraft();}
+                if(!drawing)
+                {
+                    string label=multi?L("Group ","Grupo ")+GroupCount:L("Multi-select","Seleção múltipla");
+                    if(Item(new Rect(x,y,174,40),null,label,multi,true,true))
+                    {
+                        bool enable=!multi;ClearGroup();ClearSelection();multi=enable;
+                    }
+                    if(multi && !groupDown && !blocked)tip=L("Click to toggle · Box select · Drag selection",
+                        "Clique para alternar · Arraste uma área ou o grupo");
+                }
+                if(Item(new Rect(dock.xMax-96,y,42,40),"Undo",L("Undo","Desfazer"),false,!groupDown && book.CanUndo))
+                {ClearGroup();book.Undo();Bake();ResetDraft();}
+                if(Item(new Rect(dock.xMax-51,y,42,40),"Redo",L("Redo","Refazer"),false,!groupDown && book.CanRedo))
+                {ClearGroup();book.Redo();Bake();ResetDraft();}
             }
             if(drawing && catalogOpen)
             {

@@ -138,6 +138,7 @@ internal static class JunctionChecks
             Add(tt,ave,-100,0,100,0);Add(tt,local,0,0,100*Math.Cos(r),-100*Math.Sin(r));
             Check(tt,$"T a {deg}° avenida × rua local",3);
         }
+        StageEChecks.Run(catalog,Add,t,x,y,curve,ob);
         var invalid=new Sketchbook(catalog);
         Add(invalid,ave,-100,0,0,0);
         var before=invalid.Save();

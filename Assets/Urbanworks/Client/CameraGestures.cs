@@ -58,7 +58,7 @@ namespace Urbanworks.Client
             if(cameraButton==0 && moving && !frozen && !drawing && !orbitMode && (mouse-press).sqrMagnitude<16)Select(mouse);
             if(cameraButton==1 && !rotated && !frozen && Input.GetMouseButtonUp(1))
             {
-                if(!drawing && !orbitMode)ClearSelection();
+                if(!drawing && !orbitMode){ClearSelection();ClearGroup();}
                 if(orbitMode)orbitMode=false;
                 else if(drawing){ResetDraft();drawing=false;catalogOpen=false;}
             }

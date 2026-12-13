@@ -87,6 +87,15 @@ namespace Urbanworks.Client
             if(edited==null)return;
 
             DrawPathDimensions(edited.Path);
+            void Join(long id,bool start)
+            {
+                string grade=book.Continuity(id,edited.Id,edited.Path,start);
+                if(grade=="")return;
+                string hint=grade=="G0"?L(" · corner"," · quebra de direção"):
+                    grade=="G1"?L(" · tangent"," · tangente"):L(" · smooth"," · suave");
+                DimensionPill(ScreenPoint(start?edited.Path.Start:edited.Path.End),grade+hint,new Vector2(0,-32));
+            }
+            Join(edited.StartId,true);Join(edited.EndId,false);
             double startAngle=AngleDegrees(original.Path.TangentAt(0),edited.Path.TangentAt(0));
             double endAngle=AngleDegrees(original.Path.TangentAt(1),edited.Path.TangentAt(1));
             DrawAngleDimension(edited.Path.Start,original.Path.TangentAt(0),edited.Path.TangentAt(0),
@@ -101,19 +110,8 @@ namespace Urbanworks.Client
             if(original!=null)control=Resolve(new SpatialQuery{Gesture=SpatialGesture.Reshape,
                 Cursor=control,Anchor=original.Path.Start,Finish=original.Path.End,Road=shapingRoad});
             targetNode=control;
-            bool hidden=proposal!=null;
             proposal=book.Reshape(shapingRoad,control,out message,out diagnostic);
-            preview.Clear();
-            if(proposal==null)
-            {
-                if(hidden)Bake();
-                return;
-            }
-            if(!hidden)Bake(0,shapingRoad);
-            var buffers=new StripBuffers();
-            foreach(var road in proposal.After)buffers.Append(road.Path,null,true);
-            buffers.Junctions(proposal.Junctions);
-            buffers.Apply(preview);
+            RenderProposal();
         }
 
         private void Straighten()

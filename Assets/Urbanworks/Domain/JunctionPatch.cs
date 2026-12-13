@@ -221,6 +221,24 @@ namespace Urbanworks.Domain
             else
             {
                 if(!Corner(from.Outer.P,to.Outer.P,out var xo,out double lao,out double lbo))return false;
+                // Na ponta sem passeio, parear as duas bordas pelo mesmo parâmetro.
+                // O deslocamento transversal converge a zero sem inverter o leque central.
+                if(wa<1e-9 || wb<1e-9)
+                {
+                    sides=new List<Side>{from};
+                    double span=Math.Max((from.Inner.P-to.Inner.P).Length,(from.Outer.P-to.Outer.P).Length);
+                    int steps=Math.Min(96,Math.Max(16,(int)Math.Ceiling(Math.Sqrt(span/Alignment.ChordTolerance))));
+                    for(int i=1;i<steps;i++)
+                    {
+                        double t=(double)i/steps,s=1-t;
+                        Vertex Blend(Vertex a,Point corner,Vertex b)=>
+                            new Vertex(a.P*(s*s)+corner*(2*t*s)+b.P*(t*t),a.Height*s+b.Height*t);
+                        sides.Add(new Side(Blend(from.Inner,x,to.Inner),Blend(from.Outer,xo,to.Outer)));
+                    }
+                    sides.Add(to);
+                    return true;
+                }
+
                 // A borda externa é a concordância das bordas externas. Com larguras iguais, o raio do
                 // meio-fio menos a largura a deixa concêntrica e o passeio fica constante. Com larguras
                 // diferentes, procura-se entre os dois concêntricos (pela maior e pela menor largura) o

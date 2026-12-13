@@ -68,7 +68,7 @@ namespace Urbanworks.Domain
         {
             if(cache.TryGetValue(road.Id,out var cells))return cells;
             var rows=new List<(Point left,Point right,double distance)>();
-            JunctionLayout.FillSections(road.Path,layout.Trim(road.Id,true),layout.Trim(road.Id,false),rows);
+            layout.Sections(road,rows);
             cells=new Cell[rows.Count-1];
             for(int i=0;i<cells.Length;i++)
                 cells[i]=new Cell(rows[i].left,rows[i].right,rows[i+1].right,rows[i+1].left);

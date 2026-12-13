@@ -5,7 +5,7 @@ using Urbanworks.Domain;
 namespace Urbanworks.Application
 {
     public enum SpatialGesture { First, Line, CurveControl, CurveEnd, MoveNode, Reshape }
-    public enum SpatialMatch { Free, Node, Passage, Axis, Midpoint, Angle45, Angle90, Intersection, Relation, Direction, Tangent }
+    public enum SpatialMatch { Free, Node, Passage, Axis, Midpoint, Angle45, Angle90, Intersection, Relation, Direction, Tangent, Curvature, Symmetry }
 
     public struct SpatialQuery
     {
@@ -150,6 +150,38 @@ namespace Urbanworks.Application
                 return new SpatialResult{Position=bestHit.Value.Position,Intersection=bestHit,Match=SpatialMatch.Intersection};
             if(related)return new SpatialResult{Position=hit.Position,Relation=hit,Match=SpatialMatch.Relation};
 
+            if(q.Gesture==SpatialGesture.Reshape && q.Finish.HasValue && book.Road(q.Road) is PhysicalRoad arc)
+            {
+                // Com a tangente u fixada, k(0) = cross(u, fim-início)/(2*d²).
+                // As duas pontas são avaliadas no sentido que entra no trecho editado.
+                double cost=double.PositiveInfinity;
+                void Smooth(long node,Point origin,Point other)
+                {
+                    if(!book.Continuation(node,q.Road,out var u,out var k) || Math.Abs(k)<1e-9)return;
+                    double square=u.Left.Dot(other-origin)/(2*k);
+                    if(square<=1e-8 || !Point.IsFinite(square))return;
+                    var p=origin+u*Math.Sqrt(square);
+                    double d=pixels(p);
+                    bool retained=previous.Match==SpatialMatch.Curvature && (previous.Position-p).Length<1e-6;
+                    if(d>(retained?15:10) || d>=cost || (other-p).Length<1e-5)return;
+                    cost=d;
+                    free=new SpatialResult{Position=p,Match=SpatialMatch.Curvature,
+                        Guide=new AlignmentGuide(q.Road,origin,u,0),Axis=u};
+                }
+                Smooth(arc.StartId,q.Anchor,q.Finish.Value);
+                Smooth(arc.EndId,q.Finish.Value,q.Anchor);
+                if(free.Guide.HasValue)return free;
+                if(ordinary==lines.Count)
+                {
+                    var chord=q.Finish.Value-q.Anchor;
+                    var mid=(q.Anchor+q.Finish.Value)*.5;
+                    var normal=chord.Left*(1/chord.Length);
+                    var p=mid+normal*(raw-mid).Dot(normal);
+                    if(pixels(p)<=(previous.Match==SpatialMatch.Symmetry?10:6) && pixels(mid)>12)
+                        return new SpatialResult{Position=p,Match=SpatialMatch.Symmetry,
+                            Guide=new AlignmentGuide(q.Road,mid,normal,90),Axis=chord};
+                }
+            }
             score=double.PositiveInfinity;
             for(int i=0;i<lines.Count;i++)
             {
@@ -183,12 +215,31 @@ namespace Urbanworks.Application
 
     public sealed partial class Sketchbook
     {
-        internal bool Continuation(long node,long road,out Point tangent)
+        public string Continuity(long node,long road,Alignment candidate,bool start)
         {
+            if(!Continuation(node,road,out var u,out var k))return "";
+            var v=candidate.TangentAt(start?0:1)*(start?1:-1);
+            if((v-u).Length>1e-6)return "G0";
+            double actual=start?candidate.SignedCurvature(0):-candidate.SignedCurvature(1);
+            return Math.Abs(actual-k)<1e-8?"G2":"G1";
+        }
+
+        internal bool Continuation(long node,long road,out Point tangent)
+            =>Continuation(node,road,out tangent,out _);
+
+        internal bool Continuation(long node,long road,out Point tangent,out double curvature)
+        {
+            curvature=0;
             tangent=default;
             if(!ends.TryGetValue(node,out var joint) || joint.Arms.Count!=2 || !joint.Arms.Contains(road))return false;
             foreach(var id in joint.Arms)
-                if(id!=road){tangent=roads[slots[id]].Outward(node)*-1;return true;}
+                if(id!=road)
+                {
+                    var neighbor=roads[slots[id]];
+                    tangent=neighbor.Outward(node)*-1;
+                    curvature=node==neighbor.EndId?neighbor.Path.SignedCurvature(1):-neighbor.Path.SignedCurvature(0);
+                    return true;
+                }
             return false;
         }
     }

@@ -17,9 +17,9 @@
 |---|---|
 | Documentação | 13 sistemas registrados. O [catálogo](sistemas/00-visao-geral.md) separa documentos mestres de propostas. |
 | Marco 0 | Revalidar os critérios do núcleo nesta implementação. Nenhum aceite, tag ou resultado anterior vale como prova. |
-| Marco 1 | Laboratório isolado de traçado, sem aceite de rede ou de quarteirão. |
-| Catálogo | [Perfis USA](produto/infraestrutura/00-catalogo-mestre-infraestrutura.md) experimentais. O protótipo usa nome, ID e largura. |
-| Próxima entrega | [U01 e U02](plano-operacional-de-desenvolvimento.md). Abertura, precisão e traçado. |
+| Marco 1 | Laboratório viário com edição individual e em grupo e travessias derivadas. Sem aceite de rede ou de quarteirão. |
+| Catálogo | [Perfis USA](produto/infraestrutura/00-catalogo-mestre-infraestrutura.md) experimentais. O laboratório usa também as bandas da seção para compor acessos, calçadas e refúgios. |
+| Próxima entrega | Validar em Play os gestos, as transições de curva e as travessias da [Etapa E](plano-operacional-de-desenvolvimento.md#etapa-e). Os marcos e dependências da v1.1 permanecem os mesmos. |
 
 O termo **Passo 12** nas condições de passagem designa a checagem final das capacidades da Fase 1. Para Unity, aplicar o [Plano §9](00-plano-estrategico.md). As pendências de produto e as demais condições continuam válidas.
 

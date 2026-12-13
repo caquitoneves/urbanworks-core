@@ -12,6 +12,17 @@ namespace Urbanworks.Client
     public sealed partial class SketchView
     {
         private NetworkPick selected;
+        private string reviewTitle;
+        private void ReviewRoad(bool remove)
+        {
+            proposal=remove?book.RemoveRoad(selected.RoadId,out actionNote):
+                book.ChangeProfile(selected.RoadId,profiles[profile].id,out actionNote);
+            if(proposal==null){actionNote=LocalMessage(actionNote);return;}
+            actionNote=null;
+            reviewTitle=remove?L("Remove","Remover"):L("Profile","Perfil");
+            frozen=true;
+            RenderProposal();
+        }
         private Point selectedAt;
         private GUIStyle cardHead,cardBody;
         // Diagnóstico de fusão do nó selecionado, recalculado só quando a rede muda.
@@ -131,6 +142,13 @@ namespace Urbanworks.Client
         {
             var lines=new List<string>();
             title="";
+            if(selected.NodeId!=0 && selected.Arms>=3)
+            {
+                int count=0;
+                foreach(var arm in book.Layout.ArmsAt(selected.NodeId))
+                    if(book.Layout.Crossing(arm.Road.Id,arm.Start)!=null)count++;
+                lines.Add(L("Crosswalks ","Travessias ")+count+" / "+selected.Arms);
+            }
             switch(selected.Kind)
             {
                 case PickKind.Node:
@@ -216,8 +234,7 @@ namespace Urbanworks.Client
 
         private IReadOnlyList<JunctionLayout.Arm> JunctionArms(long node)
         {
-            foreach(var pair in book.Layout.Nodes)if(pair.Key==node)return pair.Value;
-            return null;
+            return book.Layout.ArmsAt(node);
         }
 
         // Cartão no canto esquerdo, abaixo da câmera. Retorna true se o ponteiro está sobre ele.
@@ -243,7 +260,7 @@ namespace Urbanworks.Client
             string action=selected.Kind==PickKind.Road?L("Split here","Dividir aqui"):
                 selected.Kind==PickKind.Node && selected.Arms==2 && mergeOk?L("Merge roads","Fundir vias"):null;
             string reverse=selected.Kind==PickKind.Road?L("Reverse direction","Inverter sentido"):null;
-            float h=48+lines.Count*22+(action!=null?44:0);
+            float h=48+lines.Count*22+(action!=null?44:0)+(curved!=null?42:0);
             var box=new Rect(14,74,w,h);
             if(Event.current.type==EventType.Repaint)
             {
@@ -256,6 +273,11 @@ namespace Urbanworks.Client
                 GUI.Label(new Rect(box.x+14,box.y+38+i*22,box.width-24,22),lines[i],body);
             if(action!=null && selected.Kind==PickKind.Road)
             {
+                if(Item(new Rect(box.x+10,box.yMax-88,112,36),null,L("Remove #","Remover #")+curved.Id,false,true,true))
+                {ReviewRoad(true);return true;}
+                if(Item(new Rect(box.x+130,box.yMax-88,132,36),null,L("Apply ","Aplicar ")+ProfileWidth(profiles[profile].width)+" m",
+                    false,curved.ProfileId!=profiles[profile].id,true))
+                {ReviewRoad(false);return true;}
                 if(Item(new Rect(box.x+10,box.yMax-46,112,36),null,action,false,true,true))
                 {SplitHere();return box.Contains(mouse);}
                 if(Item(new Rect(box.x+130,box.yMax-46,132,36),null,reverse,false,true,true))

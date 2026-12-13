@@ -46,6 +46,12 @@ namespace Urbanworks.Domain
             return d*(1/d.Length);
         }
 
+        public double SignedCurvature(double t)
+        {
+            var v=Derivative(t);
+            return v.Left.Dot((End-Control*2+Start)*2)/(v.Dot(v)*v.Length);
+        }
+
         public double HeightAt(double distance) => Grade.Height(distance,Length);
 
         // Os limites são parâmetros da mesma curva. A continuidade de tangente

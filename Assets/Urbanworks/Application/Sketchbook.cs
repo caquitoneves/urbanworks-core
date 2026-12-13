@@ -10,7 +10,7 @@ namespace Urbanworks.Application
     {
         private readonly Dictionary<string,Band[]> profiles;
         public JunctionLayout Layout {get;private set;}
-        public Sketchbook(IReadOnlyDictionary<string,Band[]> catalog=null)
+        public Sketchbook(IReadOnlyDictionary<string,Band[]> catalog=null,CrosswalkProfile crossings=null)
         {
             if(catalog!=null)
             {
@@ -18,7 +18,7 @@ namespace Urbanworks.Application
                 foreach(var pair in catalog)
                     profiles[pair.Key]=Array.ConvertAll(pair.Value,b=>new Band{kind=b.kind,direction=b.direction,width=b.width});
             }
-            JunctionLayout.TryPlan(Array.Empty<PhysicalRoad>(),out var empty,out _,profiles);
+            JunctionLayout.TryPlan(Array.Empty<PhysicalRoad>(),out var empty,out _,profiles,null,crossings);
             Layout=empty;
         }
 
@@ -26,6 +26,7 @@ namespace Urbanworks.Application
         {
             internal readonly Sketchbook Owner;
             internal JunctionLayout Proposed;
+            public JunctionLayout PreviewLayout=>Proposed;
             public int Rebuilt {get;}
             public long BuildTicks {get;}
             internal readonly long Version, NextNode;

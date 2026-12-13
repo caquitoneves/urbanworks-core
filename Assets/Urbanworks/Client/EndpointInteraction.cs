@@ -44,23 +44,14 @@ namespace Urbanworks.Client
                 Cursor=location,Anchor=dragStartNode,Moving=draggedNode});
 
             targetNode=location;
-            bool hiddenArms=proposal!=null;
             proposal=book.Move(draggedNode,location,out message,out diagnostic);
-            preview.Clear();
-            if(proposal==null)
-            {
-                if(hiddenArms)Bake();
-                return;
-            }
-            if(displaced && !hiddenArms)Bake(draggedNode);
-            var buffers=new StripBuffers();
-            foreach(var road in proposal.After)buffers.Append(road.Path,null,true);
-            buffers.Junctions(proposal.Junctions);
-            buffers.Apply(preview);
+            RenderProposal();
         }
 
         private void EndMove()
         {
+            reviewTitle=null;
+            groupDown=groupReview=boxSelect=false;
             displaced=frozen=false;
             draggedNode=0;
             shapingRoad=0;
@@ -73,13 +64,13 @@ namespace Urbanworks.Client
         {
             if(Event.current.type==EventType.Repaint)
             {
-                JunctionMarkers();Marker(targetNode,24,Cyan);
+                CrossingFeedback();JunctionMarkers();if(!groupReview && reviewTitle==null)Marker(targetNode,24,Cyan);
                 if(draggedNode!=0)DrawNodeDimensions();
                 else if(shapingRoad!=0)DrawCurveDimensions();
             }
             float x=Screen.width*.5f-156;
             GUI.Box(new Rect(x,14,312,52),GUIContent.none,caption);
-            GUI.Label(new Rect(x+6,20,92,40),shapingRoad!=0?L("Curve","Curva"):L("Move node","Mover nó"),normal);
+            GUI.Label(new Rect(x+6,20,92,40),reviewTitle??(groupReview?L("Group ","Grupo ")+GroupCount:shapingRoad!=0?L("Curve","Curva"):L("Move node","Mover nó")),normal);
             if(GUI.Button(new Rect(x+100,20,95,40),L("Cancel","Cancelar"),normal))
             {EndMove();return;}
             if(GUI.Button(new Rect(x+200,20,105,40),L("Confirm","Confirmar"),active))
@@ -175,7 +166,7 @@ namespace Urbanworks.Client
             if(focused)return;
             cameraButton=-1;
             moving=rotating=false;
-            if((draggedNode!=0 || shapingRoad!=0) && !frozen)EndMove();
+            if((groupDown || draggedNode!=0 || shapingRoad!=0) && !frozen)EndMove();
         }
     }
 }

@@ -13,6 +13,12 @@ Nova implementação em C# para o editor 6000.7.0f1. O projeto Unity é esta pas
 
 O laboratório usa o renderizador embutido e uma interface provisória. O catálogo é lido de [packs/usa/roads.json](packs/usa/roads.json) na raiz do projeto. O empacotamento para distribuição ainda não foi feito.
 
+### Edição e travessias · Etapa E
+
+- Para selecionar vários elementos, saia do desenho e ative **Seleção múltipla / Multi-select**. Clique em eixos e nós para alterná-los ou arraste um retângulo a partir de uma área vazia. Arraste a seleção e revise antes de confirmar. Clique no vazio para limpar. Botão direito encerra o modo.
+- Na seleção individual, arraste a alça para ajustar uma curva. Para substituir o perfil, escolha o destino no catálogo de vias, saia do desenho e selecione a via. **Aplicar** exibe a largura do perfil ativo. **Remover** se refere ao eixo identificado pelo número no cartão. Confira a prévia antes de confirmar.
+- Em uma junção com três ou mais braços, cada acesso compatível recebe uma faixa automática. Clique no nó para consultar a quantidade. Consulte a [Etapa E](docs/plano-operacional-de-desenvolvimento.md#etapa-e) para critérios, testes e limites.
+
 ## Escopo real
 
 - [Domínio](Assets/Urbanworks/Domain) calcula a curva, amostra o eixo e deriva bordas da tangente analítica em metros. A tolerância de 2,5 cm limita a aproximação do eixo por cordas. O comprimento é integrado ao longo da curva. Os anéis intermediários representam divisões de igual comprimento, com IDs internos de passagem. O teste de curvatura detecta o dobramento local da borda interna. Propostas verificam sobreposição de seções, conflitos de nível e conexões comprovados pelo modelo; os diagnósticos são transitórios e localizados.

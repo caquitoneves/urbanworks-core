@@ -148,8 +148,11 @@ namespace Urbanworks.Client
             DrawSelection();
             if(ev.type==EventType.KeyDown && ev.keyCode==KeyCode.Escape && !drawing && !selected.IsEmpty){ClearSelection();ev.Use();}
             bool blocked=DrawHud(mouse) || outside;
+            if(displaced && ev.type==EventType.Repaint)CrossingFeedback();
+            if(frozen)return;
             hideDraft=drawing && (blocked || moving || rotating || orbitMode);
             if(orbitMode){CameraGesture(ev,mouse,blocked);return;}
+            if(multi){GroupInput(ev,blocked,mouse);return;}
             if(!blocked && !drawing && draggedNode==0 && shapingRoad==0 && cameraButton<0 && ev.type==EventType.Repaint)
                 Pointer(mouse,false,out _);
             if(!drawing && HandleCurve(ev,blocked))return;
@@ -190,14 +193,12 @@ namespace Urbanworks.Client
                     if(ev.type==EventType.Repaint)DrawGuides(cursor,held,guideAnchor);
                     return;
                 }
-                var buffers=new StripBuffers();
-                buffers.Append(candidate,p.elements,true);
                 if(!curve || clicks==2)
                 {
                     proposal=book.Propose(p.id,candidate,out message,out diagnostic);
-                    if(proposal!=null)buffers.Junctions(proposal.Junctions);
                 }
-                buffers.Apply(preview);
+                if(proposal!=null)RenderProposal();
+                else {var buffers=new StripBuffers();buffers.Append(candidate,p.elements,true);buffers.Apply(preview);}
 
                 if(proposal!=null)
                     message="";
@@ -207,6 +208,7 @@ namespace Urbanworks.Client
                 DrawGuides(cursor,held,guideAnchor);
                 if(candidate!=null)DrawPathDimensions(candidate);
                 DrawSpatialDiagnostic();
+                CrossingFeedback();
                 JunctionMarkers();
             }
             if(!click || proposal==null)return;
@@ -222,7 +224,7 @@ namespace Urbanworks.Client
         // Os atalhos e o catálogo compartilham a mesma seleção de perfil.
 
         private void ResetDraft(){ diagnostic=null;proposal=null;incoming=null; clicks=0;candidate=null;message="";preview.Clear();ClearGuideState();ResetInteraction(); }
-        public bool CanTransfer => profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen;
+        public bool CanTransfer => profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen && !groupDown;
 
         public byte[] SaveNetwork()
         {
@@ -241,7 +243,7 @@ namespace Urbanworks.Client
                 if(preset==null || Math.Abs(preset.width-road.Path.Width)>1e-6)
                     throw new InvalidDataException("Perfil ausente ou largura incompatível: "+road.ProfileId);
             }
-            book=loaded;
+            ClearGroup();ClearSelection();book=loaded;
             ResetDraft();
             Bake();
         }
@@ -249,30 +251,27 @@ namespace Urbanworks.Client
         private sealed class Piece
         {
             public object Source;
+            public Crosswalk First,Last;
             public double Start,End;
             public readonly Mesh Mesh=new Mesh{indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
         }
         private readonly Dictionary<(bool node,long id),Piece> pieces=new Dictionary<(bool,long),Piece>();
         private readonly HashSet<(bool node,long id)> visible=new HashSet<(bool,long)>();
 
-        private void Bake(long excludeNode=0,long excludeRoad=0)
+        private void Bake()
         {
             visible.Clear();
             var layout=book.Layout;
-            var hidden=new HashSet<long>();
             for(int i=0;i<book.Count;i++)
             {
                 var road=book[i];
-                if(road.StartId==excludeNode || road.EndId==excludeNode || road.Id==excludeRoad)
-                {hidden.Add(road.StartId);hidden.Add(road.EndId);continue;}
                 UpdatePiece((false,road.Id),road,layout.Trim(road.Id,true),layout.Trim(road.Id,false));
             }
             foreach(var pair in layout.Nodes)
             {
                 var patch=pair.Value[0].Patch;
-                if(patch!=null && !hidden.Contains(pair.Key))UpdatePiece((true,pair.Key),patch,0,0);
+                if(patch!=null)UpdatePiece((true,pair.Key),patch,0,0);
             }
-            if(excludeNode!=0 || excludeRoad!=0)return;
             foreach(var key in new List<(bool,long)>(pieces.Keys))
                 if(!visible.Contains(key)){Destroy(pieces[key].Mesh);pieces.Remove(key);}
         }
@@ -281,10 +280,14 @@ namespace Urbanworks.Client
         {
             visible.Add(key);
             if(!pieces.TryGetValue(key,out var piece))pieces.Add(key,piece=new Piece());
-            if(piece.Source==source && piece.Start==startTrim && piece.End==endTrim)return;
+            var first=key.Item1?null:book.Layout.Crossing(key.Item2,true);
+            var last=key.Item1?null:book.Layout.Crossing(key.Item2,false);
+            if(piece.Source==source && piece.Start==startTrim && piece.End==endTrim &&
+                piece.First==first && piece.Last==last)return;
+            piece.First=first;piece.Last=last;
             var buffers=new StripBuffers();
             if(source is PhysicalRoad road)
-                buffers.Append(road.Path,sections[road.ProfileId],false,startTrim,endTrim);
+                buffers.AppendRoad(road,sections[road.ProfileId],book.Layout,false);
             else buffers.AppendPatch((JunctionPatch)source);
             buffers.Apply(piece.Mesh);
             piece.Source=source;piece.Start=startTrim;piece.End=endTrim;
@@ -294,7 +297,9 @@ namespace Urbanworks.Client
         {
             if(cameraButton>=0)TrackCamera();
             Draw(ground,0);
-            foreach(var key in visible)Draw(pieces[key].Mesh,1);
+            foreach(var key in visible)
+                if(hideDraft || proposal==null || !masked.Contains(key))Draw(pieces[key].Mesh,1);
+            if(!hideDraft && proposal!=null)Draw(approaches,1);
             if(!hideDraft)Draw(preview,drawing && proposal==null && (!curve || clicks==2)?3:2);
         }
         private MaterialPropertyBlock colors;
@@ -307,7 +312,7 @@ namespace Urbanworks.Client
         private void OnDestroy()
         {
             foreach(var piece in pieces.Values)Destroy(piece.Mesh);
-            Destroy(draftMaterial);Destroy(ground);Destroy(preview);Destroy(surface);
+            Destroy(approaches);Destroy(draftMaterial);Destroy(ground);Destroy(preview);Destroy(surface);
             Destroy(panel);Destroy(hover);Destroy(accent);Destroy(node);Destroy(lightDot);Destroy(beamFade);
         }
     }

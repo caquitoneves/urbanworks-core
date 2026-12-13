@@ -82,7 +82,8 @@ namespace Urbanworks.Client
                 guideAnchor=line.Origin;
                 parallelGuide=line.Angle==0;
                 diagonalGuide=line.Angle==45;
-                activeGuideLabel=match==SpatialMatch.Tangent?L("Tangent","Tangente"):
+                activeGuideLabel=match==SpatialMatch.Curvature?L("G2 · curvature","G2 · curvatura"):
+                    match==SpatialMatch.Symmetry?L("Symmetric","Simétrica"):match==SpatialMatch.Tangent?L("Tangent","Tangente"):
                     parallelGuide?L("Parallel","Paralela"):Number(line.Angle)+"°";
             }
             else if(relation.HasValue)activeGuideLabel=RelationLabel(relation.Value);
@@ -154,7 +155,7 @@ namespace Urbanworks.Client
             double handleOffset=(path.Control-(path.Start+path.End)*.5).Length;
             if(!double.IsInfinity(radius) && !double.IsNaN(radius) &&
                 handleOffset>System.Math.Max(1e-6,path.Length*1e-7))
-                DimensionPill(anchor,"R "+Meters(radius),new Vector2(0,58));
+                DimensionPill(anchor,"R min "+Meters(radius),new Vector2(0,58));
         }
 
         private static double AngleDegrees(Point from,Point to)

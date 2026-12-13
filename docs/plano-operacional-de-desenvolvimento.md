@@ -322,6 +322,46 @@ Base auditada em `134440c` após sincronização por avanço direto. As evidênc
 
 **Pendente em Unity.** Repetir os dois cenários com mouse real, aproximar e afastar em perspectiva, conferir rótulos PT/EN e halos em quadras densas, soltar nó e alça sobre HUD e em posição inválida, cancelar e confirmar com câmera em movimento e conferir o histórico. Avaliar estabilidade em redes grandes. Seleção múltipla, reconhecimento semântico de formas, sugestões de curvatura contínua e edição altimétrica permanecem fora desta entrega.
 
+## Etapa E
+
+### Edição viária, refinamento geométrico e travessias · 13/12/2026
+
+**Base auditada em `5b5621d`.** A etapa D já resolvia as referências de desenho, a edição de um nó ou alça e a retenção de guias. A seleção era individual. Os recortes e as bocas já pertenciam a `JunctionLayout` e `JunctionPatch`. A malha mantinha a pintura longitudinal contínua e faltavam tanto a travessia quanto sua associação com o nó. O cache identificava via e recortes, insuficientes quando muda a quantidade de braços.
+
+**Curvas.** A alça de uma Bézier quadrática tem dois graus de liberdade. No encaixe de edição, uma tangente unitária u fixa a direção de saída. A distância d até o controle pode igualar a curvatura assinada k da vizinha se d² = cross(u, fim − início)/(2k) for positiva e finita. A extremidade final usa o sentido inverso. A sugestão só vale perto do cursor, abaixo de nó, eixo e interseção de guias. Sem vizinha tangente ativa, a mediatriz pode sugerir uma alça simétrica. O ímã pode ser desligado. A validação existente ainda recusa degenerações.
+
+Na edição válida de uma junção com dois braços, G0 indica somente posição comum, G1 acrescenta direção tangente comum e G2 acrescenta curvatura assinada coincidente, com tolerâncias numéricas de 1e−6 na diferença de direções e 1e−8 m⁻¹ na curvatura. O raio indicado é o mínimo do trecho. Não há promessa de G2 nas duas pontas nem conversão automática para outro tipo de curva.
+
+**Manipulação.** Seleção aditiva por clique e caixa em tela. A caixa considera os eixos amostrados integralmente contidos e as pontas internas das demais vias. O grupo usa IDs de eixos e nós. `MoveGroup` une as pontas, aplica a translação uma vez a cada nó e preserva o controle relativo quando ambas se movem. A vizinha com uma ponta fixa segue a regra de movimento individual. Contato novo, invasão ou recorte inviável rejeita a operação inteira. A translação é livre, sem rotação, escala ou encaixe automático do conjunto. O cartão individual permite revisar a troca pelo perfil ativo e a remoção do eixo por ID. Uma confirmação gera uma entrada de histórico.
+
+### Crosswalk System · geometria derivada
+
+1. **Elegibilidade.** [Crosswalk](../Assets/Urbanworks/Domain/Crosswalk.cs) avalia cada braço de nós com pelo menos três saídas após o cálculo dos recortes. Exige passeio nas duas bordas, ausência de barreira, espaço longitudinal entre recortes e pelo menos duas listras em cada trecho pintável. Não classifica a junção pela forma.
+2. **Associação.** O layout indexa por ID de via e extremidade. A travessia informa nó, via, intervalo longitudinal, tangente, pontos de chegada e intervalos laterais. Se os dois lados disputam espaço insuficiente, ambos ficam sem pintura. O estado distingue falta de espaço, passeio, largura ou presença de barreira. Uma via válida pode ter um braço sem travessia.
+3. **Parâmetros.** `CrosswalkProfile` é injetável na sessão e na reabertura. Valores de laboratório em metros — profundidade 3, afastamento 0,65 após a boca, listra e intervalo 0,45 cada, margem mínima 0,25 e reserva longitudinal 1. São escolhas de apresentação ajustáveis, sem valor normativo. UWR1 permanece inalterado. Reabrir com outro perfil pode alterar a pintura.
+4. **Superfície.** A normal à tangente local define a travessia. As seções inicial, central e final integram a discretização compartilhada com a envoltória física. [StripBuffers](../Assets/Urbanworks/Client/StripBuffers.cs) particiona a superfície, interrompe a pintura longitudinal e centraliza as listras inteiras de cada pista. Passeio, faixa verde e canteiro recebem superfícies niveladas na passagem. As aproximações têm bordas de meio-fio no plano. Onde o passeio termina, o contorno da esquina e o meio-fio convergem para a mesma ponta. Não há rampa tridimensional, piso tátil ou validação normativa de acessibilidade.
+5. **Atualização.** Uma proposta usa seu próprio layout. [ProposalSurface](../Assets/Urbanworks/Client/ProposalSurface.cs) substitui temporariamente as malhas afetadas e recompõe os acessos vizinhos. Cancelar revela a rede original. Confirmar, desfazer e refazer atualizam o cache considerando também as travessias de ambas as pontas. O formato do save guarda a via. As faixas são reconstruídas e não consomem IDs. Não se infere movimento, preferência de tráfego ou circulação de pedestres.
+
+### Evidência e limites da Etapa E
+
+**Implementado e testado no modelo.** [StageEChecks](../Tools/Urbanworks.Model.Checks/StageEChecks.cs) usa os perfis USA e os cenários de junções. Inclui T, X, Y, cinco braços, oblíquo, larguras diferentes, curva e remodelagem, troca de perfil, remoção e reconstrução, movimento de nó, duas travessias no mesmo eixo, acesso curto ou sem passeio, orientação das seções, simetria do espaçamento, reabertura, descarte, grupo e histórico. G0, G1 e G2 são verificados separadamente.
+
+**Compilado.** Modelo em netstandard2.1 e net10.0, checks e compilação externa do cliente com referências Unity sem erros ou avisos. Passou `dotnet run --project Tools/Urbanworks.Model.Checks -p:EnableSourceLink=false`. Build Windows com Unity 6000.7.0f1 em cópia instrumentada temporária, shader incluído explicitamente para a captura.
+
+**Inspeção visual de malhas.** Imagens do player em RenderTexture, 1000 × 720, sem HUD. As marcas acompanham o recorte na edição e os dois lados do canteiro permanecem separados. A inspeção inicial revelou resquícios de pintura longitudinal entre a faixa e a esquina. O acesso curto foi corrigido e o conjunto recapturado.
+
+| Cenário | Evidências |
+|---|---|
+| T e edição | [Inicial](evidencias/etapa-e/t-avenida.png) · [Nó deslocado](evidencias/etapa-e/t-apos-mover.png) · [Outro T com perfil substituído](evidencias/etapa-e/t-perfil-alterado.png) |
+| Encontros | [X oblíquo](evidencias/etapa-e/x-obliquo.png) · [Perspectiva](evidencias/etapa-e/x-perspectiva.png) · [Y](evidencias/etapa-e/y-assimetrico.png) · [Cinco braços](evidencias/etapa-e/cinco-bracos.png) |
+| Passeios | [Curva com ciclovia](evidencias/etapa-e/curva-ciclovia.png) · [Transição para viela sem passeio](evidencias/etapa-e/viela.png) |
+| Construção | [Prévia](evidencias/etapa-e/x-previa.png) · [X confirmado equivalente](evidencias/etapa-e/x-confirmado.png) |
+| Movimento de grupo | [Cruzamento](evidencias/etapa-e/grupo-cruzamento.png) · [Paralelas](evidencias/etapa-e/grupo-paralelas.png) |
+
+**Interação simulada.** O ensaio temporário enviou eventos ao manipulador de grupo para alternar duas vias por clique, selecionar em caixa, descartar ao soltar com bloqueio da interface e entrar em revisão com duas vias. Não exerceu a captura real de eventos pelo IMGUI.
+
+**Pendente.** Validar com mouse e touchpad em Play a disputa entre HUD e mapa, a leitura dos rótulos e o ciclo de revisão em cenas densas. Medir custo em redes grandes. A seleção por caixa percorre a rede ao soltar e a validação de grupo ainda compara cada via afetada às demais. Não houve aceite de marco, simulação de pedestres ou edição manual de listras.
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |

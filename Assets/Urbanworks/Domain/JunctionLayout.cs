@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Urbanworks.Domain
 {
     // Recortes derivados. O eixo e as estações persistidas continuam inteiros.
-    public sealed class JunctionLayout
+    public sealed partial class JunctionLayout
     {
         public sealed class Arm
         {
@@ -97,14 +97,14 @@ namespace Urbanworks.Domain
         }
 
         public static bool TryPlan(IReadOnlyList<PhysicalRoad> roads,out JunctionLayout layout,out string error,
-            IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null)
-            =>TryPlan(roads,out layout,out error,out _,profiles,previous);
+            IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null,CrosswalkProfile rules=null)
+            =>TryPlan(roads,out layout,out error,out _,profiles,previous,rules);
 
         public static bool TryPlan(IReadOnlyList<PhysicalRoad> roads,out JunctionLayout layout,out string error,
-            out SpatialDiagnostic? diagnostic,IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null)
+            out SpatialDiagnostic? diagnostic,IReadOnlyDictionary<string,Band[]> profiles=null,JunctionLayout previous=null,CrosswalkProfile rules=null)
         {
             layout=null;error="";diagnostic=null;
-            var plan=new JunctionLayout();
+            var plan=new JunctionLayout{Rules=rules??previous?.Rules??CrosswalkProfile.Default};
             foreach(var road in roads){plan.Add(road,true);plan.Add(road,false);}
             var timer=System.Diagnostics.Stopwatch.StartNew();
             foreach(long node in new List<long>(plan.groups.Keys))
@@ -191,6 +191,7 @@ namespace Urbanworks.Domain
                         road.Path.At(.5),0,road.Id);
                     return false;
                 }
+            foreach(var road in roads)plan.PlanCrossings(road,previous);
             plan.BuildTicks=timer.ElapsedTicks;
             layout=plan;
             return true;

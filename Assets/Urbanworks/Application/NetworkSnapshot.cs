@@ -42,7 +42,7 @@ namespace Urbanworks.Application
             return stream.ToArray();
         }
 
-        public static Sketchbook Open(byte[] bytes,IReadOnlyDictionary<string,Band[]> catalog=null)
+        public static Sketchbook Open(byte[] bytes,IReadOnlyDictionary<string,Band[]> catalog=null,CrosswalkProfile crossings=null)
         {
             if(bytes==null || bytes.Length<24+ChecksumBytes || bytes.Length>MaxFileBytes)
                 throw new InvalidDataException("Tamanho de arquivo inválido.");
@@ -54,7 +54,7 @@ namespace Urbanworks.Application
             using var stream=new MemoryStream(bytes,0,size,false);
             using var r=new BinaryReader(stream,new UTF8Encoding(false,true));
             if(r.ReadInt32()!=Magic)throw new InvalidDataException("Versão de rede desconhecida.");
-            var city=new Sketchbook(catalog) { nextRoad=r.ReadInt64(),nextNode=r.ReadInt64() };
+            var city=new Sketchbook(catalog,crossings) { nextRoad=r.ReadInt64(),nextNode=r.ReadInt64() };
             int count=r.ReadInt32();
             if(count<0 || count>size/100 || city.nextRoad<=0 || city.nextNode<=0 ||
                 city.nextRoad==long.MaxValue || city.nextNode>long.MaxValue-8193)
@@ -105,7 +105,7 @@ namespace Urbanworks.Application
                 city.Link(road);
             }
             if(stream.Position!=size)throw new InvalidDataException("Conteúdo inesperado.");
-            if(!JunctionLayout.TryPlan(city.roads,out var layout,out string issue,city.profiles))
+            if(!JunctionLayout.TryPlan(city.roads,out var layout,out string issue,city.profiles,null,crossings))
                 throw new InvalidDataException(issue);
             city.Layout=layout;
             return city;

@@ -35,6 +35,49 @@ namespace Urbanworks.Client
         {
             JunctionLayout.FillSections(path,startTrim,endTrim,rows);
 
+            PaintSection(path,bands,draft,0,rows.Count-1);
+        }
+
+        private int firstRow,lastRow;
+
+        public void AppendRoad(PhysicalRoad road,Band[] bands,JunctionLayout layout,bool draft)
+        {
+            layout.Sections(road,rows);
+            int first=0;
+            void Cross(Crosswalk walk)
+            {
+                if(walk==null)return;
+                int i=first;
+                while(i<rows.Count-1 && rows[i].distance<walk.From-1e-5)i++;
+                if(i>first)PaintSection(road.Path,bands,draft,first,i,first==0 && walk.NodeId==road.StartId);
+                firstRow=i;
+                while(i<rows.Count-1 && rows[i].distance<walk.To-1e-5)i++;
+                lastRow=i;first=i;
+                // Partição de uma única superfície. Os passeios e refúgios continuam
+                // nivelados e a pintura longitudinal termina antes da travessia.
+                double x=0;
+                int a=0,b=0;
+                void Fill(double end,Color color,int style)
+                {
+                    if(end-x>1e-7)Ribbon(road.Path,x/road.Path.Width,end/road.Path.Width,draft?.16f:0,color,style);
+                    x=end;
+                }
+                while(a<walk.Landings.Count || b<walk.Stripes.Count)
+                {
+                    bool landing=b==walk.Stripes.Count ||
+                        (a<walk.Landings.Count && walk.Landings[a].From<walk.Stripes[b].From);
+                    var run=landing?walk.Landings[a++]:walk.Stripes[b++];
+                    Fill(run.From,Tint("TravelLane"),draft?-1:0);
+                    Fill(run.To,landing?Tint("Sidewalk"):new Color(.95f,.95f,.90f),draft?(landing?-2:-3):0);
+                }
+            }
+            Cross(layout.Crossing(road.Id,true));Cross(layout.Crossing(road.Id,false));
+            if(first<rows.Count-1)PaintSection(road.Path,bands,draft,first,rows.Count-1,layout.Crossing(road.Id,false)!=null);
+        }
+
+        private void PaintSection(Alignment path,Band[] bands,bool draft,int begin,int finish,bool mouth=false)
+        {
+            firstRow=begin;lastRow=finish;
             if(draft)
             {
                 Ribbon(path,0,1,.16f,new Color(.04f,.67f,1),0);
@@ -54,12 +97,13 @@ namespace Urbanworks.Client
                 double end=x+band.width/total;
                 bool hard=band.kind=="Sidewalk" || band.kind=="Barrier";
                 Ribbon(path,x,end,0,Tint(band.kind),hard?3:0);
-                if(prior!=null)
+                if(prior!=null && !mouth)
                 {
                     bool lanes=prior.kind=="TravelLane" && band.kind=="TravelLane";
                     bool opposed=lanes && prior.direction!=band.direction;
-                    var line=opposed?new Color(1,.78f,.30f):new Color(.93f,.92f,.84f);
-                    double half=(opposed ? .14 : .095)/total;
+                    bool curb=prior.kind=="Sidewalk" || band.kind=="Sidewalk";
+                    var line=curb?new Color(.64f,.62f,.56f):opposed?new Color(1,.78f,.30f):new Color(.93f,.92f,.84f);
+                    double half=curb?.075/total:(opposed ? .14 : .095)/total;
                     Ribbon(path,x-half,x+half,.035f,line,lanes && !opposed?1:2);
                 }
                 prior=band;
@@ -69,7 +113,7 @@ namespace Urbanworks.Client
 
         private void Ribbon(Alignment path,double from,double to,float height,Color tint,int style)
         {
-            for(int i=0;i<rows.Count;i++)
+            for(int i=firstRow;i<=lastRow;i++)
             {
                 int n=vertices.Count;
                 var left=rows[i].left;
@@ -83,7 +127,7 @@ namespace Urbanworks.Client
                     paint.Add(new Vector2(style,(float)path.Width));
                     colors.Add(tint);
                 }
-                if(i==0)continue;
+                if(i==firstRow)continue;
                 triangles.Add(n-2); triangles.Add(n); triangles.Add(n-1);
                 triangles.Add(n); triangles.Add(n+1); triangles.Add(n-1);
             }
@@ -97,6 +141,7 @@ namespace Urbanworks.Client
             mesh.SetUVs(0,uv);
             mesh.SetUVs(1,paint);
             mesh.SetTriangles(triangles,0);
+            mesh.RecalculateNormals();
         }
     }
 }
