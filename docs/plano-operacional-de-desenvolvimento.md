@@ -430,6 +430,8 @@ A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, proje
 
 **Retenção da guia diagonal · 13/12/2026.** A sugestão diagonal de 45°/135° passou a sobreviver ao aproximar o cursor de uma referência relacional. `SpatialInteraction` mantém a guia anterior quando o novo cursor permanece dentro da tolerância angular de 5°, evitando que `AlignEnd` substitua a diagonal por uma relação genérica e altere o ângulo. `SpatialChecks` cobre a transição da guia diagonal para o alinhamento próximo. Suíte completa do modelo e compilação da Unity passaram. Validação manual em Play permanece pendente.
 
+**Guia mundial de 45° ao alongar · 13/12/2026.** A criação a partir de uma ponta existente passou a manter as guias mundiais de 45°/90° mesmo quando há uma direção de chegada oposta. `SpatialInteraction` dá prioridade ao eixo mundial quando a posição do cursor coincide com ele, evitando que a guia de 135° da chegada ocupe a sugestão de 45° do triângulo. `SpatialChecks` cobre chegada oposta e guia mundial de 45°. Suíte completa do modelo e compilação da Unity passaram. Validação manual em Play permanece pendente.
+
 **Play.** Criar um anel de raio 42 m. Clicar em um arco, dividir e selecionar o novo nó. Desfazer a divisão. Com alinhamento ativo, desenhar as seis saídas e conferir as cotas ao aproximar e afastar o cursor. Alternar reta e Bézier. Remover dois arcos livres por seleção múltipla, testar uma abertura e conferir Undo/Redo e reabertura.
 
 ## 2. Sequência proposta dentro dos marcos existentes

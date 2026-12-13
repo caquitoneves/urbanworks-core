@@ -189,6 +189,9 @@ namespace Urbanworks.Application
 
             var refs=AlignmentGuides.Nearby(book,raw,120,3,q.Road);
             var lines=first?new List<AlignmentGuide>():AlignmentGuides.Construction(refs,q.Anchor,q.Incoming);
+            int worldGuides=lines.Count;
+            if(!first && q.Gesture==SpatialGesture.Line)
+                lines.AddRange(AlignmentGuides.Lines(q.Anchor,new Point(1,0)));
             if(q.Finish.HasValue)lines.AddRange(AlignmentGuides.Lines(refs,q.Finish.Value));
             // Uma guia de continuidade deve sair da ponta compartilhada no sentido correto.
             int ordinary=lines.Count;
@@ -323,6 +326,7 @@ namespace Urbanworks.Application
                 bool tangent=(i>=ordinary && i<fixedGuides) || (q.Gesture==SpatialGesture.CurveControl && q.Incoming.HasValue &&
                     line.RoadId==0 && line.Angle==0 && offset.Dot(line.Direction)>0);
                 if(angular && line.RoadId==0 && q.Incoming.HasValue)priority=-3;
+                if(i>=worldGuides && line.Angle==45)priority=-4;
                 if(tangent){reference=line.Direction;priority=-3;}
                 if(bezier && !tangent)priority+=line.RoadId!=0 && line.Angle==0?0:32;
                 d+=priority-(retained?2:0);

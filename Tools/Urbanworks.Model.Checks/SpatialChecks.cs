@@ -122,6 +122,16 @@ static class SpatialChecks
         q.Gesture=SpatialGesture.Line;q.Anchor=new Point(70,20);
         Check(At(69,1).Match==SpatialMatch.Angle90 && At(89,1).Match==SpatialMatch.Angle45,"projeções no eixo");
         q.Road=book[0].Id;
+        q.StartNode=book[0].EndId;
+        q.Incoming=new Point(-1,0);
+        var worldGuide=At(90,0);
+        Check(worldGuide.Match==SpatialMatch.Direction && worldGuide.Guide?.Angle==45 &&
+            (worldGuide.Guide.Value.Direction-new Point(Math.Sqrt(.5),-Math.Sqrt(.5))).Length<1e-6,
+            "guia mundial de 45° com chegada oposta");
+        q.Incoming=new Point(1,0);
+        q.Road=0;
+        q.StartNode=0;
+        q.Road=book[0].Id;
         var firstGuide=At(89,1);
         Check(firstGuide.Match==SpatialMatch.Direction && firstGuide.Guide?.Angle==45 &&
             At(90,0).Match==SpatialMatch.Direction && At(90,0).Guide?.Angle==45,
