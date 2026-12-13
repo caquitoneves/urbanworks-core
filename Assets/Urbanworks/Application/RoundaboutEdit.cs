@@ -34,7 +34,7 @@ namespace Urbanworks.Application
         {
             long id=0;
             contact=cursor;
-            foreach(var pair in Layout.Rings)
+            foreach(var pair in RingsNear(cursor,tolerance))
             {
                 var ring=pair.Value;
                 var center=ring.Center.Value;
@@ -52,18 +52,24 @@ namespace Urbanworks.Application
         public Change FromRim(long id,string profile,Alignment visible,bool atStart,out string error,out SpatialDiagnostic? diagnostic)
         {
             diagnostic=null;
+            if(!ExtendToRing(id,visible,atStart,out var path,out error))return null;
+            return Propose(profile,path,out error,out diagnostic);
+        }
+
+        private bool ExtendToRing(long id,Alignment visible,bool atStart,out Alignment path,out string error)
+        {
+            path=null;
             error="Aponte a via para fora da rotatória.";
             var circle=Layout.CircleAt(id);
-            if(circle==null || visible==null)return null;
+            if(circle==null || visible==null)return false;
             var center=circle.Center.Value;
             var edge=atStart?visible.Start:visible.End;
             var far=atStart?visible.End:visible.Start;
             var radial=edge-center;
-            if(!circle.Present(Math.Atan2(radial.Z,radial.X)) || Math.Abs(radial.Length-circle.Outer)>1e-5 || radial.Dot(visible.Control-edge)<=0)return null;
+            if(!circle.Present(Math.Atan2(radial.Z,radial.X)) || Math.Abs(radial.Length-circle.Outer)>1e-5 || radial.Dot(visible.Control-edge)<=0)return false;
             double t=circle.Outer/(circle.Outer+2*(visible.Control-edge).Length);
             var control=center+(radial-(far-center)*(t*t))*(.5/(t*(1-t)));
-            if(!Alignment.TryCreate(atStart?center:far,control,atStart?far:center,visible.Width,visible.Grade,out var path,out error))return null;
-            return Propose(profile,path,out error,out diagnostic);
+            return Alignment.TryCreate(atStart?center:far,control,atStart?far:center,visible.Width,visible.Grade,out path,out error);
         }
 
         // Pontas livres são substituídas pelo centro apenas na proposta. Os

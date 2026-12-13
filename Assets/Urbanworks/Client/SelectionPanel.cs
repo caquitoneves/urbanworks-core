@@ -111,7 +111,7 @@ namespace Urbanworks.Client
                 selectedAt=path.At(t)+path.TangentAt(t).Left*selected.Offset;
             }
             var next=book.Pick(selectedAt,0);
-            bool same=next.Kind==selected.Kind && (next.Kind==PickKind.Road?next.RoadId==selected.RoadId:next.NodeId==selected.NodeId);
+            bool same=next.Kind==selected.Kind && next.ArcId==selected.ArcId && (next.Kind==PickKind.Road?next.RoadId==selected.RoadId:next.NodeId==selected.NodeId);
             selected=same?next:default;
         }
 

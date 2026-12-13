@@ -394,11 +394,25 @@ O leitor aceita UWR1, UWR2 e UWR3. Sem rotatórias a gravação usa UWR1. Com to
 
 A categoria ativa controla o dock. Desativar ou trocar de categoria limpa rascunhos e seleções, mantendo perfil e preferências de desenho. Infraestrutura contém as ferramentas de edição. Governo e Operações exibem funções planejadas e Análises lê as contagens da rede. O catálogo gera miniaturas isométricas em memória com as bandas ordenadas do perfil. As larguras relativas são do perfil e a escala de enquadramento varia entre miniaturas.
 
-O centro da rotatória fica sem malha. Cada anel tem oito setores de 45° identificados pelo ID do centro e índice angular fixo. Os acessos continuam em posições livres. O recorte das faces usa o limite angular do setor, independentemente da subdivisão de desenho. A seleção usa NetworkPick e Multi-select. Uma remoção em grupo percorre a mesma validação transacional das vias. A abertura não recebe encaixe de novos acessos. Uma boca existente permanece até o limite externo mesmo se o arco adjacente for retirado. Para apagar o último arco é preciso remover os acessos primeiro. A referência comum de centro não define conectividade de tráfego entre arcos separados.
+**Histórico da versão UWR4, substituída abaixo.** O centro da rotatória fica sem malha. Cada anel tem oito setores de 45° identificados pelo ID do centro e índice angular fixo. Os acessos continuam em posições livres. O recorte das faces usa o limite angular do setor, independentemente da subdivisão de desenho. A seleção usa NetworkPick e Multi-select. Uma remoção em grupo percorre a mesma validação transacional das vias. A abertura não recebe encaixe de novos acessos. Uma boca existente permanece até o limite externo mesmo se o arco adjacente for retirado. Para apagar o último arco é preciso remover os acessos primeiro. A referência comum de centro não define conectividade de tráfego entre arcos separados.
 
 Arquivos com cortes usam UWR4, que acrescenta um byte por anel à tabela com centros explícitos. Sem cortes, a escolha entre UWR1, UWR2 e UWR3 permanece. Leitores anteriores não conhecem UWR4. CircleChecks cobre o centro livre, identidade do vizinho, corte no acesso, duas aberturas opostas, conexão posterior, histórico e reabertura.
 
 **Verificação automatizada no Unity Player** em cópia temporária com estados e ponteiro simulados. Capturas de [arteriais](evidencias/hud-arcos/arteriais.png), [detalhes](evidencias/hud-arcos/detalhes.png), [seleção](evidencias/hud-arcos/selecao.png), [multisseleção](evidencias/hud-arcos/multisselecao.png) e [governo após cortes](evidencias/hud-arcos/governo.png). A interação manual desta revisão ainda precisa ser verificada em Play.
+
+### Perímetro editável e guias de acesso · UWR5
+
+A rotatória nasce com oito nós e oito arcos circulares de 45°. O `RingGraph` mantém os ângulos dos nós, os extremos de cada arco em sentido crescente no plano XZ e os vínculos entre via e nó. Centro, raio e largura pertencem à circunferência comum. O gizmo indica o contato na borda externa. A divisão preserva o ID do trecho inicial. Um acesso sobre um nó existente reutiliza seu ID dentro de 0,000001 m de distância angular medida na borda. O contador de IDs permanece avançado após desfazer.
+
+Os eixos físicos continuam até o centro para recorte. Para consultar conectividade, usar `TopologicalEndpoint` e `Neighbors`. O grau do centro contabiliza braços para a ferramenta geométrica. As aberturas separam componentes e um corte que abandone um acesso é recusado. O último arco livre pode ser removido. A edição da curva de um acesso pode mudar seu contato, mantendo a subdivisão anterior. Não há simulação de circulação nesta entrega.
+
+Com rotatórias, a gravação usa UWR5 e inclui nós, arcos e acessos. Sem anéis permanece UWR1. A abertura de UWR2 a UWR4 migra em memória. Um acesso legado em lacuna conserva seu contato isolado. Salvar em UWR5 exige leitor atualizado para reabrir.
+
+A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, projeção na borda, referências dos acessos e guias de construção. O raio no contato orienta a saída e a perpendicular indica a tangente. Os ângulos de aproximação e liberação são 4° e 5°, com limite adicional em pixels. A seleção individual e por caixa usa IDs. A remoção em grupo se aplica aos arcos selecionados.
+
+**Verificação.** `CircleChecks` cobre divisões, cortes, isolamento, histórico, migração, ID duplicado, mudança de perfil entre acessos, Bézier e estrela em 0°, 45°, 90°, 180°, 225° e 270°, ampliada para oito acessos. Em cópia temporária, o Unity Player automatizado registrou seleção de arco e nó, seis acessos e doze arcos depois de dois cortes e Undo/Redo. A filtragem final da janela foi verificada pela suíte e compilação. Validação manual pendente.
+
+**Play.** Criar um anel de raio 42 m. Clicar em um arco, dividir e selecionar o novo nó. Desfazer a divisão. Com alinhamento ativo, desenhar as seis saídas e conferir as cotas ao aproximar e afastar o cursor. Alternar reta e Bézier. Remover dois arcos livres por seleção múltipla, testar uma abertura e conferir Undo/Redo e reabertura.
 
 ## 2. Sequência proposta dentro dos marcos existentes
 

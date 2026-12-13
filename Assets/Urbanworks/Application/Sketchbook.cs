@@ -183,6 +183,31 @@ namespace Urbanworks.Application
             error="Ponta indisponível";
             if(!target.Finite || !ends.TryGetValue(node,out var anchor))return null;
             if((target-anchor.Point).Length<1e-6)return null;
+            long ringId=RimAt(target,1e-6,out _);
+            if(ringId!=0)
+            {
+                error="Conecte uma ponta livre à borda.";
+                if(anchor.Arms.Count!=1 || Layout.CircleAt(node)!=null)return null;
+                foreach(long roadId in anchor.Arms)
+                {
+                    var old=Road(roadId);
+                    bool start=old.StartId==node;
+                    if(old.StartId==ringId || old.EndId==ringId ||
+                       !old.MoveEndpoint(node,target,out var visible,out error) ||
+                       !ExtendToRing(ringId,visible,start,out var extended,out error))return null;
+                    long counter=nextNode;
+                    var ids=Allocate(extended,start?ringId:old.StartId,start?old.EndId:ringId,ref counter,old);
+                    var replacement=new PhysicalRoad(old.Id,old.ProfileId,extended,ids);
+                    foreach(var other in roads)
+                        if(other.Id!=old.Id && NewContact(replacement,other,out var conflict))
+                        {
+                            error="O acesso criaria outro cruzamento.";
+                            diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ConnectionConflict,conflict,other.Id);
+                            return null;
+                        }
+                    return CheckedChange(new[]{old},new[]{replacement},counter,out error,0,out diagnostic);
+                }
+            }
             long nearby=NearestEndpoint(target,anchor.Height,1e-6,out var snappedTarget);
             if(nearby!=0)
             {

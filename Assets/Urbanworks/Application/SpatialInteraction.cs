@@ -22,6 +22,9 @@ namespace Urbanworks.Application
         public Point Position;
         public SpatialMatch Match;
         public long Road;
+        public long RingId,RimNode,ArcId;
+        public int? RimDegrees;
+        public Point? RimReference;
         public EndAlignment? Relation;
         public AlignmentGuideIntersection? Intersection;
         public AlignmentGuide? Guide;
@@ -50,15 +53,102 @@ namespace Urbanworks.Application
             return previous;
         }
 
+        // Refina a posição ao longo do eixo circular. A guia jamais desloca
+        // o contato para fora da pista ou para uma abertura.
+        private SpatialResult Rim(Sketchbook book,SpatialQuery q,Func<Point,double> pixels)
+        {
+            var best=default(SpatialResult);
+            double score=double.PositiveInfinity;
+            foreach(var pair in book.RingsNear(q.Cursor,q.Radius*1.5))
+            {
+                var ring=pair.Value;
+                var center=ring.Center.Value;
+                var offset=q.Cursor-center;
+                bool held=previous.RingId==pair.Key;
+                double limit=held?21:14;
+                if(offset.Length<1e-7 || Math.Abs(offset.Length-ring.Outer)>q.Radius*limit/14)continue;
+                var axis=center+offset*(ring.Outer/offset.Length);
+                var g=ring.Graph;
+                long node=0;
+                double nearest=double.PositiveInfinity;
+                foreach(var n in g.Nodes)
+                {
+                    var pos=ring.At(center,n.Value,ring.Outer);
+                    double d=pixels(pos);
+                    if(d>(held && previous.RimNode==n.Key?19:12) || d>=nearest ||
+                       (pos-q.Cursor).Length>q.Radius*1.5 || g.Incidence(n.Key)==0)continue;
+                    node=n.Key;nearest=d;axis=pos;
+                }
+                double angle=Math.Atan2(offset.Z,offset.X);
+                if(node==0 && (!ring.Present(angle) || pixels(axis)>limit))continue;
+                double cost=pixels(axis)-(node!=0?100:0);
+                if(cost>=score)continue;
+                score=cost;
+                var hit=new SpatialResult{Position=axis,RingId=pair.Key,RimNode=node,
+                    Match=node!=0?SpatialMatch.Node:SpatialMatch.Axis};
+                double bestGuide=double.PositiveInfinity;
+                void Reference(Point direction,bool radialOnly=false)
+                {
+                    foreach(var guide in AlignmentGuides.Lines(center,direction))
+                    {
+                        if(radialOnly && guide.Angle!=0)continue;
+                        var ray=guide.Direction;
+                        if(offset.Dot(ray)<0)ray=ray*-1;
+                        var target=center+ray*ring.Outer;
+                        bool keep=held && previous.RimDegrees.HasValue && (target-previous.Position).Length<1e-6;
+                        double diff=Math.Abs(Math.Atan2(offset.Left.Dot(ray),offset.Dot(ray)));
+                        if(diff>(keep?5:4)*Math.PI/180 || pixels(target)>(keep?28:22) ||
+                           node!=0 && (target-axis).Length>1e-6 || !ring.Present(Math.Atan2(ray.Z,ray.X)))continue;
+                        int degrees=(int)Math.Round(Math.Abs(Math.Atan2(direction.Left.Dot(ray),direction.Dot(ray)))*180/Math.PI);
+                        double rank=diff*180/Math.PI-(keep?2:0)+degrees*1e-8;
+                        if(rank>=bestGuide)continue;
+                        bestGuide=rank;
+                        hit.Position=node==0?target:axis;
+                        hit.RimDegrees=degrees;
+                        hit.RimReference=direction;
+                    }
+                }
+                foreach(var port in g.Ports)
+                {
+                    double a=g.Nodes[port.Value];
+                    Reference(new Point(Math.Cos(a),Math.Sin(a)));
+                    var road=book.Road(port.Key);
+                    if(road!=null)Reference(road.Outward(pair.Key));
+                }
+                // Ao chegar, a reta parte da âncora e a tangente Bézier
+                // parte do controle. Só uma aproximação radial usa esta guia.
+                if(q.Gesture==SpatialGesture.Line || q.Gesture==SpatialGesture.CurveEnd)
+                {
+                    var arrival=q.Anchor-center;
+                    if(arrival.Length>ring.Outer && arrival.Dot(offset)>0)
+                        Reference(arrival*(1/arrival.Length),true);
+                }
+                if(g.Ports.Count==0)Reference(new Point(1,0));
+                if(node==0)
+                {
+                    var d=hit.Position-center;
+                    hit.RimNode=g.NodeAt(Math.Atan2(d.Z,d.X),1e-6/ring.Outer);
+                    if(hit.RimNode==0)hit.ArcId=g.ArcAt(Math.Atan2(d.Z,d.X));
+                    else hit.Match=SpatialMatch.Node;
+                }
+                best=hit;
+            }
+            return best;
+        }
+
         private SpatialResult Choose(Sketchbook book,SpatialQuery q,Func<Point,double> pixels)
         {
             Point raw=q.Cursor;
             var free=new SpatialResult{Position=raw};
             bool first=q.Gesture==SpatialGesture.First;
             bool handle=q.Gesture==SpatialGesture.Reshape || q.Gesture==SpatialGesture.CurveControl;
-            if(book.NearestEndpoint(raw,0,q.Radius,out var node,q.Moving)!=0 && pixels(node)<=16)
+            long endpoint=book.NearestEndpoint(raw,0,q.Radius,out var node,q.Moving);
+            if(endpoint!=0 && book.Layout.CircleAt(endpoint)==null && pixels(node)<=16)
                 return new SpatialResult{Position=node,Match=SpatialMatch.Node};
+            var rim=handle?default:Rim(book,q,pixels);
+            if(rim.RimNode!=0)return rim;
             var road=book.FindAxis(raw,q.Radius,false,out var axis,q.Moving,q.Road);
+            if(rim.RingId!=0 && (road==null || pixels(axis)>16 || pixels(rim.Position)<=pixels(axis)))return rim;
             if(road!=null && pixels(axis)<=16)
             {
                 var direct=new SpatialResult{Position=axis,Road=road.Id,Match=SpatialMatch.Axis};
@@ -240,6 +330,12 @@ namespace Urbanworks.Application
         // curva. A tangente sob a ponta móvel pode ser totalmente diferente.
         public Point? DrawingDirection(Point anchor)
         {
+            long ring=RimAt(anchor,1e-6,out _);
+            if(ring!=0)
+            {
+                var radial=anchor-Layout.CircleAt(ring).Center.Value;
+                return radial*(1/radial.Length);
+            }
             long node=NearestEndpoint(anchor,0,1e-6,out _);
             if(node!=0 && FreeEnd(node,out var incoming))return incoming;
             var axis=FindAxis(anchor,1e-6,false,out _);
@@ -262,7 +358,7 @@ namespace Urbanworks.Application
         {
             curvature=0;
             tangent=default;
-            if(!ends.TryGetValue(node,out var joint) || joint.Arms.Count!=2 || !joint.Arms.Contains(road))return false;
+            if(Layout.CircleAt(node)!=null || !ends.TryGetValue(node,out var joint) || joint.Arms.Count!=2 || !joint.Arms.Contains(road))return false;
             foreach(var id in joint.Arms)
                 if(id!=road)
                 {

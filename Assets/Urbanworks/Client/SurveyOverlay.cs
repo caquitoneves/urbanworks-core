@@ -24,6 +24,8 @@ namespace Urbanworks.Client
         private string activeGuideLabel;
         private Point? activeSnapPoint;
         private string activeSnapLabel;
+        private long activeRim,activeArc;
+        private Point? rimAxis;
         private bool parallelGuide,diagonalGuide,guideHeld;
         private EndAlignment? relation;
         private static readonly Color RelationTint=new Color(1,.74f,.3f);
@@ -69,6 +71,7 @@ namespace Urbanworks.Client
             query.Radius=ScreenWorldRadius(snapPixel);
             query.Enabled=magnet;
             var hit=QueryInteraction(query);
+            activeRim=hit.RingId;activeArc=hit.ArcId;rimAxis=hit.RimReference;
             match=hit.Match;
             relation=hit.Relation;
             guideIntersection=hit.Intersection;
@@ -101,6 +104,11 @@ namespace Urbanworks.Client
                     case SpatialMatch.Angle90:activeSnapLabel="90°";break;
                     default:activeSnapLabel=L("On road axis","No eixo da via");break;
                 }
+            }
+            if(activeRim!=0)
+            {
+                activeSnapLabel=(activeArc!=0?L("Split arc","Dividir arco"):L("Perimeter node","Nó do anel"))+
+                    (hit.RimDegrees.HasValue?" · "+hit.RimDegrees.Value+"°":"");
             }
             if(query.Gesture==SpatialGesture.Reshape && match==SpatialMatch.Direction && guideAxis.HasValue)
                 activeGuideLabel=Number(AngleDegrees(guideAxis.Value,hit.Position-guideAnchor))+"°";
@@ -285,6 +293,7 @@ namespace Urbanworks.Client
             activeGuide=null;
             guideAxis=guideFoot=null;
             activeGuideLabel=activeSnapLabel=null;
+            activeRim=activeArc=0;rimAxis=null;
             activeSnapPoint=null;
             match=SpatialMatch.Free;
             parallelGuide=diagonalGuide=guideHeld=false;

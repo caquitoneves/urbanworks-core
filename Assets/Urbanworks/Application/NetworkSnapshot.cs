@@ -129,6 +129,8 @@ namespace Urbanworks.Application
                 city.Link(road);
             }
             var rings=new Dictionary<long,Roundabout>();
+            if(format!=GraphMagic && city.nextNode>long.MaxValue-8193L-16L*(size/28)-4L*count)
+                throw new InvalidDataException("Contador insuficiente para migrar a rede.");
             long savedNext=city.nextNode;
             var graphIds=new HashSet<long>();
             int CountOf(int stride)

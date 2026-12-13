@@ -54,14 +54,17 @@ namespace Urbanworks.Application
             }
             // Só pontas e junções: passagens internas são técnicas e não são selecionáveis.
             foreach(var pair in ends)Offer(pair.Key,pair.Value.Point);
-            foreach(var ring in Layout.Rings.Values)
+            foreach(var pair in RingsNear(p,nodeRadius))
+            {
+                var ring=pair.Value;
                 foreach(var n in ring.Graph.Nodes)Offer(n.Key,ring.At(ring.Center.Value,n.Value,ring.Outer));
+            }
             if(nodeId!=0 && !ends.ContainsKey(nodeId))
                 return new NetworkPick(PickKind.PerimeterNode,nodeId,0,-1,-1,null,0,0,Degree(nodeId),Revision,nodeAt);
             if(nodeId!=0)
                 return new NetworkPick(PickKind.Node,nodeId,0,-1,-1,null,0,0,NodeDegree(nodeId),Revision,nodeAt);
 
-            foreach(var pair in Layout.Rings)
+            foreach(var pair in RingsNear(p,nodeRadius))
             {
                 var ring=pair.Value;
                 var d=p-ring.Center.Value;

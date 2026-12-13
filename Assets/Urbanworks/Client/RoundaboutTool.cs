@@ -147,7 +147,11 @@ namespace Urbanworks.Client
             var world=Project(mouse);
             bool click=!blocked && ev.type==EventType.MouseDown && ev.button==0;
             if(ringDrag!=0 && ev.type==EventType.MouseDrag && !blocked){RotateEntry(world);ev.Use();return;}
-            long node=blocked?0:book.Pick(world,PixelRadius(mouse,14)).NodeId;
+            var hit=blocked?default:book.Pick(world,PixelRadius(mouse,14));
+            long node=hit.NodeId;
+            if(hit.Kind==PickKind.PerimeterNode)
+                foreach(var pair in book.Layout.Rings)
+                    if(pair.Value.Graph.Nodes.ContainsKey(node)){node=pair.Key;break;}
             if(!ringPlaced)
             {
                 if(blocked)return;

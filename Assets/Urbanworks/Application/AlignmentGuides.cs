@@ -60,7 +60,7 @@ namespace Urbanworks.Application
                 if(!MayBeNear(path,cursor,radius))continue;
                 double t=path.Project(cursor);
                 double station=path.DistanceAt(t);
-                if(Math.Abs(path.HeightAt(station))>1e-6)continue;
+                if(book.InsideRingTrim(road,station) || Math.Abs(path.HeightAt(station))>1e-6)continue;
                 var foot=path.At(t);
                 double distance=(cursor-foot).Length;
                 if(distance>radius)continue;

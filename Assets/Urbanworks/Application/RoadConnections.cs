@@ -43,6 +43,7 @@ namespace Urbanworks.Application
                 double t=path.Project(input);
                 if(Math.Abs(path.HeightAt(path.DistanceAt(t)))>1e-6)continue;
                 var p=path.At(t);
+                if(InsideRingTrim(road,path.DistanceAt(t)))continue;
                 double d=(input-p).Length;
                 double limit=includeWidth?Math.Max(radius,path.Width*.5):radius;
                 if(d>limit || d>nearest || (d==nearest && best!=null && road.Id>=best.Id))continue;
@@ -50,6 +51,10 @@ namespace Urbanworks.Application
             }
             return best;
         }
+
+        internal bool InsideRingTrim(PhysicalRoad road,double station)=>
+            Layout.CircleAt(road.StartId)!=null && station<Layout.Trim(road.Id,true) ||
+            Layout.CircleAt(road.EndId)!=null && road.Path.Length-station<Layout.Trim(road.Id,false);
 
         private Change SplitAtCrossings(string profile,Alignment path,long a,long b,long next,out string error,out SpatialDiagnostic? diagnostic)
         {
@@ -205,6 +210,14 @@ namespace Urbanworks.Application
             var retired=new SortedSet<long>();
             foreach(var road in before)foreach(long id in road.NodeIds)if(!kept.Contains(id))retired.Add(id);
             if(removed!=null)foreach(var road in removed)foreach(long id in road.NodeIds)if(!kept.Contains(id))retired.Add(id);
+            foreach(var pair in Layout.Rings)
+            {
+                var current=layout.CircleAt(pair.Key);
+                if(current==pair.Value)continue;
+                if(current==null && !ends.ContainsKey(pair.Key))retired.Add(pair.Key);
+                foreach(long node in pair.Value.Graph.Nodes.Keys)
+                    if(current==null || !current.Graph.Nodes.ContainsKey(node))retired.Add(node);
+            }
             change.RetiredNodes=new List<long>(retired);
             if(removed!=null)
             {

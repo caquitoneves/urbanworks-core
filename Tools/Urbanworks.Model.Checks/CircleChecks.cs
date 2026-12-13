@@ -67,6 +67,83 @@ static class CircleChecks
             Check(city.Commit(city.EditRing(id,default,null,null,null,out _)) && city.Save()[3]=='1',"restaurar UWR1");
         }
         foreach(var book in examples)Verify(book,30,2);
+        var star=new Sketchbook(catalog);
+        var circle=new Roundabout(42);
+        var center=new Point(-12,8);
+        Check(star.Commit(star.EditRing(0,center,circle,null,null,out var problem)),"estrela "+problem);
+        long ringId=star.Layout.Rings.Keys.Single();
+        var interaction=new SpatialInteraction();
+        Point Polar(double degrees,double distance)=>circle.At(center,degrees*Math.PI/180,distance);
+        SpatialResult Query(double degrees,SpatialGesture gesture=SpatialGesture.First,bool enabled=true)
+        {
+            var raw=Polar(degrees,circle.Outer+.03);
+            return interaction.Resolve(star,new SpatialQuery{Cursor=raw,Enabled=enabled,Radius=3,Gesture=gesture},
+                p=>(p-raw).Length*4);
+        }
+        foreach(int angle in new[]{45,90,135})
+            Check(Query(angle+.6).RimDegrees==angle,"sugestão "+angle);
+        Check(Query(49.5).RimDegrees==null && Query(48.9).RimDegrees==45 && Query(49.8).RimDegrees==45 &&
+            Query(50.1).RimDegrees==null && Query(45,enabled:false).RingId==0,"histerese");
+        Check(Query(22.5,SpatialGesture.MoveNode).RimNode!=0,"prioridade do nó");
+        foreach(int angle in new[]{0,180,90,45,225,270,135,315})
+        {
+            var hit=Query(angle+.65);
+            var edge=Polar(angle,circle.Outer);
+            Check(hit.RingId==ringId && hit.ArcId!=0 && hit.RimDegrees.HasValue && (hit.Position-edge).Length<1e-7,"estrela "+angle);
+            var axis=star.DrawingDirection(hit.Position).Value;
+            var far=Polar(angle,170);
+            var raw=far+axis.Left*.12;
+            var guide=interaction.Resolve(star,new SpatialQuery{Gesture=SpatialGesture.Line,Anchor=edge,Incoming=axis,
+                Cursor=raw,Enabled=true,Radius=3},p=>(p-raw).Length*4);
+            Check((guide.Position-far).Length<1e-6,"saída radial "+angle+" "+guide.Match);
+            Check(Alignment.TryCreate(edge,(edge+far)*.5,far,12,out var alignment,out _),"eixo radial");
+            var before=star.Layout.CircleAt(ringId).Graph;
+            var proposal=star.FromRim(ringId,local,alignment,true,out problem,out _);
+            Check(proposal!=null && star.Layout.CircleAt(ringId).Graph==before && star.Commit(proposal),"acesso "+angle+" "+problem);
+            var result=star.Layout.CircleAt(ringId);
+            Check(result.Radius==42 && result.Graph.Arcs.Count==8+star.Count && result.Graph.Ports.Count==star.Count,"ciclo");
+            star.Undo();Check(star.Layout.CircleAt(ringId).Graph==before,"undo contato");
+            star.Redo();Check(star.Layout.CircleAt(ringId).Graph==result.Graph,"redo contato");
+            if(star.Count==6)Check(Sketchbook.Open(star.Save(),catalog).Layout.CircleAt(ringId).Graph.Ports.Count==6,"seis ruas");
+        }
+        var mixed=new Sketchbook(catalog);
+        Check(mixed.Commit(mixed.EditRing(0,center,circle,null,null,out problem)),"assimétrica");
+        long mixedId=mixed.Layout.Rings.Keys.Single();
+        foreach(double angle in new[]{13d,116d,229d})
+        {
+            string profile=angle==116?"avenida-canteiro":local;
+            var edge=Polar(angle,circle.Outer);
+            var far=Polar(angle,185);
+            var handle=(edge+far)*.5+(angle==229?new Point(-4,4):default);
+            Check(Alignment.TryCreate(edge,handle,far,catalog[profile].Sum(b=>b.width),out var path,out _),"eixo misto");
+            Check(mixed.Commit(mixed.FromRim(mixedId,profile,path,true,out problem,out _)),"perfil "+problem);
+            var road=mixed[mixed.Count-1];
+            Check(mixed.TryNode(mixed.TopologicalEndpoint(road,true),out var contact) &&
+                (contact-edge).Length<1e-6 && road.ProfileId==profile,"contato exato");
+            if(angle==13)
+            {
+                var cursor=Polar(58.8,circle.Outer);
+                var hit=interaction.Resolve(mixed,new SpatialQuery{Gesture=SpatialGesture.First,Cursor=cursor,Radius=3,Enabled=true},
+                    p=>(p-cursor).Length*4);
+                Check(hit.RimDegrees==45 && (hit.Position-Polar(58,circle.Outer)).Length<1e-7,"45° relativos");
+            }
+        }
+        var curvedAccess=mixed[2];
+        Check(mixed.Commit(mixed.Reshape(curvedAccess.Id,curvedAccess.Path.Control+new Point(1,2),out problem)),"alça "+problem);
+        Check(Sketchbook.Open(mixed.Save(),catalog).Save().SequenceEqual(mixed.Save()),"reabrir alça");
+        var tangentBook=new Sketchbook(catalog);
+        Check(tangentBook.Commit(tangentBook.EditRing(0,center,circle,null,null,out problem)),"tangente");
+        var anchor=Polar(19,circle.Outer);
+        var direction=tangentBook.DrawingDirection(anchor).Value;
+        var near=anchor+direction.Left*60+direction*.2;
+        var tangent=interaction.Resolve(tangentBook,new SpatialQuery{Anchor=anchor,Cursor=near,Gesture=SpatialGesture.CurveControl,
+            Incoming=direction,Radius=3,Enabled=true},p=>(p-near).Length*4);
+        Check(tangent.Guide?.Angle==90 && Math.Abs((tangent.Position-anchor).Dot(direction))<1e-7,"tangente da borda");
+        var moving=new Sketchbook(catalog);
+        add(moving,local,80,0,180,0,null);
+        Check(moving.Commit(moving.EditRing(0,default,circle,null,null,out problem)),"mover para borda");
+        Check(moving.Commit(moving.Move(moving[0].StartId,new Point(circle.Outer,0),out problem)) &&
+            moving.Degree(moving.TopologicalEndpoint(moving[0],true))==3,"mover ponta "+problem);
         var island=new Sketchbook(catalog);
         var center0=new Point(31,24);
         var spec=new Roundabout(21);
@@ -132,12 +209,23 @@ static class CircleChecks
         }
         foreach(var a in seed.Arcs.Values)
             Check(arcs.Pick(spec.At(center0,a.Start+a.Sweep*.5,spec.Radius),.1).ArcId==a.Id,"arco individual");
+        var malformed=arcs.Save();
+        // UWR5 sem vias, 24 bytes de cabeçalho, 4 de contagem, 44 do anel e 4 de nós.
+        Array.Copy(malformed,76,malformed,92,8);
+        using(var sha=System.Security.Cryptography.SHA256.Create())
+            sha.ComputeHash(malformed,0,malformed.Length-32).CopyTo(malformed,malformed.Length-32);
+        bool rejected=false;
+        try{Sketchbook.Open(malformed,catalog);}catch(System.IO.InvalidDataException){rejected=true;}
+        Check(rejected,"ID de perímetro duplicado com checksum válido");
         var point=spec.At(center0,.23,spec.Radius);
         Check(arcs.Commit(arcs.SplitArc(tag,seed.ArcAt(.23),point,out reason)),"divisão "+reason);
         var splitGraph=arcs.Layout.CircleAt(tag).Graph;
         Check(splitGraph.Nodes.Count==9 && splitGraph.Arcs.Count==9 && seed.Arcs.Keys.All(splitGraph.Arcs.ContainsKey),"IDs da divisão");
         arcs.Undo();Check(arcs.Layout.CircleAt(tag).Graph==seed,"undo divisão");
         arcs.Redo();Check(arcs.Layout.CircleAt(tag).Graph==splitGraph,"redo divisão");arcs.Undo();
+        var branch=Sketchbook.Open(arcs.Save(),catalog);
+        Check(branch.Commit(branch.SplitArc(tag,seed.ArcAt(.23),point,out reason)) &&
+            branch.Layout.CircleAt(tag).Graph.NodeAt(.23,1e-8)>splitGraph.Arcs.Keys.Max(),"não reciclar ID após undo");
         Check(arcs.Commit(arcs.RemoveArcs(new[]{(tag,seed.ArcAt(0)),(tag,seed.ArcAt(Math.PI))},out _)),"arcos opostos");
         foreach(var face in arcs.Layout.RingPatch(tag).Faces)
         {

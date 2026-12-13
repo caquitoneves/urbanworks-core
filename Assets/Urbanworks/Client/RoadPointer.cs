@@ -56,17 +56,6 @@ namespace Urbanworks.Client
             snapped=false;
             if(drawing)
             {
-                if(endpoint && book.RimAt(raw,PixelRadius(pixel,14),out var contact)!=0)
-                {
-                    ClearGuideState();ResetInteraction();
-                    snapped=true;
-                    if(Event.current.type==EventType.Repaint)
-                    {
-                        Marker(contact,25,Cyan);
-                        PointerLabel(ScreenPoint(contact),L("Roundabout","Rotatória"));
-                    }
-                    return contact;
-                }
                 var gesture=clicks==0?SpatialGesture.First:!curve?SpatialGesture.Line:
                     clicks==1?SpatialGesture.CurveControl:SpatialGesture.CurveEnd;
                 result=Resolve(new SpatialQuery{Gesture=gesture,Cursor=raw,
@@ -78,10 +67,11 @@ namespace Urbanworks.Client
                 snapPoint=result;
             }
             if(Event.current.type!=EventType.Repaint)return result;
-            foreach(var ring in book.Layout.Rings.Values)
+            foreach(var nearby in book.RingsNear(raw,PixelRadius(pixel,28)))
             {
+                var ring=nearby.Value;
                 double miss=System.Math.Abs((raw-ring.Center.Value).Length-ring.Outer);
-                if(miss>ring.Width+PixelRadius(pixel,28) && selected.NodeId==0 && !multi)continue;
+                if(miss>ring.Width+PixelRadius(pixel,28) && selected.NodeId!=nearby.Key && !ring.Graph.Nodes.ContainsKey(selected.NodeId))continue;
                 foreach(var n in ring.Graph.Nodes)
                 {
                     var pos=ring.At(ring.Center.Value,n.Value,ring.Outer);
@@ -91,12 +81,21 @@ namespace Urbanworks.Client
             var road=book.FindAxis(raw,ScreenWorldRadius(pixel),true,out var foot);
             if(road!=null)HighlightAxis(road,result);
             if(!drawing)return raw;
+            if(activeRim!=0)
+            {
+                if(activeArc!=0)HighlightArc(activeRim,activeArc);
+                Marker(result,25,Cyan);
+                var center=book.Layout.CircleAt(activeRim).Center.Value;
+                Stroke(ScreenPoint(center),ScreenPoint(result),Cyan,1,true);
+                if(rimAxis.HasValue)
+                    Stroke(ScreenPoint(center),ScreenPoint(center+rimAxis.Value*book.Layout.CircleAt(activeRim).Outer),Cyan,1,true);
+            }
             if(snapped)
             {
                 if(clicks==0 && guideHeld)DrawAlignmentGuide(result,Cyan);
                 Stroke(pixel,ScreenPoint(result),Color.white,1,true);
                 if(clicks==0 && !guideHeld)Marker(result,31,Cyan);
-                if(activeSnapPoint.HasValue && (clicks==0 || curve && clicks==1))
+                if(activeSnapPoint.HasValue && (activeRim!=0 || clicks==0 || curve && clicks==1))
                     PointerLabel(ScreenPoint(result),activeSnapLabel);
             }
 

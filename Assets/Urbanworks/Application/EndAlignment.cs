@@ -248,7 +248,7 @@ namespace Urbanworks.Application
             out long road,out Point exit)
         {
             road=0;exit=default;
-            if(node==movingNode || joint.Arms.Count!=1 || Math.Abs(joint.Height)>1e-6)return false;
+            if(Layout.CircleAt(node)!=null || node==movingNode || joint.Arms.Count!=1 || Math.Abs(joint.Height)>1e-6)return false;
             if((joint.Point-cursor).Length>ExtensionReach+tolerance)return false;
             foreach(long id in joint.Arms)road=id;
             if(road==excludedRoad || Incident(movingNode,road))return false;
