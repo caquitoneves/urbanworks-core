@@ -183,7 +183,7 @@ namespace Urbanworks.Domain
                     // a esquina pertence ao nó e não muda a largura de nenhum braço.
                     double wa=a.Road.Path.Width*.5,wb=b.Road.Path.Width*.5;
                     double cos=Math.Cos(gap),sin=Math.Sin(gap);
-                    double reserve=2.8;
+                    double reserve=2.5;
                     double reach=Math.Max(wa,wb)/Math.Tan(gap*.5);
                     double cutA=gap>Math.PI*.75?reach:(wb+wa*cos)/sin;
                     double cutB=gap>Math.PI*.75?reach:(wa+wb*cos)/sin;
@@ -220,7 +220,7 @@ namespace Urbanworks.Domain
                 foreach(var arm in arms)arm.Patch=patch;
             }
             foreach(var road in roads)
-                if(plan.Trim(road.Id,true)+plan.Trim(road.Id,false)>=road.Path.Length-.001)
+                if(plan.Trim(road.Id,true)+plan.Trim(road.Id,false)>road.Path.Length+1e-6)
                 {
                     error="Espaço insuficiente entre esquinas";
                     diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.JunctionSpacing,

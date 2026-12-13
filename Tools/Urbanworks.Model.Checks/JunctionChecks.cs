@@ -968,6 +968,12 @@ internal static class JunctionChecks
         Rejected(spacing,local,shortBranch,SpatialDiagnosticKind.JunctionSpacing,
             "Espaçamento insuficiente localizado");
 
+        var minimum=new Sketchbook(catalog);
+        Put(minimum,local,new Point(-100,0),new Point(0,0),new Point(100,0));
+        Put(minimum,local,new Point(0,0),new Point(0,8.5),new Point(0,17));
+        Put(minimum,local,new Point(-100,17),new Point(0,17),new Point(100,17));
+        Assert(minimum.Count>=3,"Junctions at 17 m accepted");
+
         var crossing=new Sketchbook(catalog);
         Put(crossing,local,new Point(-100,0),new Point(-25,0),new Point(50,0));
         Put(crossing,local,new Point(100,-100),new Point(100,0),new Point(100,100));

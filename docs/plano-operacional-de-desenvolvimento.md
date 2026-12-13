@@ -424,6 +424,8 @@ A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, proje
 
 **Restauração do Dock em duas camadas · 13/12/2026.** O Dock inferior voltou a mostrar Roads, Zoning/Lots, Transit, Utilities e Parks/Nature, com os futuros estados em breve e os controles de Multi-select, Undo e Redo. A barra contextual superior aparece ao selecionar Roads e mantém `[ + ]`, perfis recentes, Reta, Curva, Rotatória, Guias e Snap. O `[ + ]` agora abre a gaveta de perfis acima da barra contextual independentemente do modo de desenho ativo; escolher um perfil fecha a gaveta e o hover mantém o `RoadHoverPopup`. O Topbar preserva a marca URBANWORKS fixa à esquerda e a expansão horizontal interna dos quatro modos. Suíte completa do modelo e compilação batch da Unity passaram. Validação manual em Play permanece pendente.
 
+**Espaçamento mínimo de junções · 13/12/2026.** A regra de encontro passou a aceitar um trecho de 17 m entre duas junções perpendiculares de rua local, mantendo a recusa de trechos realmente insuficientes. A reserva de canto ficou em 2,5 m e a validação só recusa quando os recortes ultrapassam o comprimento, não quando apenas se encontram no limite. `JunctionChecks` cobre o caso de 17 m e a suíte completa do modelo passou. Compilação da Unity passou. Validação manual em Play permanece pendente.
+
 **Play.** Criar um anel de raio 42 m. Clicar em um arco, dividir e selecionar o novo nó. Desfazer a divisão. Com alinhamento ativo, desenhar as seis saídas e conferir as cotas ao aproximar e afastar o cursor. Alternar reta e Bézier. Remover dois arcos livres por seleção múltipla, testar uma abertura e conferir Undo/Redo e reabertura.
 
 ## 2. Sequência proposta dentro dos marcos existentes
