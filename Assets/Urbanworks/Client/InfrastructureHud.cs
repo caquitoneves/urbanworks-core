@@ -240,8 +240,8 @@ namespace Urbanworks.Client
             if(!string.IsNullOrEmpty(tip) && Event.current.type==EventType.Repaint)
             {
                 float w=caption.CalcSize(new GUIContent(tip)).x+24;
-                GUI.Label(new Rect(Mathf.Clamp(mouse.x-w/2,6,width-w-6),
-                    mouse.y<72?76:Mathf.Min(mouse.y-42,dock.y-38),w,30),tip,caption);
+                Pill(new Rect(Mathf.Clamp(mouse.x-w/2,6,width-w-6),
+                    mouse.y<72?76:Mathf.Min(mouse.y-42,dock.y-38),w,30),tip);
             }
             GUI.matrix=matrix;
             return blocked;

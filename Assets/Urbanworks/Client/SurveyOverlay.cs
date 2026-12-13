@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Urbanworks.Domain;
 
@@ -8,9 +9,99 @@ namespace Urbanworks.Client
         private Point? incoming;
         private bool magnet=true;
         private static readonly Color Coral=new Color32(239,68,68,255);
+        private readonly List<Rect> pillRects=new List<Rect>();
+        private static readonly Vector2[] pillOffsets=
+        {
+            Vector2.zero,new Vector2(0,-30),new Vector2(0,30),new Vector2(30,0),new Vector2(-30,0),
+            new Vector2(0,-60),new Vector2(0,60),new Vector2(60,0),new Vector2(-60,0)
+        };
 
         private Point? guideAxis,guideFoot;
         private bool parallelGuide,diagonalGuide;
+
+        private void BeginPills()
+        {
+            pillRects.Clear();
+            pillRects.Add(new Rect(0,0,Screen.width,68));
+            pillRects.Add(new Rect(0,Screen.height-64,Screen.width,64));
+            if(!drawing && !selected.IsEmpty)
+                pillRects.Add(new Rect(0,68,430,Mathf.Max(0,Screen.height-132)));
+        }
+
+        private void Pill(Rect rect,string text)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            GUI.Label(rect,text,caption);
+            var matrix=GUI.matrix;
+            var a=matrix.MultiplyPoint3x4(new Vector3(rect.x,rect.y,0));
+            var b=matrix.MultiplyPoint3x4(new Vector3(rect.xMax,rect.yMax,0));
+            pillRects.Add(Rect.MinMaxRect(a.x,a.y,b.x,b.y));
+        }
+
+        private void DimensionPill(Vector2 anchor,string text,Vector2 offset)
+        {
+            if(Event.current.type!=EventType.Repaint || string.IsNullOrEmpty(text))return;
+            float width=caption.CalcSize(new GUIContent(text)).x+20;
+            const float height=28;
+            Rect best=default;
+            int bestCollisions=int.MaxValue;
+            for(int i=0;i<pillOffsets.Length;i++)
+            {
+                var center=anchor+offset+pillOffsets[i];
+                var rect=new Rect(
+                    Mathf.Clamp(center.x-width*.5f,4,Mathf.Max(4,Screen.width-width-4)),
+                    Mathf.Clamp(center.y-height*.5f,68,Mathf.Max(68,Screen.height-height-68)),
+                    width,height);
+                int collisions=0;
+                foreach(var used in pillRects)if(rect.Overlaps(used))collisions++;
+                if(collisions>=bestCollisions)continue;
+                best=rect;bestCollisions=collisions;
+                if(collisions==0)break;
+            }
+            Pill(best,text);
+        }
+
+        private void DrawPathDimensions(Alignment path)
+        {
+            var middle=path.At(path.ParameterAtDistance(path.Length*.5));
+            var anchor=ScreenPoint(middle);
+            DimensionPill(anchor,Meters(path.Length),new Vector2(0,28));
+            double radius=path.MinimumRadius;
+            if(!double.IsInfinity(radius) && !double.IsNaN(radius))
+                DimensionPill(anchor,"R "+Meters(radius),new Vector2(0,58));
+        }
+
+        private static double AngleDegrees(Point from,Point to)
+        {
+            return System.Math.Abs(System.Math.Atan2(from.Left.Dot(to),from.Dot(to)))*180/System.Math.PI;
+        }
+
+        private void DrawAngleDimension(Point vertex,Point from,Point to,string label,Color tint,Vector2 labelOffset,
+            float radius=25,float pillRadius=42)
+        {
+            if(from.Length<1e-9 || to.Length<1e-9)return;
+            var origin=ScreenPoint(vertex);
+            var first=(ScreenPoint(vertex+from*(1/from.Length))-origin).normalized;
+            var last=(ScreenPoint(vertex+to*(1/to.Length))-origin).normalized;
+            if(first.sqrMagnitude<1e-8 || last.sqrMagnitude<1e-8)return;
+            float sweep=Vector2.SignedAngle(first,last);
+            Stroke(origin+first*14,origin+first*34,Color.white,1.1f,true);
+            Stroke(origin+last*14,origin+last*34,tint,1.5f);
+            if(Mathf.Abs(sweep)>1)
+            {
+                Vector2 Radial(float t)=>Quaternion.Euler(0,0,sweep*t)*(Vector3)first;
+                var previous=origin+Radial(0)*radius;
+                int steps=Mathf.Max(1,Mathf.CeilToInt(Mathf.Abs(sweep)/8));
+                for(int i=1;i<=steps;i++)
+                {
+                    var next=origin+Radial((float)i/steps)*radius;
+                    Stroke(previous,next,new Color(1,1,1,.78f),1.5f);
+                    previous=next;
+                }
+                DimensionPill(origin+Radial(.5f)*pillRadius,label,labelOffset);
+            }
+            else DimensionPill(origin+first*(pillRadius-4),label,labelOffset);
+        }
 
         private Point Guide(Point cursor,out bool held)
         {
@@ -71,14 +162,13 @@ namespace Urbanworks.Client
             Stroke(ScreenPoint(start-direction*18),ScreenPoint(target+direction*18),tint,1.3f,true);
             if(!guideFoot.HasValue || !parallelGuide || curve)return;
             var foot=guideFoot.Value;
-            double spacing=(foot-start).Length;
+            double spacing=System.Math.Abs((foot-start).Dot(guideAxis.Value.Left));
             if(spacing<.01)return;
             var a=ScreenPoint(foot);
             var b=ScreenPoint(start);
             Stroke(a,b,Color.white,1.4f,true);
             Marker(foot,11,Cyan);
-            if((a-b).magnitude>45)
-                PointerLabel((a+b)*.5f,L("Axes ","Eixos ")+Number(spacing)+" m");
+            DimensionPill((a+b)*.5f,L("Axes ","Eixos ")+Meters(spacing),new Vector2(0,-18));
         }
 
         private Vector2 ScreenPoint(Point point)
@@ -191,27 +281,8 @@ namespace Urbanworks.Client
             if(held)DrawAlignmentGuide(target,tint);
             var reference=guideAxis ?? incoming ?? new Point(1,0);
             double angle=System.Math.Atan2(reference.Left.Dot(direction),reference.Dot(direction));
-            Vector2 first=(ScreenPoint(start+reference)-origin).normalized;
-            Vector2 last=(ScreenPoint(target)-origin).normalized;
-            float sweep=Vector2.SignedAngle(first,last);
-            Vector2 Radial(float t)=>Quaternion.Euler(0,0,sweep*t)*(Vector3)first;
-            Stroke(origin+first*17,origin+first*78,Color.white,1.5f,true);
-            Stroke(origin+last*17,origin+last*66,tint,2);
-            var prev=origin+first*44;
-            int steps=Mathf.Max(1,Mathf.CeilToInt(Mathf.Abs(sweep)/5));
-            for(int i=1;i<=steps;i++)
-            {
-                Vector2 next=origin+Radial((float)i/steps)*44;
-                Stroke(prev,next,Color.white,2);
-                prev=next;
-            }
-            var center=origin+Radial(.5f)*80;
             string text=Number(System.Math.Abs(angle)*180/System.Math.PI)+"°"+(held?(diagonalGuide?L("  ·  diagonal","  ·  diagonal"):parallelGuide?L("  ·  parallel","  ·  paralela"):L("  ·  perpendicular","  ·  perpendicular")):"");
-            float w=caption.CalcSize(new GUIContent(text)).x+20;
-            var rect=new Rect(Mathf.Clamp(center.x-w/2,5,Mathf.Max(5,Screen.width-w-5)),
-                Mathf.Clamp(center.y-14,68,Mathf.Max(68,Screen.height-140)),w,28);
-            if(rect.Contains(Event.current.mousePosition))rect.y-=34;
-            GUI.Label(rect,text,caption);
+            DrawAngleDimension(start,reference,direction,text,tint,Vector2.zero);
         }
     }
 }

@@ -162,9 +162,7 @@ namespace Urbanworks.Client
 
         private void PointerLabel(Vector2 pixel,string text)
         {
-            float w=caption.CalcSize(new GUIContent(text)).x+18;
-            GUI.Label(new Rect(Mathf.Clamp(pixel.x+18,4,Mathf.Max(4,Screen.width-w-4)),
-                Mathf.Clamp(pixel.y+16,70,Mathf.Max(70,Screen.height-108)),w,26),text,caption);
+            DimensionPill(pixel,text,new Vector2(18,16));
         }
 
         private bool HasJunction(Point p)

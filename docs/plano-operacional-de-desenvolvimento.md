@@ -96,7 +96,7 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
   - Capturas de player Windows com os dois encaixes. Os pontos registrados foram (20; 0) e (60; 0).
 - **Pendências.**
   - Inspeção em Play pelo dono.
-  - Itens da Etapa C ainda não feitos: alinhamento global por múltiplas referências além dos prolongamentos, dimensões dinâmicas, divisão e fusão de segmentos e diagnósticos espaciais mais completos.
+  - Itens da Etapa C ainda não feitos: alinhamento global por múltiplas referências além dos prolongamentos, alinhamento angular inteligente para curvas Bézier e diagnósticos espaciais mais completos.
 
 **Etapa C · Divisão e fusão de segmentos (13/12/2026, Claude).**
 
@@ -137,6 +137,18 @@ O [arquivo UWR1](../Assets/Urbanworks/Application/NetworkSnapshot.cs) registra g
 - **Evidência do modelo:** `dotnet run --project Tools\Urbanworks.Model.Checks -p:EnableSourceLink=false`, executado na raiz `base`, aprovado. Os casos cobrem reversão dupla e estado exato (incluindo larguras e inclinações do greide), geometria em planta e elevação, recortes, IDs, UWR1, Undo/Redo, recusa assimétrica sem mutação e fusão oposta simétrica com geometria preservada.
 - **Evidência visual:** Play no editor Unity 6000.7.0f1, cópia isolada, Game view 880×434. O cartão passou de “contra o sentido do traçado” para “no sentido do traçado”, mantendo a via selecionada; o botão aparece junto de **Dividir aqui**. Capturas: `play-1a-curva-antes-inversao.png` e `play-1b-curva-depois-inversao.png` na cópia `uw-visual-claude-1`. Sem erros de compilação; o log também contém a exceção interna conhecida de `UnityEditor.Search`.
 
+**Etapa C · Dimensões dinâmicas (13/12/2026, Claude).**
+
+- `SurveyOverlay` compartilha as pílulas de comprimento e raio do desenho e da edição de curvas, ângulos com arco sutil, deslocamento `Δ` em relação ao nó original e espaçamento perpendicular da guia paralela. As cotas acompanham as prévias calculadas; o posicionamento busca evitar áreas reservadas do HUD e colisões entre pílulas. Não há largura flutuante nem entrada numérica direta.
+- **Evidência automatizada:** `dotnet run --project Tools\Urbanworks.Model.Checks -p:EnableSourceLink=false`, executado na raiz `base`, aprovado.
+- **Evidência de compilação:** Unity 6000.7.0f1 em modo batch na cópia isolada `uw-visual-claude-1`, compilação concluída sem erros. O log mantém o aviso preexistente `CS0618` em `Editor/Workspace.cs` para `FindFirstObjectByType`.
+- **Validação visual:** inspeção em Play aprovada pelo dono (“Está ótimo!”).
+
+**Etapa C · Alinhamento inteligente de curvas Bézier (pendente).**
+
+- Nas retas, o encaixe já sugere direções de 45° e 90°. Falta oferecer inteligência equivalente durante a construção e edição de curvas Bézier: reconhecer referências e direções relevantes e sugerir alinhamentos angulares enquanto o jogador move os pontos e as alças.
+- As sugestões devem ser opcionais e preservar o desenho livre; o jogador decide se as aproveita. As cotas dinâmicas não implementam nem concluem essa capacidade.
+
 **Propostas de evolução, sem alteração do roadmap.** Primeiro conferir os aparos de perfis mistos e a continuidade de bordas. Em seguida, distinguir faixa, passeio, trecho e nó sob o cursor. Ao transformar perfil, dividir ou fundir, preservar o eixo, as identidades compatíveis e as conexões, com prévia, cancelamento e reversão por operação. Alças independentes exigem avaliar a representação quadrática e a compatibilidade UWR1. Investigar tangência, alinhamento múltiplo e geração de paralelas por deslocamento antes de rotatórias e ramificações. Medir consultas e alocações antes de escolher índice espacial. Separar avisos de bloqueios e distinguir sobreposição, descontinuidade, conflito de conexão, incompatibilidade de perfil, interrupção de acesso e circulação conforme os respectivos sistemas produzirem evidências.
 
 **Identidade visual permanente.** Preservar a linguagem dos controles da base original. Ver [guia de interação](especificacoes/interface-e-hud.md). A aprovação da linguagem não equivale ao aceite visual desta implementação.
@@ -169,4 +181,6 @@ Registrar versão, cenário, entrada, resultado esperado, observado, regressões
 
 ## 4. Decisões em aberto
 
-Consultar as divergências do roadmap, as [pendências de desempenho](decisoes/0003-pendencias-fase2.md) e a [matriz de propriedade](referencias/matriz-de-propriedade-de-dados.md). Permanecem em avaliação a tecnologia definitiva do HUD, a renderização, o orçamento por plataforma e a persistência. Não há meta de FPS, população ou precisão calibrada nesta entrega.
+**Decisão do dono · Pipeline de renderização (13/12/2026).** Permanecer no Built-in Render Pipeline com Unity 6000.7.0f1 (Unity 6.7 LTS); o aviso de depreciação é um risco acompanhado, não um bloqueador. Não migrar nesta fase. Antes de sair da versão ou janela em que o Built-in é suportado, validar uma migração isolada para URP, comparando `Urbanworks/Landscape`, transparência, halos, feixes e capturas em Play. Reavaliar se o suporte oficial ou os requisitos técnicos mudarem.
+
+Consultar as divergências do roadmap, as [pendências de desempenho](decisoes/0003-pendencias-fase2.md) e a [matriz de propriedade](referencias/matriz-de-propriedade-de-dados.md). Permanecem em avaliação a tecnologia definitiva do HUD, o orçamento por plataforma e a persistência. Não há meta de FPS, população ou precisão calibrada nesta entrega.

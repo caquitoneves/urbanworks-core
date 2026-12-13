@@ -55,6 +55,7 @@ namespace Urbanworks.Client
                 var road=book.Road(shapingRoad);
                 if(road!=null)CurveGuides(road,targetNode,!displaced || proposal!=null);
                 if(displaced){JunctionMarkers();DrawOverlap();}
+                if(displaced && proposal!=null)DrawCurveDimensions();
                 if(displaced && proposal==null && !blocked && !string.IsNullOrEmpty(message))
                     GUI.Label(new Rect(Mathf.Clamp(pixel.x-145,0,Mathf.Max(0,Screen.width-290)),
                         Mathf.Max(70,pixel.y-50),290,32),LocalMessage(message),caption);
@@ -67,6 +68,24 @@ namespace Urbanworks.Client
                 ev.Use();
             }
             return true;
+        }
+
+        private void DrawCurveDimensions()
+        {
+            var original=book.Road(shapingRoad);
+            if(original==null || proposal==null)return;
+            PhysicalRoad edited=null;
+            foreach(var road in proposal.After)
+                if(road.Id==shapingRoad){edited=road;break;}
+            if(edited==null)return;
+
+            DrawPathDimensions(edited.Path);
+            double startAngle=AngleDegrees(original.Path.TangentAt(0),edited.Path.TangentAt(0));
+            double endAngle=AngleDegrees(original.Path.TangentAt(1),edited.Path.TangentAt(1));
+            DrawAngleDimension(edited.Path.Start,original.Path.TangentAt(0),edited.Path.TangentAt(0),
+                "Δθ "+Number(startAngle)+"°",Cyan,new Vector2(0,38));
+            DrawAngleDimension(edited.Path.End,original.Path.TangentAt(1),edited.Path.TangentAt(1),
+                "Δθ "+Number(endAngle)+"°",Cyan,new Vector2(0,-38));
         }
 
         private void ShapePreview(Point control)

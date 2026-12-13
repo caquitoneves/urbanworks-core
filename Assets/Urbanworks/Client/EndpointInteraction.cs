@@ -11,6 +11,7 @@ namespace Urbanworks.Client
         private bool frozen;
         private long draggedNode;
         private Point grabOffset, targetNode;
+        private Point dragStartNode;
         private Vector2 dragOrigin;
         private bool displaced;
 
@@ -28,7 +29,7 @@ namespace Urbanworks.Client
             position=winner;
             return best;
 
-            void Consider(long id, Point point)
+            void Consider(long id,Point point)
             {
                 float d=(ScreenPoint(point)-pixel).sqrMagnitude;
                 if(d>distance || d==distance && best!=0 && best<=id)return;
@@ -65,7 +66,12 @@ namespace Urbanworks.Client
 
         private void ReviewMove()
         {
-            if(Event.current.type==EventType.Repaint){JunctionMarkers();Marker(targetNode,24,Cyan);}
+            if(Event.current.type==EventType.Repaint)
+            {
+                JunctionMarkers();Marker(targetNode,24,Cyan);
+                if(draggedNode!=0)DrawNodeDimensions();
+                else if(shapingRoad!=0)DrawCurveDimensions();
+            }
             float x=Screen.width*.5f-156;
             GUI.Box(new Rect(x,14,312,52),GUIContent.none,caption);
             GUI.Label(new Rect(x+6,20,92,40),proposal.After.Count+L(" roads"," vias"),normal);
@@ -90,6 +96,7 @@ namespace Urbanworks.Client
                 if(id==0)return false;
                 if(ev.type==EventType.Repaint){Marker(position,22,Cyan);return false;}
                 draggedNode=id;
+                dragStartNode=position;
                 dragOrigin=pixel;
                 grabOffset=position-Project(pixel);
                 targetNode=position;
@@ -111,6 +118,7 @@ namespace Urbanworks.Client
             {
                 if(displaced){JunctionMarkers();DrawOverlap();}
                 Marker(targetNode,24,displaced && proposal==null?Coral:Cyan);
+                if(displaced && proposal!=null)DrawNodeDimensions();
                 if(displaced && proposal==null && !blocked)
                     GUI.Label(new Rect(Mathf.Clamp(pixel.x-145,0,Mathf.Max(0,Screen.width-290)),
                         Mathf.Max(70,pixel.y-50),290,32),LocalMessage(message),caption);
@@ -125,6 +133,26 @@ namespace Urbanworks.Client
                 ev.Use();
             }
             return true;
+        }
+
+        private void DrawNodeDimensions()
+        {
+            if(proposal==null)return;
+            int arm=0;
+            foreach(var road in proposal.After)
+            {
+                var original=book.Road(road.Id);
+                if(original==null)continue;
+                var oldDirection=original.Outward(draggedNode);
+                var newDirection=road.Outward(draggedNode);
+                DrawPathDimensions(road.Path);
+                float radius=18+arm*9;
+                DrawAngleDimension(targetNode,oldDirection,newDirection,
+                    "Δθ "+Number(AngleDegrees(oldDirection,newDirection))+"°",Cyan,new Vector2(0,-38),
+                    radius,radius+20);
+                arm++;
+            }
+            DimensionPill(ScreenPoint(targetNode),"Δ "+Meters((targetNode-dragStartNode).Length),new Vector2(0,38));
         }
 
         private void OnApplicationFocus(bool focused)

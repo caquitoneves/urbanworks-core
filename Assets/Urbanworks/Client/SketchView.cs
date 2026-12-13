@@ -134,6 +134,7 @@ namespace Urbanworks.Client
             if(!view || profiles==null){ GUI.Box(new Rect(16,16,440,80),message); return; }
             Styles();
             var ev=Event.current;
+            if(ev.type==EventType.Repaint)BeginPills();
             var mouse=ev.mousePosition;
             if(frozen)
             {
@@ -199,19 +200,12 @@ namespace Urbanworks.Client
                 buffers.Apply(preview);
 
                 if(proposal!=null)
-                {
-                    message=Number(candidate.Length)+" m";
-                    if(candidate.Spans.Count>1)message+="  ·  "+candidate.Spans.Count+" × "+Number(candidate.Spans[0].Length)+" m";
-                    // A flecha da Bézier quadrática é metade do afastamento da alça da corda.
-                    var chord=candidate.End-candidate.Start;
-                    double sagitta=Math.Abs((candidate.Control-candidate.Start).Dot(chord.Left))/(2*chord.Length);
-                    if(curve && sagitta>Alignment.ChordTolerance && !double.IsInfinity(candidate.MinimumRadius))
-                        message+=L("  ·  Min R ","  ·  R mín ")+Number(candidate.MinimumRadius)+" m";
-                }
+                    message="";
             }
             if(ev.type==EventType.Repaint)
             {
                 DrawGuides(cursor,held);
+                if(candidate!=null)DrawPathDimensions(candidate);
                 DrawOverlap();
                 JunctionMarkers();
             }
