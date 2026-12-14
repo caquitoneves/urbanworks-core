@@ -76,8 +76,8 @@ namespace Urbanworks.Client
             var pixel=new Vector2(pos.x,Screen.height-pos.y);
             Vector2 Panel(Vector2 p)=>RuntimePanelUtils.ScreenToPanel(hud.panel,p);
             bool selection=!drawing && !ringTool && !displaced && (!selected.IsEmpty || groupArcs.Count!=0);
-            Visible(actions,selection || frozen);
-            Visible(details,selection && showInfo && !selected.IsEmpty);
+            Fade(actions,selection || frozen);
+            Fade(details,selection && showInfo && !selected.IsEmpty);
             if(selection || frozen)
             {
                 var anchor=Panel(ScreenPoint(selected.IsEmpty?(groupReview || groupArcs.Count>0?Project(groupOrigin):targetNode):selected.Location));
@@ -93,11 +93,11 @@ namespace Urbanworks.Client
             var warning=actionNote;
             if((drawing && clicks>0 || ringTool || displaced) && proposal==null && !string.IsNullOrEmpty(message))
                 warning=LocalMessage(message);
-            Visible(notice,!string.IsNullOrEmpty(warning) && !catalogOpen);
+            Fade(notice,!string.IsNullOrEmpty(warning) && !catalogOpen);
             notice.text=warning??"";
             bool help=(drawing || ringTool) && constructionHintActive && !constructionHintSeen &&
                 !catalogOpen && !OverHud(pixel) && !orbitMode;
-            Visible(hint,help);
+            Fade(hint,help);
             if(help)
             {
                 hint.text=L("Click to build  ·  Right-click or Esc to finish","Clique para construir  ·  Botão direito ou Esc para sair");

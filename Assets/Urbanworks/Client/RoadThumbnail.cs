@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 using UnityEngine.UIElements;
 using Urbanworks.Domain;
 
@@ -69,15 +70,21 @@ namespace Urbanworks.Client
 
         private void BuildCatalog()
         {
-            lastProfile=-1;
+            lastProfile=lastFamily=-1;
+            tabs=Q("tabs");
+            cardGrid=Q("cards");
+            indicator=new VisualElement{name="tabIndicator",pickingMode=PickingMode.Ignore};
+            tabs.Add(indicator);
             string[] names={L("All","Todas"),L("Local","Locais"),L("Collectors","Coletoras"),
                 L("Arterials","Arteriais"),L("Expressways","Expressas")};
             for(int i=0;i<families.Length;i++)
             {
                 int k=i;
-                Command(Q("tabs"),null,names[i],()=>family=k,()=>family==k);
+                var tab=Command(tabs,null,names[i],()=>family=k,()=>family==k);
+                tab.name="family-"+k;
+                tab.RegisterCallback<GeometryChangedEvent>(_=>{if(family==k)SlideIndicator();});
             }
-            catalogError=Q("drawer").Q<Label>("catalog-error")??Text(Q("drawer"),"");
+            catalogError=Q("catalogContent").Q<Label>("catalog-error")??Text(Q("catalogContent"),"");
             catalogError.name="catalog-error";
             Command(Q("recent"),"plus",L("Road catalog","Catálogo de vias"),()=>{catalogOpen=!catalogOpen;catalogError.text="";},()=>catalogOpen);
             VisualElement Thumbnail(VisualElement parent,int index,bool small)
@@ -105,6 +112,37 @@ namespace Urbanworks.Client
             }
         }
 
+        private VisualElement tabs,indicator,cardGrid;
+        private int lastFamily=-1;
+        private float fadeStart;
+
+        private void BindDrawerSize()
+        {
+            var drawer=Q("drawer");
+            Vector2 measured=Vector2.zero;
+            // Measure the unconstrained grid, never the interpolated outer box.
+            Q("catalogContent").RegisterCallback<GeometryChangedEvent>(e=>{
+                // Pixel rounding during centering must not restart a transition.
+                var size=e.newRect.size;
+                if(Mathf.Abs(measured.x-size.x)*settings.scale<=1.1f &&
+                   Mathf.Abs(measured.y-size.y)*settings.scale<=1.1f)return;
+                measured=size;
+                var style=drawer.resolvedStyle;
+                drawer.style.width=Mathf.Ceil(e.newRect.width+style.paddingLeft+style.paddingRight+
+                    style.borderLeftWidth+style.borderRightWidth);
+                drawer.style.height=Mathf.Ceil(e.newRect.height+style.paddingTop+style.paddingBottom+
+                    style.borderTopWidth+style.borderBottomWidth);
+            });
+        }
+
+        private void SlideIndicator()
+        {
+            var target=tabs[1+family].layout;
+            if(!(target.width>0))return;
+            indicator.style.left=target.x;
+            indicator.style.width=target.width;
+        }
+
         private void SyncCatalog()
         {
             if(lastProfile!=profile)
@@ -112,7 +150,22 @@ namespace Urbanworks.Client
                 lastProfile=profile;
                 for(int i=0;i<profiles.Length;i++)Visible(quick[i],shortcuts.Contains(i) || i==profile);
             }
-            if(!catalogOpen)return;
+            if(!catalogOpen && lastFamily>=0)return;
+            if(lastFamily==family)
+            {
+                if(fadeStart>=0)
+                {
+                    float t=Mathf.Clamp01((Time.unscaledTime-fadeStart)/.14f);
+                    cardGrid.style.opacity=t*(2-t);
+                    if(t>=1)fadeStart=-1;
+                }
+                Visible(catalogError,!string.IsNullOrEmpty(catalogError.text));
+                return;
+            }
+            lastFamily=family;
+            SlideIndicator();
+            fadeStart=Time.unscaledTime;
+            cardGrid.style.opacity=0;
             Visible(catalogError,!string.IsNullOrEmpty(catalogError.text));
             int count=0;
             for(int i=0;i<profiles.Length;i++)
@@ -121,7 +174,7 @@ namespace Urbanworks.Client
                 Visible(cards[i],matchFamily);
                 if(matchFamily)count++;
             }
-            Q("cards").style.width=Math.Min(6,count)*128;
+            cardGrid.style.width=Math.Min(6,count)*128;
         }
     }
 }

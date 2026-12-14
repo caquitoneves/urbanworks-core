@@ -31,13 +31,28 @@
     border-color: rgba(56,189,248,0);
     color: var(--cream);
     background-color: rgba(255,255,255,0);
-    transition-property: background-color, border-color, color;
+    transition-property: scale, background-color, border-color, color;
+    transition-timing-function: ease-out;
     transition-duration: 0.14s;
 }
-.command:hover { background-color: rgba(255,255,255,0.08); }
+.command:hover {
+    scale: 1.035;
+    background-color: rgba(255,255,255,0.08);
+    border-top-color: rgba(255,245,235,0.34);
+}
 .command.on { background-color: rgba(56,189,248,0.16); border-color: var(--cyan); color: var(--cyan); }
-.command:active { background-color: rgba(255,255,255,0.18); }
-.command.off { opacity: 0.38; }
+.command.on:hover { border-top-color: rgb(176,234,255); }
+.command:active, .command.pressed {
+    scale: 0.96;
+    transition-duration: 0.08s;
+    background-color: rgba(255,255,255,0.18);
+}
+.command.off, .command:disabled {
+    scale: 1;
+    opacity: 0.38;
+    background-color: rgba(255,255,255,0);
+    border-color: rgba(255,255,255,0);
+}
 .glyph { width: 23px; height: 23px; -unity-background-image-tint-color: var(--cream); }
 .on .glyph { -unity-background-image-tint-color: var(--cyan); }
 .danger .glyph { -unity-background-image-tint-color: #ffac8a; }
@@ -69,7 +84,14 @@
 #details, #RoadHoverPopup { background-color: rgba(31,25,21,0.94); font-size: 14px; }
 #cards { flex-direction: row; flex-wrap: wrap; justify-content: center; }
 #tabs { margin-bottom: 5px; }
-.thumb { width: 72px; height: 44px; }
+.thumb {
+    width: 72px;
+    height: 44px;
+    transition-property: translate, scale;
+    transition-duration: 0.14s;
+    transition-timing-function: ease-out;
+}
+.command:hover .thumb { translate: 0 -2px; scale: 1.04; }
 .shortcut { height: 46px; padding: 0; }
 .card { width: 124px; height: 80px; margin: 2px; flex-direction: column; padding: 0; }
 .shortname { font-size: 12px; max-width: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -79,3 +101,45 @@
 #radius Label { min-width: 45px; -unity-text-align: middle-center; }
 #actions .command { height: 34px; min-width: 34px; padding: 0 4px; }
 #actions .glyph { width: 20px; height: 20px; }
+
+#drawer {
+    position: absolute;
+    bottom: 100%;
+    align-items: center;
+    overflow: hidden;
+    width: 780px;
+    height: 309px;
+    opacity: 0;
+    translate: 0 12px;
+    transition-property: width, height, opacity, translate;
+    transition-duration: 0.2s, 0.2s, 0.14s, 0.2s;
+    transition-timing-function: ease-out;
+}
+#drawer.shown { opacity: 1; translate: 0 0; }
+#catalogContent { align-items: center; flex-shrink: 0; }
+#tabs { flex-shrink: 0; }
+#tabs .command { flex-shrink: 0; }
+#tabs .command.on { background-color: rgba(56,189,248,0); border-color: rgba(56,189,248,0); }
+#tabIndicator {
+    position: absolute;
+    height: 40px;
+    top: 0;
+    border-radius: 9px;
+    border-width: 1.5px;
+    border-color: var(--cyan);
+    background-color: rgba(56,189,248,0.16);
+    transition-property: left, width;
+    transition-duration: 0.2s;
+    transition-timing-function: ease-out;
+}
+#actions, #RoadHoverPopup, #details, #notice, #hint {
+    opacity: 0;
+    translate: 0 5px;
+    transition-property: opacity, translate;
+    transition-duration: 0.14s;
+    transition-timing-function: ease-out;
+}
+#actions.shown, #RoadHoverPopup.shown, #details.shown, #notice.shown, #hint.shown {
+    opacity: 1;
+    translate: 0 0;
+}

@@ -24,6 +24,30 @@ namespace Urbanworks.Client
             if(e.style.display.keyword==StyleKeyword.Null || e.style.display.value!=display)e.style.display=display;
         }
 
+        // Hidden panels keep their layout during fades but release the map immediately.
+        private static void Fade(VisualElement element,bool show)
+        {
+            if(element.ClassListContains("shown")==show && element.ClassListContains("motion"))return;
+            element.AddToClassList("motion");
+            element.EnableInClassList("shown",show);
+            SetPicking(element,show);
+        }
+
+        private static void SetPicking(VisualElement e,bool enabled)
+        {
+            if(!enabled && e.pickingMode==PickingMode.Position)
+            {
+                e.AddToClassList("resume-picking");
+                e.pickingMode=PickingMode.Ignore;
+            }
+            else if(enabled && e.ClassListContains("resume-picking"))
+            {
+                e.RemoveFromClassList("resume-picking");
+                e.pickingMode=PickingMode.Position;
+            }
+            for(int i=0;i<e.childCount;i++)SetPicking(e[i],enabled);
+        }
+
         private void MountHud()
         {
             var host=new GameObject("Urbanworks HUD");
@@ -47,10 +71,11 @@ namespace Urbanworks.Client
             popup=hud.Q<Label>("RoadHoverPopup");
             popup.RegisterCallback<GeometryChangedEvent>(_=>{if(popupSource?.panel!=null && popup.resolvedStyle.display!=DisplayStyle.None)AlignPopup();});
             details=hud.Q<Label>("details");
-            Visible(popup,false);
+            Fade(popup,false);
             hud.RegisterCallback<PointerDownEvent>(e=>consumedFrame=Time.frameCount,TrickleDown.TrickleDown);
             hud.RegisterCallback<PointerUpEvent>(e=>consumedFrame=Time.frameCount,TrickleDown.TrickleDown);
             BuildHud();
+            BindDrawerSize();
             SyncHud();
         }
 
@@ -119,10 +144,16 @@ namespace Urbanworks.Client
                 if(reveal)Refresh();
                 else if(icon!=null && title!=null)ShowPopup(button,title);
             });
-            button.RegisterCallback<PointerLeaveEvent>(_=>{hover=false;if(reveal)Refresh();else Visible(popup,false);});
+            button.RegisterCallback<PointerLeaveEvent>(_=>{hover=false;if(reveal)Refresh();else Fade(popup,false);});
+            button.RegisterCallback<PointerDownEvent>(e=>{
+                if(e.button==0 && (available==null || available()))button.AddToClassList("pressed");
+            });
+            button.RegisterCallback<PointerUpEvent>(_=>button.RemoveFromClassList("pressed"));
+            button.RegisterCallback<PointerCancelEvent>(_=>button.RemoveFromClassList("pressed"));
+            button.RegisterCallback<PointerLeaveEvent>(_=>button.RemoveFromClassList("pressed"));
             button.RegisterCallback<ClickEvent>(e=>{
                 if(e.button!=0 || (available!=null && !available()))return;
-                Visible(popup,false);
+                Fade(popup,false);
                 action?.Invoke();
                 e.StopPropagation();
             });
@@ -132,7 +163,7 @@ namespace Urbanworks.Client
         private void ShowPopup(VisualElement source,string text)
         {
             popupSource=source;
-            popup.text=text;Visible(popup,true);
+            popup.text=text;Fade(popup,true);
             AlignPopup();
         }
 
@@ -171,7 +202,7 @@ namespace Urbanworks.Client
                     ()=>{if(!frozen)SwitchCategory(c);},()=>category==c,null,true);
             }
             Command(Q("language"),null,L("EN","PT"),()=>{portuguese=!portuguese;noteRevision=-1;BuildHud();});
-            Visible(actions,false);Visible(hint,false);Visible(details,false);Visible(notice,false);
+            Fade(actions,false);Fade(hint,false);Fade(details,false);Fade(notice,false);
             var cam=Q("camera");
             var mode=Command(cam,null,"2D",LateralView);
             refresh.Add(()=>mode.Q<Label>().text=view.orthographic?"3D":"2D");
@@ -199,6 +230,9 @@ namespace Urbanworks.Client
             Command(Q("aids"),"snap",L("Snap","Encaixe"),()=>{magnet=!magnet;ResetInteraction();ClearGuideState();},()=>magnet);
             BuildCatalog();
             BuildActions();
+            actions.RemoveFromClassList("motion");
+            dock.RemoveFromClassList("motion");
+            Q("drawer").RemoveFromClassList("motion");
 
         }
 
@@ -216,21 +250,34 @@ namespace Urbanworks.Client
             if(settings.scale!=scale)settings.scale=scale;
             bool infra=category==Category.Infrastructure;
             bool open=category!=Category.None && !frozen;
-            dock.EnableInClassList("open",open);
+            if(dock.ClassListContains("open")!=open || !dock.ClassListContains("motion"))
+            {
+                dock.AddToClassList("motion");
+                dock.EnableInClassList("open",open);
+                SetPicking(dock,open);
+                Q("drawer").RemoveFromClassList("motion");
+            }
             dock.SetEnabled(!frozen && CanSwitch);
-            Visible(Q("categories"),infra);
-            Visible(Q("tools"),infra && !multi);
-            Visible(Q("drawer"),infra && catalogOpen && !multi);
-            Visible(Q("radius"),ringTool);
-            Visible(Q("ringActions"),ringTool && ringPlaced && ringLocked && !catalogOpen);
+            Fade(Q("drawer"),open && infra && catalogOpen && !multi);
+            // Preserve the last layout until the dock has slid off screen.
+            if(open)
+            {
+                Visible(Q("categories"),infra);
+                Visible(Q("tools"),infra && !multi);
+                Visible(Q("radius"),ringTool);
+                Visible(Q("ringActions"),ringTool && ringPlaced && ringLocked && !catalogOpen);
+            }
             var context=hud.Q<Label>("context");
-            Visible(context,!infra);
+            if(open)Visible(context,!infra);
             if(open && !infra)context.text=category==Category.Analytics?
                 book.Count+L(" roads  /  "," vias  /  ")+book.Layout.Rings.Count+L(" roundabouts"," rotatórias"):
                 CategoryName(category)+L(" · Coming soon"," · Em breve");
             foreach(var fn in refresh)fn();
             SyncCatalog();
             SyncActions();
+            if(popup.ClassListContains("shown") && (popupSource?.panel==null ||
+                popupSource.pickingMode==PickingMode.Ignore || popupSource.resolvedStyle.display==DisplayStyle.None))
+                Fade(popup,false);
 
         }
     }
