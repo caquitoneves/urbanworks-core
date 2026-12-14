@@ -120,4 +120,16 @@ Require(Alignment.TryCreate(new Point(0,26),new Point(60,0),new Point(120,26),12
 Console.WriteLine("U02/U03, junções e paralelas · verificações concluídas");
 
 JunctionChecks.Run();
+// Relógio do HUD: avança pelo tempo real × velocidade, pausa e limita saltos por quadro.
+var clock=new SimulationClock(new DateTime(2026,1,1,8,0,0));
+clock.Advance(.2);
+Require(Math.Abs((clock.Now-new DateTime(2026,1,1,8,0,0)).TotalMinutes-.2)<1e-9,"Relógio 1×");
+clock.SetSpeed(3);clock.Advance(.2);
+Require(Math.Abs((clock.Now-new DateTime(2026,1,1,8,0,0)).TotalMinutes-.8)<1e-9,"Relógio 3×");
+var paused=clock.Now;clock.SetSpeed(0);clock.Advance(5);
+Require(clock.Now==paused,"Relógio pausado");
+clock.SetSpeed(1);clock.Advance(3600);
+Require(Math.Abs((clock.Now-paused).TotalMinutes-.25)<1e-9,"Relógio limita salto por quadro");
+try{clock.SetSpeed(7);throw new Exception("Velocidade inválida aceita");}catch(ArgumentOutOfRangeException){}
+Console.WriteLine("Relógio do HUD: 1×, 3×, pausa, limite por quadro e velocidade inválida recusada");
 SpatialChecks.Run();

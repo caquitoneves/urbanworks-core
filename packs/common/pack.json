@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "common",
+  "name": "Common vocabulary",
+  "version": 1,
+  "status": "ea",
+  "files": {
+    "markings": {
+      "schemaVersion": 1,
+      "roles": "markings-roles.json"
+    }
+  },
+  "note": "Shared, region-neutral vocabulary used by regional packs. Contains no regional rules, appearances or colors."
+}

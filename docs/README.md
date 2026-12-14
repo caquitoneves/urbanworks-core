@@ -10,7 +10,7 @@ O [guia de abertura](../README.md) explica como iniciar o laboratório em C#. O 
 
 A base contém um estudo de traçado em plano. Nenhum marco de implementação anterior transfere aceite para esta base. Os documentos dos sistemas definem objetivos e contratos. A [transição para Unity](decisoes/0006-unity.md) explica como interpretar o histórico.
 
-- [Engenharia e mobilidade](03-engenharia-viaria.md) · [Catálogo de infraestrutura](produto/infraestrutura/00-catalogo-mestre-infraestrutura.md) · [Integração com o editor](planos/plano-reestruturacao-editor-viario-hud.md)
+- [Engenharia e mobilidade](03-engenharia-viaria.md) · [Catálogo de infraestrutura](produto/infraestrutura/00-catalogo-mestre-infraestrutura.md) · [Catálogo inicial USA](produto/usa-p0-road-elements-catalog.md) · [Integração com o editor](planos/plano-reestruturacao-editor-viario-hud.md)
 - [Interface e interação](especificacoes/interface-e-hud.md) · [Artes de referência](hud%20images/) · [Cenários de regressão](planos/registro-de-bugs-editor-viario.md)
 - [Propriedade dos dados](referencias/matriz-de-propriedade-de-dados.md) · [Contratos entre sistemas](referencias/matriz-de-integracao.md)
 

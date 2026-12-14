@@ -44,12 +44,19 @@ namespace Urbanworks.Client
             Press(keys.numpadEnterKey,KeyCode.Return);
             Press(keys.zKey,KeyCode.Z);
             Press(keys.yKey,KeyCode.Y);
+            Press(keys.spaceKey,KeyCode.Space);
+            Press(keys.equalsKey,KeyCode.Equals);
+            Press(keys.minusKey,KeyCode.Minus);
+            Press(keys.numpadPlusKey,KeyCode.KeypadPlus);
+            Press(keys.numpadMinusKey,KeyCode.KeypadMinus);
             Press(keys.digit1Key,KeyCode.Alpha1);
             Press(keys.digit2Key,KeyCode.Alpha2);
             Press(keys.digit3Key,KeyCode.Alpha3);
 
             void Press(KeyControl key,KeyCode code)
             {
+                // Com um comando do HUD em foco, Enter pertence ao HUD, não à ferramenta.
+                if((code==KeyCode.Return || code==KeyCode.Space) && hud?.panel?.focusController?.focusedElement!=null)return;
                 if(key.wasPressedThisFrame)ProcessWorld(new WorldEvent{type=EventType.KeyDown,keyCode=code,
                     control=keys.ctrlKey.isPressed,shift=keys.shiftKey.isPressed,mousePosition=point},point);
             }

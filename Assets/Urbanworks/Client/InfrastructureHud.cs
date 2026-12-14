@@ -36,6 +36,7 @@ namespace Urbanworks.Client
 
         private void PrepareHud()
         {
+            LoadLanguage();
 
             shortcuts.Add(profile);
             int avenue=Array.FindIndex(profiles,x=>x.id=="avenida-canteiro");

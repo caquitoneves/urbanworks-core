@@ -1,11 +1,21 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
   <Style src="UrbanworksHud.uss" />
   <ui:VisualElement name="hud" picking-mode="Ignore">
-    <ui:VisualElement name="camera" class="glass row" />
-    <ui:VisualElement name="topbar" class="glass row">
+    <ui:VisualElement name="cameraOrb" class="orb orb-left hub-glass">
+      <ui:VisualElement name="cameraContent" class="orb-content row" />
+      <ui:VisualElement name="cameraGlyph" class="orb-glyph" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:VisualElement name="topbar" class="glass row hub">
       <ui:Label text="URBANWORKS" class="brand" picking-mode="Ignore" />
     </ui:VisualElement>
-    <ui:VisualElement name="language" class="glass row" />
+    <ui:VisualElement name="timeOrb" class="orb orb-time hub-glass">
+      <ui:VisualElement name="timeContent" class="orb-content row" />
+      <ui:VisualElement name="timeGlyph" class="orb-glyph" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:VisualElement name="settingsOrb" class="orb orb-settings hub-glass">
+      <ui:VisualElement name="settingsGlyph" class="orb-glyph" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:VisualElement name="settingsMenu" class="hub-glass" />
     <ui:VisualElement name="dock" picking-mode="Ignore">
       <ui:VisualElement name="drawer" class="glass">
         <ui:VisualElement name="catalogContent" picking-mode="Ignore">
@@ -27,6 +37,7 @@
     <ui:Label name="details" class="glass" picking-mode="Ignore"/>
     <ui:Label name="notice" class="glass" picking-mode="Ignore"/>
     <ui:Label name="hint" class="glass" picking-mode="Ignore"/>
+    <ui:VisualElement name="modal" class="hub-glass" />
     <ui:Label name="RoadHoverPopup" class="glass" picking-mode="Ignore"/>
   </ui:VisualElement>
 </ui:UXML>

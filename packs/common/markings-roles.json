@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "roles": [
+    {
+      "id": "role.lane-boundary",
+      "geometry": "longitudinal",
+      "description": "Separates adjacent travel lanes carrying the same flow.",
+      "candidacy": { "all": [
+        { "fact": "left.kind", "eq": "TravelLane" },
+        { "fact": "right.kind", "eq": "TravelLane" },
+        { "fact": "relation", "eq": "same" }
+      ] }
+    },
+    {
+      "id": "role.center-line",
+      "geometry": "longitudinal",
+      "description": "Separates adjacent travel lanes carrying opposite flows.",
+      "candidacy": { "all": [
+        { "fact": "left.kind", "eq": "TravelLane" },
+        { "fact": "right.kind", "eq": "TravelLane" },
+        { "fact": "relation", "eq": "opposed" }
+      ] }
+    },
+    {
+      "id": "role.right-edge",
+      "geometry": "longitudinal",
+      "description": "Right edge of a travel-lane flow, next to anything that is not a travel lane.",
+      "candidacy": { "side": { "all": [
+        { "fact": "self.kind", "eq": "TravelLane" },
+        { "fact": "self.edge", "eq": "right" },
+        { "not": { "fact": "other.kind", "eq": "TravelLane" } }
+      ] } }
+    },
+    {
+      "id": "role.left-edge",
+      "geometry": "longitudinal",
+      "description": "Left edge of a travel-lane flow, next to anything that is not a travel lane.",
+      "candidacy": { "side": { "all": [
+        { "fact": "self.kind", "eq": "TravelLane" },
+        { "fact": "self.edge", "eq": "left" },
+        { "not": { "fact": "other.kind", "eq": "TravelLane" } }
+      ] } }
+    },
+    {
+      "id": "role.stop-line",
+      "geometry": "transverse",
+      "description": "Stopping position on a controlled approach. Approach candidacy arrives with transverse markings (M6)."
+    },
+    {
+      "id": "role.crosswalk",
+      "geometry": "transverse",
+      "description": "Pedestrian crossing across an approach. Approach candidacy arrives with transverse markings (M6)."
+    }
+  ]
+}

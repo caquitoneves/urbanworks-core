@@ -48,7 +48,7 @@ Shader "Urbanworks/Landscape"
                 }
                 else if(_Mode<1.5)
                 {
-                    if(i.paint.x>.5 && i.paint.x<1.5)clip(.48-frac(i.uv.y/7));
+                    if(i.paint.x>.5 && i.paint.x<1.5)clip(i.paint.y-frac(i.uv.y));
                     rgb=i.color+grain;
                     if(i.paint.x>2.5)
                     {

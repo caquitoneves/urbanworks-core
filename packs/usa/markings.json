@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "rules": [
+    {
+      "band": "TravelLane",
+      "flow": "Same",
+      "color": "white",
+      "source": "MUTCD 11th ed. rev. 1 §§3A.04, 3B.06.01–05",
+      "widthStatus": "option",
+      "ruleStatus": "guidance",
+      "patternStatus": "guidance",
+      "widthIn": 6,
+      "dashFt": 10,
+      "gapFt": 30
+    },
+    {
+      "profile": "four-lane-arterial",
+      "band": "TravelLane",
+      "flow": "Opposed",
+      "color": "yellow",
+      "source": "MUTCD 11th ed. rev. 1 §§3A.04, 3B.01.06",
+      "widthStatus": "option",
+      "ruleStatus": "standard",
+      "widthIn": 6,
+      "doubleGapIn": 6,
+      "doubleGapStatus": "option"
+    },
+    {
+      "band": "Median",
+      "flow": "Unspecified",
+      "color": "yellow",
+      "source": "MUTCD 11th ed. rev. 1 §3B.09.03 (left edge on a divided roadway)",
+      "widthStatus": "option",
+      "ruleStatus": "standard",
+      "widthIn": 6
+    }
+  ]
+}

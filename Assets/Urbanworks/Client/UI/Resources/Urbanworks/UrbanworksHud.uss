@@ -1,35 +1,61 @@
 #hud {
-    --cream: rgb(255,245,235);
-    --cyan: #38BDF8;
-    --glass: rgba(38,29,22,0.76);
-    --edge: rgba(255,245,235,0.16);
+    /* Hub superior (design aprovado). Uma única cor de destaque. */
+    --uw-accent: #22D3EE;
+    --uw-ring: rgba(34,211,238,0.45);
+    --uw-panel-bg: rgba(9,13,17,0.66);
+    --uw-panel-bg-dense: rgba(9,13,17,0.78);
+    --uw-tooltip-bg: rgba(9,13,17,0.90);
+    --uw-edge: rgba(255,255,255,0.09);
+    --uw-edge-top: rgba(255,255,255,0.16);
+    --uw-veil: rgba(255,255,255,0.07);
+    --uw-press: rgba(255,255,255,0.12);
+    --uw-text: rgba(232,238,242,0.92);
+    --uw-text-strong: rgb(232,238,242);
+    --uw-icon-idle: rgba(232,238,242,0.66);
+    --uw-text-soft: rgba(232,238,242,0.60);
+    --uw-radius-panel: 10px;
+    --uw-radius-btn: 6px;
+    --uw-gap: 4px;
+    --uw-gap-hub: 10px;
+    --uw-orb-size: 52px;
+    --uw-orb-radius: 26px;
+    --uw-motion-open: 0.2s;
+    --uw-motion-close: 0.16s;
+    --uw-motion-hover: 0.09s;
+    --uw-fade-in: 0.1s;
+    --uw-fade-delay: 0.08s;
+    --uw-fade-out: 0.08s;
     flex-grow: 1;
     align-items: center;
-    color: var(--cream);
+    color: var(--uw-text);
     font-size: 14px;
 }
+/* Figtree Regular SDF direto nos textos do HUD: vence qualquer fonte do tema padrão. */
+#hud Label { -unity-font-definition: resource("UrbanHud/Figtree-Regular SDF"); }
 .row { flex-direction: row; align-items: center; justify-content: center; }
 .glass {
-    background-color: var(--glass);
-    border-color: var(--edge);
-    border-width: 1px;
-    border-radius: 12px;
     padding: 5px;
     align-self: center;
 }
-#topbar, #camera, #language { position: absolute; top: 17px; }
-#camera { left: 16px; }
-#language { right: 16px; }
+#topbar { position: absolute; top: 17px; }
+#hud.reduced-motion {
+    --uw-motion-open: 0s;
+    --uw-motion-close: 0s;
+    --uw-motion-hover: 0s;
+    --uw-fade-in: 0s;
+    --uw-fade-delay: 0s;
+    --uw-fade-out: 0s;
+}
 .brand { font-size: 15px; letter-spacing: 1.6px; margin: 0 17px 0 12px; -unity-font-style: bold; }
 .command {
     margin: 0 2px;
     height: 40px;
     min-width: 40px;
     padding: 0 7px;
-    border-radius: 9px;
-    border-width: 1.5px;
-    border-color: rgba(56,189,248,0);
-    color: var(--cream);
+    border-radius: var(--uw-radius-btn);
+    border-width: 1px;
+    border-color: rgba(0,0,0,0);
+    color: var(--uw-text);
     background-color: rgba(255,255,255,0);
     transition-property: scale, background-color, border-color, color;
     transition-timing-function: ease-out;
@@ -37,24 +63,23 @@
 }
 .command:hover {
     scale: 1.035;
-    background-color: rgba(255,255,255,0.08);
-    border-top-color: rgba(255,245,235,0.34);
+    background-color: var(--uw-veil);
 }
-.command.on { background-color: rgba(56,189,248,0.16); border-color: var(--cyan); color: var(--cyan); }
-.command.on:hover { border-top-color: rgb(176,234,255); }
+.command.on { color: var(--uw-accent); }
+.command.card.on, .command.shortcut.on { border-color: var(--uw-accent); }
 .command:active, .command.pressed {
     scale: 0.96;
     transition-duration: 0.08s;
-    background-color: rgba(255,255,255,0.18);
+    background-color: var(--uw-press);
 }
 .command.off, .command:disabled {
     scale: 1;
-    opacity: 0.38;
+    opacity: 0.4;
     background-color: rgba(255,255,255,0);
     border-color: rgba(255,255,255,0);
 }
-.glyph { width: 23px; height: 23px; -unity-background-image-tint-color: var(--cream); }
-.on .glyph { -unity-background-image-tint-color: var(--cyan); }
+.glyph { width: 23px; height: 23px; -unity-background-image-tint-color: var(--uw-icon-idle); transition-property: -unity-background-image-tint-color; transition-duration: 0.14s; }
+.on .glyph { -unity-background-image-tint-color: var(--uw-accent); }
 .danger .glyph { -unity-background-image-tint-color: #ffac8a; }
 .reveal {
     overflow: hidden;
@@ -77,25 +102,28 @@
 }
 #dock.open { translate: 0 0; opacity: 1; }
 #tools, #drawer, #ringActions { margin-bottom: 8px; }
-.section { border-left-width: 1px; border-left-color: var(--edge); margin-left: 6px; padding-left: 6px; }
+.section { border-left-width: 1px; border-left-color: var(--uw-edge); margin-left: 6px; padding-left: 6px; }
 #context, #notice, #hint, #details, #RoadHoverPopup { padding: 10px 15px; }
 #actions, #notice, #hint, #details, #RoadHoverPopup { position: absolute; }
 #notice { top: 84px; color: #ffcb99; max-width: 610px; white-space: normal; }
-#details, #RoadHoverPopup { background-color: rgba(31,25,21,0.94); font-size: 14px; }
+#details, #RoadHoverPopup { background-color: var(--uw-tooltip-bg); font-size: 14px; }
 #cards { flex-direction: row; flex-wrap: wrap; justify-content: center; }
-#tabs { margin-bottom: 5px; }
+#tabs { margin-bottom: 6px; }
+.card .thumb { width: 96px; height: 56px; flex-shrink: 0; }
 .thumb {
-    width: 72px;
-    height: 44px;
+    width: 66px;
+    height: 38px;
     transition-property: translate, scale;
     transition-duration: 0.14s;
     transition-timing-function: ease-out;
 }
 .command:hover .thumb { translate: 0 -2px; scale: 1.04; }
-.shortcut { height: 46px; padding: 0; }
-.card { width: 124px; height: 80px; margin: 2px; flex-direction: column; padding: 0; }
-.shortname { font-size: 12px; max-width: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.badge { font-size: 11px; color: #b3e7ff; background-color: rgba(4,17,22,0.45); padding: 0 6px; border-radius: 5px; }
+.shortcut { width: 74px; height: 40px; padding: 0; }
+.card { width: 124px; height: 100px; margin: 2px; flex-direction: column; padding: 0; }
+.shortname, .badge { margin: 0; padding: 0; }
+.shortname { font-size: 14px; max-width: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { font-size: 12px; color: rgba(232,238,242,0.78); }
+.on .badge { color: var(--uw-accent); }
 #radius .command { min-width: 29px; padding: 0 3px; }
 #radius .glyph { width: 16px; height: 16px; }
 #radius Label { min-width: 45px; -unity-text-align: middle-center; }
@@ -108,7 +136,7 @@
     align-items: center;
     overflow: hidden;
     width: 780px;
-    height: 309px;
+    height: 370px;
     opacity: 0;
     translate: 0 12px;
     transition-property: width, height, opacity, translate;
@@ -119,15 +147,12 @@
 #catalogContent { align-items: center; flex-shrink: 0; }
 #tabs { flex-shrink: 0; }
 #tabs .command { flex-shrink: 0; }
-#tabs .command.on { background-color: rgba(56,189,248,0); border-color: rgba(56,189,248,0); }
 #tabIndicator {
     position: absolute;
     height: 40px;
     top: 0;
-    border-radius: 9px;
-    border-width: 1.5px;
-    border-color: var(--cyan);
-    background-color: rgba(56,189,248,0.16);
+    border-radius: var(--uw-radius-btn);
+    background-color: rgba(255,255,255,0.035);
     transition-property: left, width;
     transition-duration: 0.2s;
     transition-timing-function: ease-out;
@@ -142,4 +167,200 @@
 #actions.shown, #RoadHoverPopup.shown, #details.shown, #notice.shown, #hint.shown {
     opacity: 1;
     translate: 0 0;
+}
+
+/* Vidro compartilhado pelo hub, dock e catálogo. */
+.glass, .hub-glass {
+    background-color: var(--uw-panel-bg);
+    border-width: 1px;
+    border-color: var(--uw-edge);
+    border-top-color: var(--uw-edge-top);
+    border-radius: var(--uw-radius-panel);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.4);
+}
+.hub .brand { color: var(--uw-text-strong); }
+.hub .command, .hub-glass .command {
+    border-radius: var(--uw-radius-btn);
+    border-color: rgba(0,0,0,0);
+    background-color: rgba(255,255,255,0);
+    color: var(--uw-icon-idle);
+    scale: 1;
+    transition-property: background-color, color;
+    transition-duration: var(--uw-motion-hover);
+    transition-timing-function: ease-out;
+}
+.hub .command .glyph, .hub-glass .command .glyph {
+    -unity-background-image-tint-color: var(--uw-icon-idle);
+    transition-property: -unity-background-image-tint-color;
+    transition-duration: var(--uw-motion-hover);
+}
+.hub .command:hover, .hub-glass .command:hover {
+    scale: 1;
+    background-color: var(--uw-veil);
+    border-color: rgba(0,0,0,0);
+    color: var(--uw-text-strong);
+}
+.hub .command:hover .glyph, .hub-glass .command:hover .glyph { -unity-background-image-tint-color: var(--uw-text-strong); }
+.hub .command:active, .hub .command.pressed, .hub-glass .command:active, .hub-glass .command.pressed {
+    scale: 1;
+    background-color: var(--uw-press);
+}
+.hub .command.on, .hub-glass .command.on {
+    background-color: rgba(255,255,255,0);
+    border-color: rgba(0,0,0,0);
+    color: var(--uw-accent);
+}
+.hub .command.on:hover, .hub-glass .command.on:hover { background-color: var(--uw-veil); }
+.hub .command.on .glyph, .hub-glass .command.on .glyph { -unity-background-image-tint-color: var(--uw-accent); }
+.hub .command:focus, .hub-glass .command:focus { border-color: var(--uw-accent); border-width: 2px; }
+.hub .command.off, .hub-glass .command.off { opacity: 0.4; background-color: rgba(255,255,255,0); }
+/* Ativo: ciano (com transição) e Bold verdadeiro. -unity-font-style: bold usa a tabela
+   de pesos do FontAsset Regular, que aponta para o Figtree Bold. (Uma regra de fonte aqui
+   perderia para "#hud Label" por precedência de seletor.) O peso não é interpolável no
+   UI Toolkit: troca na hora; a cor faz a transição. */
+.hub .command Label, .hub-glass .command Label {
+    transition-property: color;
+    transition-duration: 0.2s;
+    transition-timing-function: ease-out-cubic;
+}
+.hub .command.on Label, .hub-glass .command.on Label { -unity-font-style: bold; }
+
+/* Orbs: círculo recolhido que se expande em painel ancorado no próprio canto. */
+.orb {
+    position: absolute;
+    top: 17px;
+    width: var(--uw-orb-size);
+    height: var(--uw-orb-size);
+    border-radius: var(--uw-orb-radius);
+    overflow: hidden;
+    white-space: nowrap;
+    transition-property: width, border-top-left-radius, border-top-right-radius, border-bottom-left-radius, border-bottom-right-radius, border-top-color, border-bottom-color, border-left-color, border-right-color;
+    transition-duration: var(--uw-motion-close);
+    transition-delay: var(--uw-fade-out);
+    transition-timing-function: ease-out-cubic;
+}
+.orb.open {
+    border-radius: var(--uw-radius-panel);
+    transition-duration: var(--uw-motion-open);
+    transition-delay: 0s;
+}
+.orb.active { border-color: var(--uw-ring); }
+.orb:focus { border-color: var(--uw-accent); }
+.orb-left { left: 16px; }
+.orb-settings { right: 16px; }
+.orb-time { right: 78px; }
+.orb-glyph {
+    position: absolute;
+    top: 0;
+    width: 50px;
+    height: 50px;
+    align-items: center;
+    justify-content: center;
+    opacity: 1;
+    transition-property: opacity;
+    transition-duration: var(--uw-fade-in);
+    transition-delay: var(--uw-fade-delay);
+}
+.orb-left .orb-glyph { left: 0; }
+.orb-time .orb-glyph, .orb-settings .orb-glyph { right: 0; }
+.orb.open .orb-glyph { opacity: 0; transition-duration: var(--uw-fade-out); transition-delay: 0s; }
+.orb-glyph .glyph { -unity-background-image-tint-color: var(--uw-text-strong); }
+#timeGlyph .glyph { width: 18px; height: 18px; }
+.orb.active .orb-glyph .glyph { -unity-background-image-tint-color: var(--uw-accent); }
+.orb-glyph Label { font-size: 15px; -unity-font-style: bold; color: var(--uw-text-strong); -unity-text-align: middle-center; }
+.orb.active .orb-glyph Label { color: var(--uw-accent); }
+.orb-content {
+    position: absolute;
+    top: 0;
+    padding: 5px;
+    height: 50px;
+    flex-shrink: 0;
+    opacity: 0;
+    transition-property: opacity;
+    transition-duration: var(--uw-fade-out);
+    transition-delay: 0s;
+}
+.orb-left .orb-content { left: 0; }
+.orb-time .orb-content { right: 0; }
+.orb.open .orb-content {
+    opacity: 1;
+    transition-duration: var(--uw-fade-in);
+    transition-delay: var(--uw-fade-delay);
+}
+.orb-content .command { margin: 0 0 0 var(--uw-gap); }
+.orb-content .command.first { margin-left: 0; }
+.orb-content .command.group { margin-left: 8px; }
+.anchor { width: 40px; height: 40px; align-items: center; justify-content: center; margin-right: 8px; }
+.anchor .glyph { -unity-background-image-tint-color: var(--uw-text-strong); }
+.speed-label { font-size: 14px; }
+.clock { padding: 0 12px 0 6px; min-width: 92px; align-items: flex-start; justify-content: center; }
+.clock-time { font-size: 17px; height: 18px; -unity-font-style: bold; color: var(--uw-text-strong); -unity-text-align: middle-left; padding: 0; margin: 0; }
+.clock-date { font-size: 11px; height: 12px; margin: 2px 0 0 0; padding: 0; letter-spacing: 0.9px; color: var(--uw-text-soft); -unity-text-align: middle-left; }
+
+/* Menu de Configurações: abre só por clique, abaixo do orb, alinhado à direita. */
+#settingsMenu {
+    position: absolute;
+    top: 77px;
+    right: 16px;
+    width: 232px;
+    padding: 6px;
+    flex-direction: column;
+    opacity: 0;
+    translate: 0 -4px;
+    transition-property: opacity, translate;
+    transition-duration: var(--uw-motion-hover);
+    transition-timing-function: ease-out;
+}
+#settingsMenu.shown { opacity: 1; translate: 0 0; }
+.menu-row {
+    flex-direction: row;
+    align-items: center;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: var(--uw-radius-btn);
+    border-width: 0;
+    color: var(--uw-text);
+    background-color: rgba(255,255,255,0);
+    transition-property: background-color;
+    transition-duration: var(--uw-motion-hover);
+}
+.menu-row:hover { background-color: var(--uw-veil); }
+.menu-row:active { background-color: var(--uw-press); }
+.menu-row:focus { border-width: 2px; border-color: var(--uw-accent); }
+.menu-row .glyph { width: 20px; height: 20px; margin-right: 10px; -unity-background-image-tint-color: var(--uw-text); }
+.menu-row Label { font-size: 13px; }
+.menu-row .spacer { flex-grow: 1; }
+.menu-row .soon { font-size: 11px; color: var(--uw-text-soft); }
+.menu-row.off { opacity: 0.4; }
+.menu-row.off:hover { background-color: rgba(255,255,255,0); }
+.menu-row .command { height: 30px; min-width: 32px; padding: 0 6px; margin: 0 0 0 2px; }
+.menu-row .command Label { font-size: 12px; }
+
+/* Confirmação curta no mesmo vidro. */
+#modal {
+    position: absolute;
+    top: 38%;
+    width: 340px;
+    padding: 16px;
+    flex-direction: column;
+    opacity: 0;
+    translate: 0 -4px;
+    transition-property: opacity, translate;
+    transition-duration: var(--uw-motion-hover);
+}
+#modal.shown { opacity: 1; translate: 0 0; }
+#modal .modal-text { font-size: 13px; color: var(--uw-text); white-space: normal; margin-bottom: 12px; }
+#modal .modal-actions { flex-direction: row; justify-content: flex-end; }
+#modal .command { height: 34px; padding: 0 12px; margin-left: 6px; }
+#modal .command Label { font-size: 13px; }
+
+/* Tooltip: mesmo vidro, raio de botão, texto de 12 px. */
+#hud #RoadHoverPopup {
+    background-color: var(--uw-tooltip-bg);
+    border-color: var(--uw-edge);
+    border-top-color: var(--uw-edge-top);
+    border-radius: var(--uw-radius-btn);
+    color: var(--uw-text-strong);
+    font-size: 12px;
+    padding: 6px 10px;
 }

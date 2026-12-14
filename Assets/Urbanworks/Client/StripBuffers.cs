@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Urbanworks.Domain;
+using Urbanworks.Application;
 
 namespace Urbanworks.Client
 {
@@ -9,6 +10,11 @@ namespace Urbanworks.Client
 
     internal sealed partial class StripBuffers
     {
+        // O cliente não decide aplicação: só desenha o que o resolvedor devolve (M2).
+        private readonly IMarkingResolver resolver;
+
+        public StripBuffers(IMarkingResolver resolver=null) => this.resolver=resolver;
+
         private readonly List<Vector3> vertices=new List<Vector3>();
         private readonly List<Vector2> uv=new List<Vector2>();
         private readonly List<Vector2> paint=new List<Vector2>();
@@ -42,7 +48,22 @@ namespace Urbanworks.Client
 
         private int firstRow,lastRow;
 
-        public void AppendRoad(PhysicalRoad road,Band[] bands,JunctionLayout layout,bool draft)
+        // Coordinate longitudinal da pintura: estaca da via ou, com cadeias, a coordenada
+        // contínua da cadeia (U04.3a), para o tracejado não reiniciar em divisões e transições.
+        private System.Func<double,double> along;
+        private IReadOnlyList<MarkingResult>[] resolved;
+        private BoundaryChains links;
+
+        public void AppendRoad(PhysicalRoad road,Band[] bands,JunctionLayout layout,bool draft,MarkingChains chains=null)
+        {
+            along=chains==null?null:(System.Func<double,double>)(s=>chains.Coordinate(road,s));
+            resolved=draft || resolver==null?null:resolver.ResolveRoadMarkings(road,bands);
+            links=chains?.Boundaries;
+            try{AppendRoadRows(road,bands,layout,draft);}
+            finally{along=null;resolved=null;links=null;}
+        }
+
+        private void AppendRoadRows(PhysicalRoad road,Band[] bands,JunctionLayout layout,bool draft)
         {
             layout.Sections(road,rows);
             int first=0;
@@ -104,34 +125,74 @@ namespace Urbanworks.Client
                     bool left=slice.Index==0;
                     Ribbon(path,left?end-lip:x,left?end:x+lip,.035f,Tint("Curb"),2);
                 }
-                if(prior!=null && !mouth)
+                // Recorte geométrico (boca da junção) continua aqui; a decisão de pintar não.
+                if(prior!=null && !mouth && resolved!=null)
                 {
-                    if(SectionBoundary(prior,band,out var line,out double width,out int style))
+                    foreach(var result in resolved[slice.Index])
                     {
-                        double half=Math.Min(width*.5,Math.Min(prior.width,band.width))/section.Width;
-                        Ribbon(path,x-half,x+half,.035f,line,style);
+                        var group=Drawable(result);
+                        if(group==null)continue;
+                        // M4.2: a geometria de cada traço vem do Domain (ResolvedStroke); aqui só a malha.
+                        foreach(var stroke in StrokeBuilder.OnRoad(path,section,slice.Index,group,result.Target,rows,firstRow,lastRow,
+                            s=>along==null?s:along(s),links))
+                            StrokeRibbon(path,stroke);
                     }
                 }
                 prior=band;
             }
         }
 
-        // Only paved neighbours share a painted divider. Concrete edging
-        // stays entirely within its sidewalk and never becomes lane paint.
-        private static bool SectionBoundary(Band a,Band b,out Color color,out double width,out int style)
+        // Os dois tipos de resultado são tratados em ramos distintos: o semântico desenha só no
+        // estado Drawn; o de compatibilidade do esquema 1 desenha sempre. Nada além disso é decidido.
+        internal static StrokeGroup Drawable(MarkingResult result)
         {
-            bool Lane(string kind)=>kind=="TravelLane" || kind=="BusLane" || kind=="TurnLane";
-            bool Pavement(string kind)=>Lane(kind) || kind=="BikeLane" || kind=="Parking" || kind=="Shoulder";
-            bool lanes=Lane(a.kind) && Lane(b.kind);
-            bool opposed=lanes && !string.IsNullOrEmpty(a.direction) && !string.IsNullOrEmpty(b.direction) &&
-                a.direction!=b.direction;
-            color=opposed?new Color(1,.78f,.30f):Tint("LaneMark");
-            width=opposed?.28:.19;
-            style=lanes && a.kind=="TravelLane" && b.kind=="TravelLane" && !opposed?1:2;
-            return Pavement(a.kind) && Pavement(b.kind);
+            switch(result)
+            {
+                case ResolvedMarking semantic:return semantic.State==MarkingState.Drawn?semantic.Group:null;
+                case DrawnLegacy legacy:return legacy.Group;
+                default:throw new System.InvalidOperationException("Tipo de resultado de sinalização desconhecido: "+result?.GetType().Name);
+            }
         }
 
-        private void Ribbon(Alignment path,double from,double to,float height,Color tint,int style)
+        // O cliente só converte o token opaco do traço em cor de material.
+        // Token desconhecido fica magenta, visível, em vez de cair numa cor plausível.
+        private static Color StrokeColor(string token)
+        {
+            switch(token)
+            {
+                case "marking.yellow":return new Color(1,.78f,.30f);
+                case "marking.white":return Tint("LaneMark");
+                default:return new Color(1,0,1);
+            }
+        }
+
+        // Malha de um traço resolvido de via: mesmos vértices, UV, cores e triângulos que o Ribbon.
+        private void StrokeRibbon(Alignment path,ResolvedStroke stroke)
+        {
+            var pattern=stroke.Spec.Pattern;
+            int style=pattern.Period>0?1:2;
+            var tint=StrokeColor(stroke.Spec.ColorToken);
+            for(int i=0;i<stroke.Count;i++)
+            {
+                int n=vertices.Count;
+                Add(stroke.Left[i],0);
+                Add(stroke.Right[i],1);
+                void Add(Point p,float side)
+                {
+                    vertices.Add(new Vector3((float)p.X,.035f+(float)stroke.Heights[i],(float)p.Z));
+                    double coordinate=stroke.Coordinates[i];
+                    bool dashed=pattern.Period>0;
+                    uv.Add(new Vector2(side,(float)(dashed?coordinate/pattern.Period:coordinate)));
+                    paint.Add(new Vector2(style,dashed?(float)(pattern.Segment/pattern.Period):(float)path.Width));
+                    colors.Add(tint);
+                }
+                if(i==0)continue;
+                triangles.Add(n-2); triangles.Add(n); triangles.Add(n-1);
+                triangles.Add(n); triangles.Add(n+1); triangles.Add(n-1);
+            }
+        }
+
+        private void Ribbon(Alignment path,double from,double to,float height,Color tint,int style,StrokePattern pattern=default)
         {
             for(int i=firstRow;i<=lastRow;i++)
             {
@@ -143,8 +204,10 @@ namespace Urbanworks.Client
                 void Add(Point p,float side)
                 {
                     vertices.Add(new Vector3((float)p.X,height+(float)path.HeightAt(rows[i].distance),(float)p.Z));
-                    uv.Add(new Vector2(side,(float)rows[i].distance));
-                    paint.Add(new Vector2(style,(float)path.Width));
+                    double coordinate=along==null?rows[i].distance:along(rows[i].distance);
+                    bool dashed=pattern.Period>0;
+                    uv.Add(new Vector2(side,(float)(dashed?coordinate/pattern.Period:coordinate)));
+                    paint.Add(new Vector2(style,dashed?(float)(pattern.Segment/pattern.Period):(float)path.Width));
                     colors.Add(tint);
                 }
                 if(i==firstRow)continue;

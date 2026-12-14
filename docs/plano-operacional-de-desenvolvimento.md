@@ -496,6 +496,146 @@ A [seção viária](../Assets/Urbanworks/Domain/RoadSection.cs) percorre o perfi
 4. Tente uma transição com menos de 23 m de via antes do nó: deve ser recusada com mensagem.
 5. Desfaça e refaça cada passo e salve e reabra a rede.
 
+
+## U04.3 · Sinalização horizontal: especificação (14/12/2026)
+
+**Situação:** especificada, **sem implementação**. Nenhum código foi alterado.
+
+**Documentos:**
+- [especificação e plano](especificacoes/u04.3-sinalizacao-horizontal.md);
+- [ADR 0007 (aceita com ressalva, 14/12/2026)](decisoes/0007-regras-regionais-e-jurisdicao.md);
+- [matriz de referências](referencias/usa-referencias-viarias.md).
+
+**Diagnóstico.** A regra de pintura está no cliente (`StripBuffers.SectionBoundary`), e o tracejado está fixo em 7 m no shader. A pintura termina no recorte de cada via, e as divisas das transições são calculadas e descartadas em `ProfileTransition`. Por isso há um vão de cerca de 2 × a meia extensão da transição, e a fase do tracejado reinicia em cada via.
+
+**Divergências registradas:**
+- larguras de 0,19 m e 0,28 m, acima da linha normal de 4 a 6 in do MUTCD;
+- amarela simples entre sentidos opostos;
+- a Unity não lê `pack.json` nem `states`;
+- `CrosswalkProfile.Default` no domínio;
+- a transição da U04.2 é `dev-default` e difere da Guidance de redução de faixa.
+
+**Próximo passo.** U04.3a autorizada: dar continuidade às linhas nas transições e à fase do tracejado, preservando as regras atuais, sem regra normativa nova e sem alterar a U04.2. O default de linha central proposto foi recusado.
+
+## U04.3a · Continuidade da sinalização nas transições (14/12/2026)
+
+**Comportamento.**
+- **Divisas da transição:** a transição expõe as divisas que antes descartava (`JunctionPatch.Strips`, `Rows`, `RoadA` e `RoadB` em [ProfileTransition](../Assets/Urbanworks/Domain/ProfileTransition.cs)). Faces, contorno e recortes da U04.2 continuam iguais.
+- **Regra de pintura:** dentro da transição, cada metade usa a mesma regra das vias (`SectionBoundary`), com o perfil do seu lado. Uma linha só existe onde as duas bandas vizinhas existem naquele lado. Nenhuma regra nova foi introduzida.
+- **Coordenada do tracejado:** [MarkingChains](../Assets/Urbanworks/Domain/MarkingChains.cs) dá uma coordenada longitudinal contínua. Ela atravessa nós em linha e transições, e para em junções, esquinas em L, rotatórias e pontas livres. A origem é a ponta de menor ID de nó, então o tracejado não reinicia em divisões e transições e não depende do sentido de desenho.
+- **Cache:** o cliente refaz as malhas quando a fase da cadeia muda.
+
+**Evidência automatizada.**
+- Seis transições: local → avenida, avenida → local em sentido inverso, local → coletora com ciclofaixa em curva, arterial → avenida, mão única → mão única e arborizada → bulevar.
+- Emenda máxima entre a divisa da transição e a da via: 3,6·10⁻¹⁵ m.
+- Coordenada monótona e contínua no nó.
+- Fase idêntica no mesmo ponto após divisão, Desfazer, Refazer e inversão do sentido.
+- A cadeia para na esquina em L.
+- A suíte completa passa, incluindo todos os testes da U04.2.
+- Mediana da prévia de 6,5–6,8 ms contra 6,2–6,8 ms em `cdfb803`, na mesma condição da máquina. Sem regressão.
+
+**Evidência em Play.** Play em batch numa cópia isolada: seis trechos, zero erros. As capturas aproximadas mostram:
+- **Arterial → avenida:** linhas de faixa tracejadas contínuas pela transição, com ritmo constante.
+- **Coletora → local em curva:** a linha amarela atravessa a transição e segue pela curva.
+- **Local → avenida:** a amarela termina no início da transição, como antes, e as linhas da avenida começam no nó.
+
+**Limitações (comportamento existente preservado, sem regra nova).**
+- Linhas entre bandas separadas por uma banda que nasce, como a amarela quando o canteiro se abre, terminam no início da transição.
+- Linhas que só existem de um lado começam ou terminam no nó, onde a banda nova tem metade da largura.
+- A marcação normativa dessas situações fica para a U04.3c e a U04.3d, depois da conferência das fontes.
+- Prévias continuam sem linhas.
+- Interação manual pelo mouse: teste do dono pendente.
+
+## U04.3b · Contexto e divisas no domínio (14/12/2026)
+
+Trechos e transições usam `BoundaryContext` (removido no M3.5 e substituído por [BoundaryFacts](../Assets/Urbanworks/Domain/BoundaryFacts.cs)) para identificar as bandas vizinhas e a relação entre seus sentidos. A regra temporária `dev-default` resolve as mesmas marcações e larguras da U04.3a. O cliente traduz a marcação resolvida em cor e estilo de renderização.
+
+A suíte .NET compilou sem avisos nem erros e conferiu 225 pares de bandas, incluindo sentidos ausentes, além das regressões de transições e do restante do modelo. A conferência visual em Unity permanece pendente. A U04.3c substitui a regra temporária pelos dados regionais após a conferência das referências oficiais.
+
+## U04.3c · Sinalização longitudinal do pacote USA (14/12/2026)
+
+O [catálogo USA](../packs/usa/markings.json) fornece as regras de divisa entre faixas de rolamento no mesmo sentido e a linha amarela dupla para o perfil bidirecional não dividido de quatro faixas. O pacote seleciona traços de 6 pol e o padrão branco de 10/30 pés, com referência às seções 3A.04, 3B.01 e 3B.06 do [MUTCD, 11ª edição, revisão 1](https://mutcd.fhwa.dot.gov/pdfs/11th_Editionr1/part3r1.pdf). O espaço de 6 pol entre os dois traços é uma escolha do pacote dentro da orientação da seção 3A.04. O carregador recusa valores inválidos, seletores duplicados e itens sem classificação.
+
+A suíte do modelo passou, incluindo conversão para metros, alteração do padrão diretamente no JSON, dois traços independentes, ausência de linha central em perfis sem regra e rejeição de arquivo com classificação ausente. O alvo netstandard2.1 compilou sem avisos. O [lançador](../Testar-Urbanworks-Vias.bat) abre o cenário interativo de seis trechos com três transições e mantém a rede de demonstração na sessão de Play. Em uma cópia isolada, o comando do lançador entrou em Play e montou os seis trechos com código de saída 0.
+
+A coordenada do tracejado continua baseada na estaca do eixo para preservar a fase nas emendas. A medição pelo comprimento de cada traço em curvas continua pendente nesta etapa, assim como a inspeção visual. Bordos, canteiros e supressão de faixas seguem na U04.3d. Máscaras regionais de travessias e junções seguem na U04.3e.
+
+## U04.3d · Bordos internos junto ao canteiro (parcial, 14/12/2026)
+
+O pacote USA declara a linha contínua amarela no bordo esquerdo de cada pista dividida junto ao canteiro. A regra usa o sentido da faixa. A linha fica no asfalto e acompanha a divisa ao longo do afunilamento existente, inclusive quando as duas bordas do canteiro coincidem na ponta. A forma e a superfície do canteiro seguem a transição geométrica U04.2.
+
+Na suíte do modelo, os casos de avenida, inversão da seção e ponta com largura zero passaram. Os bordos externos, a sinalização de redução de faixas e a inspeção visual permanecem pendentes.
+
+## HUD · Hub superior e catálogo de vias (14/12/2026)
+
+As duas etapas foram aprovadas pelo dono após uso no projeto temporário e sincronizadas para a base. O hub reúne câmera, tempo e configurações, incluindo idioma e os comandos de salvar e abrir. O catálogo e os atalhos usam 17 miniaturas isométricas derivadas dos perfis USA. A gaveta mantém a animação de tamanho, a transição de abas, o hover e a resposta ao clique.
+
+Na cópia isolada, a validação em Play registrou 49 verificações aprovadas e o teste de interação com ponteiro simulado passou. A base recebeu os arquivos aprovados e o pacote de testes. A validação registrada é a da cópia isolada.
+
+## USA P0 · M1 · Primitivas de traço (14/12/2026)
+
+O motor passou a representar a sinalização longitudinal por traços genéricos. Cada traço tem deslocamento, largura, padrão contínuo ou tracejado, token de cor opaco e lado governado. Os traços se agrupam com uma âncora, como descrito na [especificação do USA P0, §9.1](especificacoes/usa-p0-markings-implementation-spec.md#91-registro-do-m1-14122026). O Domain deixou de conhecer cores. O esquema 1 do `markings.json`, o UWR1 e a persistência não mudaram.
+
+Toda a suíte do modelo passou, incluindo a paridade lateral com o modelo anterior. Na cópia isolada, as malhas de 102 peças, em cinco estágios de edição, ficaram idênticas byte a byte às da versão anterior. A remoção da decisão de aplicação do cliente segue no M2.
+
+**Conclusão (14/12/2026).** O M1 foi revisado e concluído. Um grupo sintético misto, com traço contínuo e traço tracejado de larguras, deslocamentos e lados próprios, foi renderizado pelo caminho real do cliente com GPU, numa cópia isolada. Na malha e nos pixels, cada traço manteve padrão, fase e posição próprios, sem interferência entre eles. A ancoragem é geométrica e a conversão do contexto fica na Application. O acoplamento anterior de `BoundaryContext.MedianEdge` fica registrado para o M3. O diff ficou restrito aos sete arquivos de código do M1 e à documentação.
+
+## USA P0 · M2 · Resolvedor de compatibilidade (14/12/2026)
+
+A decisão de pintar uma divisa saiu do cliente. O novo contrato de resolução é neutro e fica no Domain: estados, identidade contextual da divisa e resultado com invariantes. O resolvedor de compatibilidade fica na Application e adapta o esquema 1 do `markings.json` sem alterá-lo. Ele só produz marcações desenhadas, com a referência da entrada, ou nenhum resultado, sem inventar funções. O caso do canteiro que nasce na transição também passou para o resolvedor. Detalhes e desvios estão na [especificação do USA P0, §9.2](especificacoes/usa-p0-markings-implementation-spec.md#92-registro-do-m2-14122026).
+
+Toda a suíte do modelo passou. Isso inclui os invariantes do contrato, a igualdade com o esquema 1 em todas as divisas do catálogo e seis transições iguais ao oráculo do comportamento anterior. O alvo netstandard2.1 compilou sem avisos. Na cópia isolada, as malhas de 102 peças em cinco estágios ficaram idênticas byte a byte às da linha de base anterior ao M1. A renderização com GPU do grupo misto sintético se repetiu idêntica. UWR1, `roads.json` e `markings.json` não mudaram.
+
+**Encerramento (14/12/2026).** O M2 foi revisado e encerrado. A revisão encontrou e corrigiu um defeito na identidade das transições: o nó era deduzido pela ponta comum às duas vias, o que é ambíguo quando duas vias compartilham as duas pontas. Agora ele é deduzido pela linha da transição no nó. O caso não foi reproduzido pelo motor, então a correção é preventiva. As quatro divergências foram aceitas como decisões do escopo do M2, com os riscos para o M3 e o M6 registrados na especificação. Depois da correção, a suíte do modelo, o alvo netstandard2.1 e a comparação de malhas foram repetidos com o mesmo resultado. O M3 e o M4 não foram iniciados.
+
+## USA P0 · M3.1 · Fatos geométricos neutros (14/12/2026)
+
+A arquitetura do M3 foi aprovada, com ressalvas registradas na [proposta do M3](especificacoes/usa-p0-markings-m3-architecture-proposal.md#133-aprovação-definitiva-e-ressalvas-do-contrato-14122026). Só o M3.1 foi autorizado. O Domain ganhou fatos neutros de cada divisa: tipo, fluxo e lado do fluxo de cada banda vizinha, relação de fluxo, borda externa, faixas por sentido, e fatos não representados sempre desconhecidos. Nada consome esses fatos ainda.
+
+Toda a suíte do modelo passou. Os fatos reproduziram o `MedianEdge` legado em todas as divisas do catálogo e em 55 metades de transição, sem conhecer canteiro como conceito. O alvo netstandard2.1 compilou sem avisos. Na cópia isolada, a Unity compilou e as malhas continuaram idênticas byte a byte à linha de base anterior ao M1. O M3.2 aguarda revisão.
+
+## USA P0 · M3.2 · Formato do pacote e carregador (14/12/2026)
+
+O pacote USA declara o formato semântico de sinalização no próprio manifesto e depende de um vocabulário comum de funções em `packs/common/`. O carregador valida o pacote inteiro antes de aceitá-lo: dependências, chaves, referências, fontes oficiais, cores, unidades, predicados, não aplicação só com fonte verificada, configuração da arterial sempre não verificada e coerência da mão de circulação. Ele recusa qualquer defeito sem carga parcial e sem recair no esquema 1. Sem a declaração no manifesto, o esquema 1 carrega como no M2. Detalhes na [proposta do M3, §15](especificacoes/usa-p0-markings-m3-architecture-proposal.md#15-registro-do-m32--formato-do-pacote-e-carregador-14122026).
+
+Toda a suíte do modelo passou, com 28 defeitos de pacote recusados e as aparências iguais ao esquema 1. O alvo netstandard2.1 compilou sem avisos. Na cópia isolada, a Unity carregou o pacote semântico e as malhas continuaram idênticas byte a byte à linha de base anterior ao M1. O jogo ainda usa o esquema 1 até a troca do M3.4. O M3.3 aguarda revisão.
+
+## USA P0 · M3.3 · Resolvedor semântico (14/12/2026)
+
+O resolvedor semântico decide cada divisa por função candidata, regra do pacote e dados declarados, nos cinco estados. Ele convive com o adaptador do M2, e o jogo ainda não o usa. A ausência de regra gera `Unsupported` do pacote. A falta de dado com regra existente gera `PendingData`. Só uma regra verificada conclui não aplicação. Resultados que usam dados declarados registram a origem. Regras que valem juntas na mesma divisa com a mesma prioridade são recusadas. As transições continuam resolvidas por metade, com a identidade da divisa compartilhada. Detalhes na [proposta do M3, §16](especificacoes/usa-p0-markings-m3-architecture-proposal.md#16-registro-do-m33--resolvedor-semântico-14122026).
+
+Toda a suíte do modelo passou. O desenho foi igual ao do adaptador em todas as divisas do catálogo e em 31 metades de transição. A ciclovia ficou sem regra e sem pintura. Os demais estados foram verificados com pacotes sintéticos. Na cópia isolada, a Unity executou o resolvedor e as malhas continuaram idênticas byte a byte à linha de base anterior ao M1. O M3.4 aguarda revisão.
+
+## USA P0 · M3.4 · Integração e troca controlada (14/12/2026)
+
+O jogo seleciona o resolvedor de sinalização pelo manifesto do pacote. Com o formato semântico declarado, usa o resolvedor semântico, depois da validação completa. Sem a declaração, usa o adaptador do esquema 1. Um pacote declarado e inválido é recusado explicitamente. O cliente consome um contrato comum de resultados resolvidos. A configuração da arterial passou a registrar a sua origem e a ser identificada como não verificada. Detalhes na [proposta do M3, §17](especificacoes/usa-p0-markings-m3-architecture-proposal.md#17-registro-do-m34--integração-e-troca-controlada-14122026).
+
+Toda a suíte do modelo passou, com os dois caminhos comparados em construção, divisão, Undo/Redo, inversão e reabertura do UWR1: 1.216 divisas e metades, 294 desenhos iguais. Na cópia isolada, com GPU real, as malhas dos dois modos ficaram idênticas byte a byte entre si e com a linha de base anterior ao M1, e os sete ladrilhos renderizados ficaram idênticos. O M3.5 aguarda revisão.
+
+## USA P0 · M3.5 · Limpeza arquitetural (14/12/2026)
+
+O Domain não decide mais o posicionamento do bordo junto ao canteiro. `BoundaryContext`, `MedianEdge` e `DividerPlacement` foram removidos. O adaptador do esquema 1 interpreta o seletor legado a partir dos fatos neutros. Toda a suíte do modelo passou, com um oráculo congelado da lógica removida. Na cópia isolada, com GPU real, as malhas e os sete ladrilhos renderizados ficaram idênticos byte a byte aos do M3.4 nos dois modos. A obrigatoriedade da função em resultados desenhados ficou interrompida por incompatibilidade com a manutenção do adaptador. As opções estão na [proposta do M3, §18](especificacoes/usa-p0-markings-m3-architecture-proposal.md#18-registro-do-m35--limpeza-arquitetural-14122026) e aguardam decisão.
+
+**Conclusão do item 3 (opção A aprovada).** Resultados desenhados do resolvedor semântico passaram a exigir função. O desenho de compatibilidade do esquema 1 virou um tipo próprio, `DrawnLegacy`, que só nasce de uma entrada de regra do esquema 1 e não tem função. O cliente trata os dois tipos em ramos distintos. Um teste de arquitetura, com controle positivo, prova pelo IL que o resolvedor semântico nunca produz nem referencia o tipo legado. A suíte do modelo, o alvo netstandard2.1, a compilação e a suíte PlayMode da Unity passaram. As malhas e os sete recortes renderizados com GPU ficaram idênticos byte a byte aos do M3.4 nos dois modos. Detalhes na [proposta do M3, §18.1](especificacoes/usa-p0-markings-m3-architecture-proposal.md#181-item-3-concluído--opção-a-separação-estrutural-14122026). O M3.5 aguarda aprovação final.
+
+## USA P0 · M3 concluído (14/12/2026)
+
+O responsável aprovou o M3.5 e encerrou o M3 (M3.1 a M3.5): fatos neutros, formato do pacote e carregador, resolvedor semântico, troca controlada no jogo e limpeza arquitetural. Uma ressalva fica registrada: a separação entre o resultado semântico e o de compatibilidade do esquema 1 é garantida por tipos, construção e teste de arquitetura, dentro do mesmo assembly. Detalhes na [proposta do M3, §19](especificacoes/usa-p0-markings-m3-architecture-proposal.md#19-encerramento-do-m3-14122026). O próximo passo é o planejamento técnico do M4, antes de qualquer implementação.
+
+## USA P0 · M4.0 e M4.1 · Contrato da continuidade e cadeias de divisa (14/12/2026)
+
+O contrato do M4 foi aprovado com a fase contínua pelo arco próprio de cada traço (C1), a âncora pela cadeia, a semente no nascimento, a mudança visual restrita a curvas e transições, uma emenda nos anéis e o modo antigo só em testes. A validação de convergência do arco é obrigatória no M4.3. Detalhes na [proposta do M4](especificacoes/usa-p0-markings-m4-continuity-proposal.md#10-aprovação-do-m40-14122026).
+
+O M4.1 ligou cada divisa de uma via à da transição e à da via seguinte por identidades estáveis, sem consumidores. Também tornou canônico o sentido dos anéis: antes, inverter a via de menor ID espelhava o padrão, e um controle negativo confirmou o defeito. A suíte do modelo passou, com 116 bordas de transição coincidindo com as vias nas emendas e as ligações iguais após reconstrução, inversão, Undo/Redo e reabertura do UWR1. Na cópia isolada, as malhas e os sete recortes com GPU ficaram idênticos aos do M3.5 nos dois modos. O M4.2 aguarda revisão.
+
+## USA P0 · M4.2 · ResolvedStroke (14/12/2026)
+
+Cada traço de sinalização passou a ser representado no Domain como um `ResolvedStroke`: bordas, alturas, especificação, coordenada (ainda a do eixo) e ligações geométricas das cadeias de divisa. O cliente só converte esses traços em malha. O corte por mudança de grupo nas transições saiu do cliente. A suíte do modelo passou, com a geometria igual à fórmula anterior e emendas contínuas. Na cópia isolada, com GPU, as malhas e os sete recortes ficaram idênticos byte a byte aos do M4.1 nos dois modos. Detalhes na [proposta do M4, §12](especificacoes/usa-p0-markings-m4-continuity-proposal.md#12-registro-do-m42--resolvedstroke-14122026). O M4.3 aguarda revisão.
+
+## USA P0 · M4.3 · Arco individual e fase (14/12/2026)
+
+O Domain calcula, sem uso pelo renderizador, o arco de cada traço e a fase contínua (C1) por trecho. Os traços são encadeados pela coincidência física das pontas, com o grupo comparado a menos do espelhamento do referencial; essa correção foi encontrada pelo teste do anel. A suíte do modelo passou. A defasagem na curva de 90° ficou em 10,995 m, para 10,996 m previstos, e zero na curva em S. A fase é invariante a inversão, Undo/Redo e reabertura. Na convergência, 403 traços e 403 vãos ficaram dentro de ±1 cm (pior 0,37 mm), contra uma referência com flecha de 0,053 mm. As malhas e os recortes não mudaram. Detalhes na [proposta do M4, §13](especificacoes/usa-p0-markings-m4-continuity-proposal.md#13-registro-do-m43--arco-individual-e-fase-c1-14122026). O M4.4 aguarda revisão.
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |

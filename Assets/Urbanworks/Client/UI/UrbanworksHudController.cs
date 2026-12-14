@@ -59,13 +59,32 @@ namespace Urbanworks.Client
             document=host.AddComponent<UIDocument>();
             document.panelSettings=settings;
             document.visualTreeAsset=Resources.Load<VisualTreeAsset>("Urbanworks/UrbanworksHud");
+            host.AddComponent<HudCompanion>().Owner=this;
             host.SetActive(true);
-            var root=document.rootVisualElement;
+            BindHud();
+        }
+
+        // Liga o HUD à árvore atual do documento. Idempotente: no editor, o live reload
+        // do UI Toolkit (por exemplo, no Undo do editor) recria a árvore a partir do UXML,
+        // e esta ligação monta os comandos de novo a partir do estado do SketchView.
+        internal void BindHud()
+        {
+            var root=document?document.rootVisualElement:null;
+            var next=root?.Q("hud");
+            if(next==null || next==hud)return;
+            popupSource=null;
             root.pickingMode=PickingMode.Ignore;
             root.style.flexGrow=1;
-            hud=root.Q("hud");
-            var font=Resources.Load<Font>("UrbanHud/Figtree");
-            if(font)hud.style.unityFontDefinition=FontDefinition.FromFont(font);
+            hud=next;
+            // Figtree Regular em FontAsset SDF (contorno animável e Bold verdadeiro). Sem ele,
+            // o TTF estático Regular; nunca o variável, que abre no peso padrão (Light 300).
+            var sdf=Resources.Load<UnityEngine.TextCore.Text.FontAsset>("UrbanHud/Figtree-Regular SDF");
+            if(sdf)hud.style.unityFontDefinition=FontDefinition.FromSDFFont(sdf);
+            else
+            {
+                var font=Resources.Load<Font>("UrbanHud/Figtree-Regular")??Resources.Load<Font>("UrbanHud/Figtree");
+                if(font)hud.style.unityFontDefinition=FontDefinition.FromFont(font);
+            }
             dock=Q("dock");actions=Q("actions");
             hint=hud.Q<Label>("hint");notice=hud.Q<Label>("notice");
             popup=hud.Q<Label>("RoadHoverPopup");
@@ -135,7 +154,7 @@ namespace Urbanworks.Client
                 if(!reveal)return;
                 bool expanded=activeNow || hover;
                 slot.style.width=expanded?Mathf.Ceil(label.MeasureTextSize(title,0,VisualElement.MeasureMode.Undefined,
-                    0,VisualElement.MeasureMode.Undefined).x)+16:0;
+                    0,VisualElement.MeasureMode.Undefined).x)+(activeNow?24:16):0;
                 slot.style.opacity=expanded?1:0;
             }
             if(on!=null || available!=null || reveal)refresh.Add(Refresh);
@@ -193,7 +212,7 @@ namespace Urbanworks.Client
         private void BuildHud()
         {
             refresh.Clear();
-            foreach(var key in new[]{"camera","categories","language","modes","aids","radius","ringActions","actions","recent","tabs","cards"})Q(key).Clear();
+            foreach(var key in new[]{"categories","modes","aids","radius","ringActions","actions","recent","tabs","cards"})Q(key).Clear();
             var top=Q("topbar");
             while(top.childCount>1)top.RemoveAt(1);
             foreach(Category c in new[]{Category.Infrastructure,Category.Government,Category.Operations,Category.Analytics})
@@ -201,18 +220,8 @@ namespace Urbanworks.Client
                 Command(top,c==Category.Government?"governance":c.ToString().ToLowerInvariant(),CategoryName(c),
                     ()=>{if(!frozen)SwitchCategory(c);},()=>category==c,null,true);
             }
-            Command(Q("language"),null,L("EN","PT"),()=>{portuguese=!portuguese;noteRevision=-1;BuildHud();});
             Fade(actions,false);Fade(hint,false);Fade(details,false);Fade(notice,false);
-            var cam=Q("camera");
-            var mode=Command(cam,null,"2D",LateralView);
-            refresh.Add(()=>mode.Q<Label>().text=view.orthographic?"3D":"2D");
-            Command(cam,"orbit",L("Drag to orbit","Arraste para girar"),()=>{
-                orbitMode=!orbitMode;catalogOpen=false;
-                if(orbitMode && view.orthographic){view.orthographic=false;PositionCamera();}
-            },()=>orbitMode);
-            Command(cam,"home",L("Reset camera","Restaurar câmera"),()=>{
-                orbitMode=false;focus=Vector3.zero;yaw=0;pitch=56;view.orthographic=false;view.orthographicSize=110;PositionCamera();
-            });
+            BuildOrbs();
             var categories=Q("categories");
             Command(categories,"roads",L("Roads","Vias"),()=>{if(drawing || ringTool)StopDrawing();else BeginRoadMode(curve);},()=>!multi);
             void Future(string icon,string title)=>Command(categories,icon,title+L(" · Coming soon"," · Em breve"),null,null,()=>false);
@@ -241,10 +250,11 @@ namespace Urbanworks.Client
             drawing=ringTool=orbitMode=catalogOpen=hideDraft=constructionHintActive=false;
             ringDrag=0;ResetDraft();
         }
-        private void LateralView(){orbitMode=false;view.orthographic=!view.orthographic;PositionCamera();}
 
         private void SyncHud()
         {
+            // Garantia caso a árvore seja trocada sem reativar o companheiro.
+            if(document && document.rootVisualElement?.Q("hud") is VisualElement live && live!=hud)BindHud();
             if(hud?.panel==null)return;
             float scale=Mathf.Max(.1f,Mathf.Min(1f,Screen.width/930f,Screen.height/630f));
             if(settings.scale!=scale)settings.scale=scale;

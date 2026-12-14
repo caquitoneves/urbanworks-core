@@ -13,6 +13,1336 @@ internal static class JunctionChecks
     {
         if(!ok)throw new InvalidOperationException(name);
     }
+    // M1: oráculo congelado do antigo DividerMarking.Stroke (removido do Domain), para provar
+    // que as primitivas novas reproduzem exatamente as extensões laterais anteriores.
+    private static (double From,double To) LegacyStroke(double width,double doubleGap,int placement,int index,double leftWidth,double rightWidth)
+    {
+        if(placement==1)return (-Math.Min(width,leftWidth),0);
+        if(placement==2)return (0,Math.Min(width,rightWidth));
+        double half=doubleGap>0?width+doubleGap*.5:width*.5;
+        double scale=Math.Min(1,Math.Min(leftWidth,rightWidth)/half);
+        if(doubleGap<=0)return (-width*.5*scale,width*.5*scale);
+        return index==0?(-half*scale,-doubleGap*.5*scale):(doubleGap*.5*scale,half*scale);
+    }
+
+    private static void CheckStrokeGroupParity(RegionalRules rules,Dictionary<string,Band[]> catalog)
+    {
+        const string token="marking.test";
+        double w=.1524,g=.1524;
+        var single=new StrokeGroup(StrokeAnchor.Centered,new[]{new StrokeSpec(0,w,token,StrokePattern.Continuous)});
+        var dashed=new StrokeGroup(StrokeAnchor.Centered,new[]{new StrokeSpec(0,w,token,StrokePattern.Dashed(3.048,9.144))});
+        var pair=new StrokeGroup(StrokeAnchor.Centered,new[]{new StrokeSpec(-(w+g)*.5,w,token,StrokePattern.Continuous),
+            new StrokeSpec((w+g)*.5,w,token,StrokePattern.Continuous)});
+        var mixed=new StrokeGroup(StrokeAnchor.Centered,new[]{new StrokeSpec(-(w+g)*.5,w,token,StrokePattern.Dashed(3.048,9.144),StrokeSide.Left),
+            new StrokeSpec((w+g)*.5,w,token,StrokePattern.Continuous,StrokeSide.Right)});
+        var widths=new[]{0.0,.02,.08,.1524,.2286,.5,3.3,4};
+        double worst=0;
+        foreach(double lw in widths)foreach(double rw in widths)
+        {
+            void Same((double From,double To) a,(double From,double To) b)
+            {
+                worst=Math.Max(worst,Math.Max(Math.Abs(a.From-b.From),Math.Abs(a.To-b.To)));
+                Assert(Math.Abs(a.From-b.From)<1e-12 && Math.Abs(a.To-b.To)<1e-12,$"M1 paridade lateral {lw}/{rw}: {a} ≠ {b}");
+            }
+            Same(single.Extent(0,lw,rw),LegacyStroke(w,0,0,0,lw,rw));
+            Same(dashed.Extent(0,lw,rw),LegacyStroke(w,0,0,0,lw,rw));
+            Same(pair.Extent(0,lw,rw),LegacyStroke(w,g,0,0,lw,rw));
+            Same(pair.Extent(1,lw,rw),LegacyStroke(w,g,0,1,lw,rw));
+            Same(mixed.Extent(0,lw,rw),LegacyStroke(w,g,0,0,lw,rw));
+            Same(mixed.Extent(1,lw,rw),LegacyStroke(w,g,0,1,lw,rw));
+            Same(single.WithAnchor(StrokeAnchor.InsideLeft).Extent(0,lw,rw),LegacyStroke(w,0,1,0,lw,rw));
+            Same(single.WithAnchor(StrokeAnchor.InsideRight).Extent(0,lw,rw),LegacyStroke(w,0,2,0,lw,rw));
+        }
+        // Grupo com padrões diferentes: cada traço mantém padrão, lado e posição próprios.
+        Assert(mixed.Strokes[0].Pattern.Kind==StrokePatternKind.Dashed && mixed.Strokes[1].Pattern.Kind==StrokePatternKind.Continuous &&
+            mixed.Strokes[0].Governs==StrokeSide.Left && mixed.Strokes[1].Governs==StrokeSide.Right &&
+            mixed.Extent(0,1,1).To<mixed.Extent(1,1,1).From,"M1 grupo misto com traços independentes");
+        Assert(!mixed.Equals(pair) && pair.Equals(new StrokeGroup(StrokeAnchor.Centered,pair.Strokes)) &&
+            StrokeGroup.Same(null,null) && !StrokeGroup.Same(pair,null),"M1 igualdade estrutural de grupos");
+        // Deslocamento e largura: um traço fora do centro mantém a própria largura.
+        var shifted=new StrokeGroup(StrokeAnchor.Centered,new[]{new StrokeSpec(.3,.1,token,StrokePattern.Continuous)});
+        var e=shifted.Extent(0,4,4);
+        Assert(Math.Abs(e.From-.25)<1e-12 && Math.Abs(e.To-.35)<1e-12,"M1 deslocamento e largura");
+        bool refused=false;
+        try{new StrokeSpec(0,0,token,StrokePattern.Continuous);}catch(ArgumentOutOfRangeException){refused=true;}
+        Assert(refused,"M1 traço de largura zero recusado");
+        refused=false;
+        try{StrokePattern.Dashed(0,9);}catch(ArgumentOutOfRangeException){refused=true;}
+        Assert(refused,"M1 tracejado sem traço recusado");
+        // O Domain só conhece tokens opacos: o pacote é quem nomeia as cores.
+        int groups=0;
+        foreach(var pair2 in catalog)
+        {
+            var bands=pair2.Value;
+            for(int i=0;i+1<bands.Length;i++)
+            {
+                var group=rules.Resolve(pair2.Key,BoundaryFacts.FromBands(bands[i],bands[i+1]));
+                if(group==null)continue;
+                groups++;
+                foreach(var stroke in group.Strokes)
+                    Assert(stroke.ColorToken.StartsWith("marking.") && stroke.Width>0,"M1 token e largura do pacote");
+            }
+        }
+        Console.WriteLine($"M1 · primitivas: paridade lateral com o modelo anterior em {widths.Length*widths.Length} pares de larguras (desvio máx. {worst:E1} m), grupo misto, âncoras, {groups} divisas do catálogo com token opaco");
+    }
+
+    // M4.3: arco individual e fase C1, trechos, invariâncias e convergência (referência ≤ 1 mm).
+    private static void CheckStrokePhases(string root,Dictionary<string,Band[]> catalog)
+    {
+        var resolver=(SemanticMarkingResolver)MarkingResolvers.Load(Path.Combine(root,"packs"),"usa",catalog).Resolver;
+        var legacy=new MarkingResolver(MarkingCatalog.Load(Path.Combine(root,"packs","usa","markings.json")));
+        Alignment PathOf(string id,Point a,Point c,Point b){Assert(Alignment.TryCreate(a,c,b,catalog[id].Sum(z=>z.width),out var path,out var why),why);return path;}
+        void Add(Sketchbook book,string id,Point a,Point c,Point b)=>Assert(book.Commit(book.Propose(id,PathOf(id,a,c,b),out var e)),id+" "+e);
+        void Straight(Sketchbook book,string id,double x0,double z0,double x1,double z1)=>Add(book,id,new Point(x0,z0),new Point((x0+x1)*.5,(z0+z1)*.5),new Point(x1,z1));
+        // Traços de toda a rede, como o cliente monta (sem travessias nos cenários usados aqui).
+        List<ResolvedStroke> Network(Sketchbook book,MarkingChains marks,bool useLegacy=false)
+        {
+            var layout=book.Layout;var list=new List<ResolvedStroke>();
+            for(int r=0;r<book.Count;r++)
+            {
+                var road=book[r];var bands=catalog[road.ProfileId];
+                var rows=new List<(Point left,Point right,double distance)>();layout.Sections(road,rows);
+                Assert(RoadSection.TryCreate(bands,road.Path.Width,out var section,out _),"seção");
+                var groups=new List<(int k,StrokeGroup g,BoundaryRef t)>();
+                if(useLegacy){var res=legacy.ResolveRoad(road,bands);for(int k=1;k<bands.Length;k++)if(res[k]!=null)groups.Add((k,res[k].Group,res[k].Target));}
+                else{var res=resolver.ResolveRoad(road,bands);for(int k=1;k<bands.Length;k++)foreach(var m in res[k].Where(x=>x.State==MarkingState.Drawn))groups.Add((k,m.Group,m.Target));}
+                foreach(var (k,g,t) in groups)list.AddRange(StrokeBuilder.OnRoad(road.Path,section,k,g,t,rows,0,rows.Count-1,d=>marks.Coordinate(road,d),marks.Boundaries));
+            }
+            foreach(var pair in layout.Nodes)
+            {
+                var patch=pair.Value[0].Patch;
+                if(patch==null || !patch.IsTransition)continue;
+                var ra=book.Road(patch.RoadA);var rb=book.Road(patch.RoadB);
+                for(int k=1;k<patch.Strips.Count;k++)
+                {
+                    StrokeGroup keyA,keyB;
+                    if(useLegacy){var t=legacy.ResolveTransition(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);keyA=t.SideA[k]?.Group;keyB=t.SideB[k]?.Group;}
+                    else{var t=resolver.ResolveTransition(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);
+                        keyA=t.SideA[k].FirstOrDefault(x=>x.State==MarkingState.Drawn)?.Group;keyB=t.SideB[k].FirstOrDefault(x=>x.State==MarkingState.Drawn)?.Group;}
+                    if(keyA==null && keyB==null)continue;
+                    list.AddRange(StrokeBuilder.OnTransition(patch,k,keyA,keyB,BoundaryRef.OnTransition(pair.Key,k),
+                        row=>marks.Coordinate(row.RoadId==patch.RoadA?ra:rb,row.Station),marks.Boundaries));
+                }
+            }
+            return list;
+        }
+        // ---- Referência fina, independente: geometria real do traço em qualquer estaca ----
+        Point Mid(ResolvedStroke st,int i)=>(st.Left[i]+st.Right[i])*.5;
+        Func<double,Point> RoadCurve(Sketchbook book,ResolvedStroke st)
+        {
+            var road=book.Road(st.Boundary.Owner);
+            var r0=JunctionLayout.Section(road.Path,st.Stations[0]);var across=r0.right-r0.left;
+            double f=(Mid(st,0)-r0.left).Dot(across)/across.Dot(across);
+            return station=>{var r=JunctionLayout.Section(road.Path,station);return r.left+(r.right-r.left)*f;};
+        }
+        // Reprodução independente de ProfileTransition.Row para um parâmetro τ ∈ [−meia, +meia]
+        // (τ < 0 no lado A, τ > 0 no lado B, 0 no nó).
+        Func<double,Point> TransitionCurve(Sketchbook book,ResolvedStroke st,out Func<long,double,double> tauOf)
+        {
+            long node=st.Boundary.Owner;var arms=book.Layout.ArmsAt(node);
+            var patch=arms[0].Patch;var a=arms.Single(x=>x.Road.Id==patch.RoadA);var b=arms.Single(x=>x.Road.Id==patch.RoadB);
+            var ba=catalog[a.Road.ProfileId];var bb=catalog[b.Road.ProfileId];double half=a.Trim;
+            double wa=a.Road.Path.Width,wb=b.Road.Path.Width;int k=st.Boundary.Ordinal;var group=st.Group;int index=st.StrokeIndex;
+            tauOf=(roadId,station)=>{var arm=roadId==a.Road.Id?a:b;double d=arm.Start?station:arm.Road.Path.Length-station;return arm==a?-d:d;};
+            return tau=>
+            {
+                var arm=tau<=0?a:b;double d=Math.Abs(tau);var path=arm.Road.Path;
+                double station=arm.Start?d:path.Length-d;double t=path.ParameterAtDistance(station);
+                var axis=path.At(t);var normal=path.TangentAt(t).Left*((arm==a?arm.Start:!arm.Start)?-1:1);
+                double u=.5+(arm==a?-1:1)*d/(2*half);double mix=u*u*(3-2*u);
+                double offset=wa*.5*(1-mix)+wb*.5*mix;
+                var e=new Point[patch.Strips.Count+1];e[0]=axis+normal*offset;
+                for(int i=0;i<patch.Strips.Count;i++)
+                {
+                    var sp=patch.Strips[i];
+                    double w1=sp.BandA>=0?ba[sp.BandA].width:0,w2=sp.BandB>=0?bb[sp.BandB].width:0;
+                    offset-=w1*(1-mix)+w2*mix;e[i+1]=axis+normal*offset;
+                }
+                var across=e[e.Length-1]-e[0];var unit=across*(1/across.Length);
+                var ext=group.Extent(index,(e[k]-e[k-1]).Length,(e[k+1]-e[k]).Length);
+                return e[k]+unit*((ext.From+ext.To)*.5);
+            };
+        }
+        const double Step=.02; // 2 cm: flecha ≤ ℓ²/(8R) ≪ 1 mm para os raios dos cenários
+        double worstSagitta=0,worstSelf=0;
+        double Arc(Func<double,Point> curve,double from,double to,double step,bool measure)
+        {
+            int n=Math.Max(1,(int)Math.Ceiling(Math.Abs(to-from)/step));double sum=0;var prev=curve(from);
+            for(int i=1;i<=n;i++)
+            {
+                var p=curve(from+(to-from)*i/n);sum+=(p-prev).Length;
+                if(measure)
+                {
+                    // Flecha da corda: distância do ponto médio da curva ao ponto médio da corda.
+                    var mid=curve(from+(to-from)*(i-.5)/n);
+                    worstSagitta=Math.Max(worstSagitta,(mid-(prev+p)*.5).Length);
+                }
+                prev=p;
+            }
+            return sum;
+        }
+        double FineArc(Func<double,Point> curve,double from,double to)
+        {
+            double coarse=Arc(curve,from,to,Step,true),fine=Arc(curve,from,to,Step*.5,false);
+            worstSelf=Math.Max(worstSelf,Math.Abs(coarse-fine));
+            return fine;
+        }
+        double worstDash=0,worstAccumulated=0;int dashes=0,gaps=0,referenceSamples=0;
+        void Converge(Sketchbook book,StrokePhases.Result result,string scenario)
+        {
+            foreach(var trecho in result.Trechos)
+            {
+                var pattern=trecho.Parts[0].Spec.Pattern;
+                // Amostras orientadas do trecho: fase calculada (Φ) e arco verdadeiro de referência (A).
+                var phi=new List<double>();var arc=new List<double>();double A=0;Point? previous=null;
+                foreach(var st in trecho.Parts)
+                {
+                    bool reversed=st.Coordinates[st.Count-1]<st.Coordinates[0];
+                    Func<double,Point> curve;Func<long,double,double> tauOf=(r,x)=>x;
+                    if(st.Boundary.Transition)curve=TransitionCurve(book,st,out tauOf);else curve=RoadCurve(book,st);
+                    var phases=result.Of(st);
+                    for(int j=0;j<st.Count;j++)
+                    {
+                        int i=reversed?st.Count-1-j:j;
+                        double param=st.Boundary.Transition?tauOf(st.Roads[i],st.Stations[i]):st.Stations[i];
+                        var exact=curve(param);
+                        Assert((exact-Mid(st,i)).Length<1e-6,$"M4.3 referência reproduz a amostra ({scenario}): {(exact-Mid(st,i)).Length}");
+                        referenceSamples++;
+                        if(previous.HasValue)
+                        {
+                            if(j==0)A+=(Mid(st,i)-previous.Value).Length; // emenda entre peças: mesmo ponto
+                            else
+                            {
+                                int ip=reversed?i+1:i-1;
+                                double p0=st.Boundary.Transition?tauOf(st.Roads[ip],st.Stations[ip]):st.Stations[ip];
+                                A+=FineArc(curve,p0,param);
+                            }
+                        }
+                        phi.Add(phases[i]);arc.Add(A);previous=Mid(st,i);
+                    }
+                }
+                double accumulated=Math.Abs((phi[phi.Count-1]-phi[0])-arc[arc.Count-1]);
+                worstAccumulated=Math.Max(worstAccumulated,accumulated);
+                if(pattern.Kind!=StrokePatternKind.Dashed)continue;
+                double P=pattern.Period,g=pattern.Segment,h=pattern.Gap;
+                double TruePosition(double target)
+                {
+                    for(int j=0;j+1<phi.Count;j++)
+                        if(phi[j]<=target && target<=phi[j+1] && phi[j+1]>phi[j])
+                            return arc[j]+(target-phi[j])/(phi[j+1]-phi[j])*(arc[j+1]-arc[j]);
+                    return double.NaN;
+                }
+                double startPhase=phi[0],endPhase=phi[phi.Count-1];
+                for(double m=Math.Ceiling(startPhase/P);m*P+P<=endPhase;m++)
+                {
+                    double a0=TruePosition(m*P),a1=TruePosition(m*P+g),a2=TruePosition((m+1)*P);
+                    if(double.IsNaN(a0)||double.IsNaN(a1)||double.IsNaN(a2))continue;
+                    double dashError=Math.Abs((a1-a0)-g),gapError=Math.Abs((a2-a1)-h);
+                    worstDash=Math.Max(worstDash,Math.Max(dashError,gapError));
+                    Assert(dashError<=.01 && gapError<=.01,$"M4.3 traço/vão fora de ±1 cm ({scenario}): {dashError:F4} / {gapError:F4}");
+                    dashes++;gaps++;
+                }
+            }
+        }
+        // Verificações gerais de um resultado: continuidade nas emendas e semente no nascimento.
+        int seams=0;
+        void Continuity(StrokePhases.Result result)
+        {
+            foreach(var trecho in result.Trechos)
+            {
+                double? last=null;
+                foreach(var st in trecho.Parts)
+                {
+                    bool reversed=st.Coordinates[st.Count-1]<st.Coordinates[0];
+                    var ph=result.Of(st);
+                    double first=reversed?ph[st.Count-1]:ph[0],end=reversed?ph[0]:ph[st.Count-1];
+                    if(last.HasValue){Assert(Math.Abs(first-last.Value)<1e-6,"M4.3 fase contínua na emenda");seams++;}
+                    last=end;
+                }
+                var head=trecho.Parts[0];bool rev=head.Coordinates[head.Count-1]<head.Coordinates[0];
+                Assert(Math.Abs(result.Of(head)[rev?head.Count-1:0]-trecho.Seed)<1e-12 &&
+                    Math.Abs(trecho.Seed-(rev?head.Coordinates[head.Count-1]:head.Coordinates[0]))<1e-12,"M4.3 semente = coordenada do eixo no nascimento");
+            }
+        }
+        (StrokePhases.Result result,List<ResolvedStroke> strokes) Phases(Sketchbook book,bool useLegacy=false)
+        {
+            var marks=MarkingChains.Build(book.Layout);var strokes=Network(book,marks,useLegacy);
+            return (StrokePhases.Compute(strokes,marks.Boundaries),strokes);
+        }
+        // 1. Laboratório: seis trechos, três transições, curva da arterial e transição em curva.
+        var lab=new Sketchbook(catalog);
+        Straight(lab,"local-mao-dupla",-120,48,0,48);Straight(lab,"avenida-canteiro",0,48,120,48);
+        Straight(lab,"four-lane-arterial",-120,0,0,0);Straight(lab,"avenida-canteiro",0,0,120,0);
+        Straight(lab,"bike-collector",-120,-48,0,-48);Add(lab,"local-mao-dupla",new Point(0,-48),new Point(60,-48),new Point(120,-32));
+        Add(lab,"four-lane-arterial",new Point(200,0),new Point(280,80),new Point(360,0));
+        Add(lab,"one-way-collector",new Point(400,100),new Point(460,160),new Point(520,100));
+        Add(lab,"one-way-arterial",new Point(520,100),new Point(580,40),new Point(640,100));
+        Straight(lab,"tree-lined-local",1000,0,1120,0);Straight(lab,"grand-boulevard",1120,0,1240,0);
+        var labPhases=Phases(lab);
+        Continuity(labPhases.result);Converge(lab,labPhases.result,"laboratório");
+        // Dois modos: mesmos traços e mesmas fases.
+        var legacyPhases=Phases(lab,true);
+        Assert(legacyPhases.strokes.Count==labPhases.strokes.Count,"M4.3 dois modos: mesmo número de traços");
+        for(int i=0;i<labPhases.strokes.Count;i++)
+        {
+            var x=labPhases.strokes[i];var y=legacyPhases.strokes[i];
+            Assert(x.Group.Equals(y.Group) && labPhases.result.Of(x).SequenceEqual(legacyPhases.result.Of(y)),"M4.3 dois modos: mesmas fases");
+        }
+        // 2. Curva de 90° e curva em S: defasagem entre as linhas de faixa paralelas = |Δd|·|Δθ|.
+        double Drift(Sketchbook book)
+        {
+            var (result,strokes)=Phases(book);
+            var lanes=result.Trechos.Where(t=>t.Parts[0].Spec.Pattern.Kind==StrokePatternKind.Dashed).ToList();
+            Assert(lanes.Count==2,"M4.3 duas linhas de faixa tracejadas");
+            double EndPhase(StrokePhases.Trecho t){var st=t.Parts[t.Parts.Count-1];var ph=result.Of(st);bool rev=st.Coordinates[st.Count-1]<st.Coordinates[0];return rev?ph[0]:ph[st.Count-1];}
+            Assert(Math.Abs(lanes[0].Seed-lanes[1].Seed)<1e-9,"M4.3 linhas paralelas nascidas juntas");
+            return Math.Abs(EndPhase(lanes[0])-EndPhase(lanes[1]));
+        }
+        var turn=new Sketchbook(catalog);Add(turn,"four-lane-arterial",new Point(0,0),new Point(150,0),new Point(150,150));
+        var arterial=catalog["four-lane-arterial"];double laneA=arterial.Take(3).Sum(b=>b.width),laneB=arterial.Take(5).Sum(b=>b.width);
+        double expected=Math.Abs(laneB-laneA)*Math.PI/2,driftTurn=Drift(turn);
+        Assert(Math.Abs(driftTurn-expected)<=.02,$"M4.3 curva de 90°: defasagem {driftTurn:F4} m × prevista {expected:F4} m");
+        var sCurve=new Sketchbook(catalog);
+        Add(sCurve,"four-lane-arterial",new Point(0,0),new Point(80,0),new Point(120,40));
+        Add(sCurve,"four-lane-arterial",new Point(120,40),new Point(160,80),new Point(240,80));
+        double driftS=Drift(sCurve);
+        Assert(driftS<=.02,$"M4.3 curva em S: defasagem volta a ≈ 0 ({driftS:F4} m)");
+        Converge(turn,Phases(turn).result,"curva de 90°");Converge(sCurve,Phases(sCurve).result,"curva em S");
+        // 3. Desaparecimento e reaparecimento: a dupla central some no canteiro e volta como trecho novo.
+        var again=new Sketchbook(catalog);
+        Straight(again,"four-lane-arterial",0,0,150,0);Straight(again,"avenida-canteiro",150,0,300,0);Straight(again,"four-lane-arterial",300,0,450,0);
+        var (againResult,_)=Phases(again);Continuity(againResult);
+        var doubles=againResult.Trechos.Where(t=>t.Parts[0].Group.Strokes.Count==2 && t.Parts[0].Spec.Pattern.Kind==StrokePatternKind.Continuous && t.Parts[0].Group.Anchor==StrokeAnchor.Centered && t.Parts[0].StrokeIndex==0).ToList();
+        Assert(doubles.Count==2,"M4.3 dupla central em dois trechos (some no canteiro e reaparece): "+doubles.Count);
+        Assert(doubles.All(t=>!t.Closed) && doubles[0].Seed!=doubles[1].Seed,"M4.3 o trecho que reaparece tem semente própria");
+        // 4. Invariâncias: inversão do eixo, Undo/Redo e reabertura do UWR1 dão a mesma fase no mesmo ponto.
+        Dictionary<string,double> ByPoint((StrokePhases.Result result,List<ResolvedStroke> strokes) x)
+        {
+            var map=new Dictionary<string,double>();
+            foreach(var st in x.strokes)
+            {
+                if(!x.result.Has(st))continue;var ph=x.result.Of(st);
+                for(int i=0;i<st.Count;i++)map[$"{st.Group.GetHashCode()}:{st.StrokeIndex}:{Math.Round(Mid(st,i).X,6)}:{Math.Round(Mid(st,i).Z,6)}"]=ph[i];
+            }
+            return map;
+        }
+        bool SamePhases(Dictionary<string,double> p,Dictionary<string,double> q)=>p.Count==q.Count && p.All(kv=>q.TryGetValue(kv.Key,out var v) && Math.Abs(v-kv.Value)<1e-6);
+        var inv=new Sketchbook(catalog);
+        Straight(inv,"local-mao-dupla",0,0,150,0);Straight(inv,"four-lane-arterial",150,0,300,0);Add(inv,"four-lane-arterial",new Point(300,0),new Point(380,0),new Point(420,60));
+        var basePhases=ByPoint(Phases(inv));
+        long toReverse=inv[1].Id;
+        Assert(inv.Commit(inv.Reverse(toReverse,out var rw)),"inversão "+rw);
+        // A tesselação adaptativa do eixo invertido pode criar estacas novas. Exige-se: todo ponto da rede
+        // original existe com a mesma fase, e cada amostra nova tem a fase do ponto correspondente na
+        // polilinha original (arco a partir da amostra anterior, com erro de corda).
+        var reversedPhases=Phases(inv);var afterMap=ByPoint(reversedPhases);
+        Assert(basePhases.All(kv=>afterMap.TryGetValue(kv.Key,out var v) && Math.Abs(v-kv.Value)<1e-6),"M4.3 inversão do eixo: mesma fase em todos os pontos originais");
+        int extraSamples=afterMap.Count-basePhases.Count;
+        foreach(var st in reversedPhases.strokes)
+        {
+            if(!reversedPhases.result.Has(st))continue;var ph=reversedPhases.result.Of(st);
+            for(int i=1;i<st.Count;i++)
+            {
+                // Entre duas amostras quaisquer do traço invertido, a diferença de fase é o arco da polilinha.
+                Assert(Math.Abs(Math.Abs(ph[i]-ph[i-1])-(Mid(st,i)-Mid(st,i-1)).Length)<1e-9,"M4.3 fase = arco da polilinha no traço invertido");
+            }
+        }
+        inv.Undo();Assert(SamePhases(basePhases,ByPoint(Phases(inv))),"M4.3 Undo");
+        // Redo volta ao estado invertido: mesmas fases do estado invertido; a reabertura reproduz esse estado.
+        inv.Redo();Assert(SamePhases(afterMap,ByPoint(Phases(inv))),"M4.3 Redo");
+        Assert(SamePhases(afterMap,ByPoint(Phases(Sketchbook.Open(inv.Save(),catalog)))),"M4.3 reabertura do UWR1");
+        // 5. Anel fechado: um trecho fechado por traço, uma única emenda na origem, invariante à inversão.
+        Sketchbook Ring(bool reverseFirst)
+        {
+            var ring=new Sketchbook(catalog);double R=150;
+            var pts=new[]{new Point(R,0),new Point(0,R),new Point(-R,0),new Point(0,-R)};
+            var ctl=new[]{new Point(R,R),new Point(-R,R),new Point(-R,-R),new Point(R,-R)};
+            for(int i=0;i<4;i++)Add(ring,"four-lane-arterial",pts[i],ctl[i],pts[(i+1)%4]);
+            if(reverseFirst){long lowest=Enumerable.Range(0,ring.Count).Select(i=>ring[i].Id).Min();Assert(ring.Commit(ring.Reverse(lowest,out var e2)),"inversão no anel "+e2);}
+            return ring;
+        }
+        var ringA=Phases(Ring(false));var ringB=Phases(Ring(true));
+        Assert(ringA.result.Trechos.Count>0 && ringA.result.Trechos.All(t=>t.Closed) && ringB.result.Trechos.All(t=>t.Closed) &&
+            ringB.result.Trechos.Count==ringA.result.Trechos.Count,"M4.3 anel: trechos fechados, também com a via de menor ID invertida");
+        Continuity(ringA.result);
+        var ringMapA=ByPoint(ringA);var ringMapB=ByPoint(ringB);
+        int ringCommon=ringMapA.Keys.Count(k=>ringMapB.ContainsKey(k));
+        double ringWorst=ringMapA.Where(kv=>ringMapB.ContainsKey(kv.Key)).Select(kv=>Math.Abs(ringMapB[kv.Key]-kv.Value)).DefaultIfEmpty(0).Max();
+        Assert(ringCommon>0 && ringWorst<1e-6,$"M4.3 anel: mesma fase nos pontos comuns após inverter a via de menor ID ({ringCommon}/{ringMapA.Count}, maior diferença {ringWorst})");
+        foreach(var st in ringB.strokes)
+        {
+            if(!ringB.result.Has(st))continue;var ph=ringB.result.Of(st);
+            for(int i=1;i<st.Count;i++)Assert(Math.Abs(Math.Abs(ph[i]-ph[i-1])-(Mid(st,i)-Mid(st,i-1)).Length)<1e-9,"M4.3 anel invertido: fase = arco");
+        }
+        Converge(Ring(false),ringA.result,"anel");
+        Console.WriteLine($"M4.3 · arco e fase C1: {labPhases.result.Trechos.Count} trechos no laboratório (inversão com {extraSamples} amostras novas de tesselação, fase igual nos pontos originais), {seams} emendas contínuas, semente no nascimento; dois modos com as mesmas fases; defasagem na curva de 90° {driftTurn:F3} m (prevista {expected:F3} m) e na curva em S {driftS:F3} m; anel: {ringCommon}/{ringMapA.Count} pontos comuns com a mesma fase após a inversão; dupla central que some e reaparece em 2 trechos com sementes próprias; inversão, Undo/Redo, reabertura e anel invariantes; convergência: {dashes} traços e {gaps} vãos dentro de ±1 cm (pior {worstDash*1000:F2} mm), maior erro acumulado {worstAccumulated*1000:F2} mm, {referenceSamples} amostras conferidas; referência fina com flecha máxima medida {worstSagitta*1000:F4} mm e autoconvergência (passo 1 cm × 2 cm) {worstSelf*1000:F4} mm");
+        Assert(worstSagitta<=.001,"M4.3 referência com flecha ≤ 1 mm");
+        Assert(worstSelf<=.0001,"M4.3 referência convergida");
+    }
+
+    // M4.2: ResolvedStroke. Geometria igual à fórmula anterior, coordenada do eixo, emendas e ligações.
+    private static void CheckResolvedStrokes(string root,Dictionary<string,Band[]> catalog)
+    {
+        var resolver=(SemanticMarkingResolver)MarkingResolvers.Load(Path.Combine(root,"packs"),"usa",catalog).Resolver;
+        int roadStrokes=0,samples=0;
+        // 1. Vias em curva: bordas do traço = borda esquerda + (direita − esquerda)·(x + extent/W), como antes.
+        foreach(var entry in catalog)
+        {
+            var book=new Sketchbook(catalog);var bands=entry.Value;double width=bands.Sum(b=>b.width);
+            Assert(Alignment.TryCreate(new Point(0,0),new Point(80,60),new Point(160,0),width,out var path,out var why),why);
+            Assert(book.Commit(book.Propose(entry.Key,path,out why)),why);
+            var road=book[0];var layout=book.Layout;var marks=MarkingChains.Build(layout);
+            var rows=new List<(Point left,Point right,double distance)>();layout.Sections(road,rows);
+            Assert(RoadSection.TryCreate(bands,road.Path.Width,out var section,out _),"seção");
+            var results=resolver.ResolveRoad(road,bands);
+            for(int k=1;k<bands.Length;k++)
+                foreach(var r in results[k].Where(x=>x.State==MarkingState.Drawn))
+                {
+                    var strokes=StrokeBuilder.OnRoad(road.Path,section,k,r.Group,r.Target,rows,0,rows.Count-1,d=>marks.Coordinate(road,d),marks.Boundaries);
+                    Assert(strokes.Count==r.Group.Strokes.Count,"M4.2 um ResolvedStroke por traço do grupo");
+                    double x=bands.Take(k).Sum(b=>b.width)/road.Path.Width;
+                    foreach(var stroke in strokes)
+                    {
+                        var e=r.Group.Extent(stroke.StrokeIndex,bands[k-1].width,bands[k].width);
+                        Assert(stroke.Boundary.Equals(r.Target) && stroke.Spec.Equals(r.Group.Strokes[stroke.StrokeIndex]) && stroke.Count==rows.Count,"M4.2 identidade e especificação do traço");
+                        for(int i=0;i<rows.Count;i++)
+                        {
+                            var across=rows[i].right-rows[i].left;
+                            var a=rows[i].left+across*(x+e.From/road.Path.Width);var b=rows[i].left+across*(x+e.To/road.Path.Width);
+                            Assert((stroke.Left[i]-a).Length<1e-12 && (stroke.Right[i]-b).Length<1e-12 && !stroke.Degenerate[i],"M4.2 geometria do traço igual à anterior");
+                            Assert(stroke.Coordinates[i]==marks.Coordinate(road,rows[i].distance) && stroke.Heights[i]==road.Path.HeightAt(rows[i].distance),"M4.2 coordenada do eixo e altura");
+                            samples++;
+                        }
+                        roadStrokes++;
+                    }
+                }
+        }
+        // 2. Transições: o traço da transição começa onde o da via A termina quando o grupo é o mesmo;
+        // ligações geométricas registradas, sem presumir continuidade quando o grupo muda.
+        int seams=0,runs=0,branches=0;
+        foreach(var (a,b) in new[]{("local-mao-dupla","avenida-canteiro"),("avenida-canteiro","local-mao-dupla"),
+            ("four-lane-arterial","avenida-canteiro"),("tree-lined-local","grand-boulevard")})
+        {
+            var book=new Sketchbook(catalog);
+            foreach(var (id,x0,x1) in new[]{(a,0.0,150.0),(b,150.0,300.0)})
+            {
+                Assert(Alignment.TryCreate(new Point(x0,0),new Point((x0+x1)*.5,0),new Point(x1,0),catalog[id].Sum(z=>z.width),out var path,out var e),e);
+                Assert(book.Commit(book.Propose(id,path,out e)),id+" "+e);
+            }
+            var layout=book.Layout;var marks=MarkingChains.Build(layout);var chains=marks.Boundaries;
+            foreach(var pair in layout.Nodes)
+            {
+                var patch=pair.Value[0].Patch;
+                if(patch==null || !patch.IsTransition)continue;
+                var ra=book.Road(patch.RoadA);var rb=book.Road(patch.RoadB);
+                var t=resolver.ResolveTransition(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);
+                var rowsA=new List<(Point left,Point right,double distance)>();layout.Sections(ra,rowsA);
+                Assert(RoadSection.TryCreate(catalog[ra.ProfileId],ra.Path.Width,out var sectionA,out _),"seção A");
+                var roadResults=resolver.ResolveRoad(ra,catalog[ra.ProfileId]);
+                for(int k=1;k<patch.Strips.Count;k++)
+                {
+                    var keyA=t.SideA[k].FirstOrDefault(r=>r.State==MarkingState.Drawn)?.Group;
+                    var keyB=t.SideB[k].FirstOrDefault(r=>r.State==MarkingState.Drawn)?.Group;
+                    if(keyA==null && keyB==null)continue;
+                    var target=BoundaryRef.OnTransition(pair.Key,k);
+                    var strokes=StrokeBuilder.OnTransition(patch,k,keyA,keyB,target,row=>marks.Coordinate(row.RoadId==patch.RoadA?ra:rb,row.Station),chains);
+                    runs+=strokes.Count;
+                    var roadSide=chains.Previous(target).Concat(chains.Next(target)).Single(x=>!x.Transition && x.Owner==ra.Id);
+                    foreach(var stroke in strokes)Assert(stroke.Boundary.Equals(target) && stroke.Linked.Contains(roadSide),"M4.2 ligação geométrica registrada no traço");
+                    if(chains.Next(roadSide).Concat(chains.Previous(roadSide)).Count(x=>x.Transition)>1)branches++;
+                    // Emenda com a via A: só quando a via desenha a mesma divisa com o mesmo grupo.
+                    int kRoad=ra.StartId<ra.EndId?roadSide.Ordinal:catalog[ra.ProfileId].Length-roadSide.Ordinal;
+                    var roadDrawn=kRoad>0 && kRoad<catalog[ra.ProfileId].Length?roadResults[kRoad].FirstOrDefault(r=>r.State==MarkingState.Drawn):null;
+                    if(roadDrawn==null || keyA==null || !roadDrawn.Group.Equals(keyA))continue;
+                    var roadStrokes2=StrokeBuilder.OnRoad(ra.Path,sectionA,kRoad,roadDrawn.Group,roadDrawn.Target,rowsA,0,rowsA.Count-1,d=>marks.Coordinate(ra,d),chains);
+                    foreach(var stroke in strokes.Where(s=>!s.Degenerate[0]))
+                    {
+                        var match=roadStrokes2.Single(s=>s.StrokeIndex==stroke.StrokeIndex);
+                        // A via A termina na estaca do recorte: a ponta da via que encosta no nó.
+                        int end=ra.EndId==pair.Key?match.Count-1:0;
+                        double gap=Math.Min((match.Left[end]-stroke.Left[0]).Length,(match.Right[end]-stroke.Left[0]).Length);
+                        double coordinateGap=Math.Abs(match.Coordinates[end]-stroke.Coordinates[0]);
+                        Assert((match.Left[end]-stroke.Left[0]).Length<1e-6 || (match.Left[end]-stroke.Right[0]).Length<1e-6,$"M4.2 emenda via → transição {a} → {b} borda {k}");
+                        Assert(coordinateGap<1e-9,"M4.2 coordenada contínua na emenda");
+                        seams++;
+                    }
+                }
+            }
+        }
+        Assert(branches>0,"M4.2 ramificação presente nos cenários (canteiro que nasce)");
+        Console.WriteLine($"M4.2 · ResolvedStroke: {roadStrokes} traços de via ({samples} amostras) iguais à fórmula anterior com a coordenada do eixo; {runs} traços de transição; {seams} emendas via → transição contínuas em posição e coordenada; {branches} divisas com ligação ramificada tratadas como relação geométrica");
+    }
+
+    // M4.1: cadeias de divisa e sentido canônico dos anéis.
+    private static void CheckBoundaryChains(Dictionary<string,Band[]> catalog)
+    {
+        // Posição no mundo de uma divisa de via (índice k no referencial do eixo) numa estaca.
+        Point WorldOf(PhysicalRoad road,int k,double station)
+        {
+            var bands=catalog[road.ProfileId];double offset=0;for(int j=0;j<k;j++)offset+=bands[j].width;
+            var row=JunctionLayout.Section(road.Path,station);
+            return row.left+(row.right-row.left)*(offset/road.Path.Width);
+        }
+        int LocalIndex(PhysicalRoad road,BoundaryRef b)=>road.StartId<road.EndId?b.Ordinal:catalog[road.ProfileId].Length-b.Ordinal;
+        Alignment Path(string id,Point a,Point c,Point b)
+        {
+            Assert(Alignment.TryCreate(a,c,b,catalog[id].Sum(z=>z.width),out var path,out var why),why);return path;
+        }
+        void Add(Sketchbook book,string id,double x0,double z0,double x1,double z1)=>
+            Assert(book.Commit(book.Propose(id,Path(id,new Point(x0,z0),new Point((x0+x1)*.5,(z0+z1)*.5),new Point(x1,z1)),out var e)),id+" "+e);
+        // 1. Transições: cada borda da transição liga a divisa certa de cada via, na emenda geométrica.
+        int transitionLinks=0;double worst=0;
+        foreach(var (a,b) in new[]{("local-mao-dupla","avenida-canteiro"),("avenida-canteiro","local-mao-dupla"),
+            ("local-mao-dupla","bike-collector"),("four-lane-arterial","avenida-canteiro"),
+            ("one-way-collector","one-way-arterial"),("tree-lined-local","grand-boulevard")})
+            foreach(bool flip in new[]{false,true})
+            {
+                var book=new Sketchbook(catalog);
+                if(!flip){Add(book,a,0,0,150,0);Add(book,b,150,0,300,0);}
+                else{Add(book,a,150,0,0,0);Add(book,b,300,0,150,0);} // eixos desenhados no sentido oposto
+                var chains=MarkingChains.Build(book.Layout).Boundaries;
+                foreach(var pair in book.Layout.Nodes)
+                {
+                    var patch=pair.Value[0].Patch;
+                    if(patch==null || !patch.IsTransition)continue;
+                    var rows=patch.Rows;var first=rows[0];var lastRow=rows[rows.Count-1];
+                    var ra=book.Road(patch.RoadA);var rb=book.Road(patch.RoadB);
+                    for(int t=0;t<=patch.Strips.Count;t++)
+                    {
+                        var middle=BoundaryRef.OnTransition(pair.Key,t);
+                        var around=chains.Previous(middle).Concat(chains.Next(middle)).ToList();
+                        Assert(around.Count==2,$"M4.1 borda {t} da transição {a} → {b} ligada às duas vias");
+                        var onA=around.Single(r=>!r.Transition && r.Owner==ra.Id);var onB=around.Single(r=>!r.Transition && r.Owner==rb.Id);
+                        double da=(first.Edges[t]-WorldOf(ra,LocalIndex(ra,onA),first.Station)).Length;
+                        double db=(lastRow.Edges[t]-WorldOf(rb,LocalIndex(rb,onB),lastRow.Station)).Length;
+                        worst=Math.Max(worst,Math.Max(da,db));
+                        Assert(da<1e-6 && db<1e-6,$"M4.1 emenda geométrica {a} → {b} borda {t} (eixos {(flip?"invertidos":"diretos")}): {da} / {db}");
+                        transitionLinks++;
+                    }
+                }
+            }
+        // 2. Nó em linha sem transição (divisão de uma via): divisa c liga a divisa c, no mesmo ponto.
+        var line=new Sketchbook(catalog);Add(line,"avenida-canteiro",0,0,300,0);
+        Assert(line.Commit(line.Split(line[0].Id,new Point(120,0),out var splitWhy)),"divisão "+splitWhy);
+        var lineChains=MarkingChains.Build(line.Layout).Boundaries;
+        var r0=line[0];var r1=line[1];int n=catalog["avenida-canteiro"].Length;int inline=0;
+        for(int k=0;k<=n;k++)
+        {
+            var from=BoundaryRef.OnRoad(r0,k,n);
+            var to=lineChains.Next(from).Concat(lineChains.Previous(from)).Single(x=>x.Owner==r1.Id);
+            double station0=r0.EndId==r1.StartId||r0.EndId==r1.EndId?r0.Path.Length:0;
+            double station1=r1.StartId==r0.EndId||r1.StartId==r0.StartId?0:r1.Path.Length;
+            Assert((WorldOf(r0,LocalIndex(r0,from),station0)-WorldOf(r1,LocalIndex(r1,to),station1)).Length<1e-6,"M4.1 nó em linha: mesma divisa física");
+            inline++;
+        }
+        // 3. Invariâncias: o conjunto de ligações (identidades) é o mesmo após reconstrução, inversão de
+        // uma via simétrica, Undo/Redo e reabertura do UWR1.
+        HashSet<string> LinkSet(Sketchbook book)=>new HashSet<string>(MarkingChains.Build(book.Layout).Boundaries.Links.Select(l=>l.From+"→"+l.To));
+        var city=new Sketchbook(catalog);
+        Add(city,"local-mao-dupla",0,0,150,0);Add(city,"avenida-canteiro",150,0,300,0);
+        Add(city,"local-mao-dupla",300,0,450,0);
+        var before=LinkSet(city);
+        Assert(before.SetEquals(LinkSet(city)),"M4.1 reconstrução determinista");
+        long local=city[0].Id;
+        Assert(city.Commit(city.Reverse(local,out var revWhy)),"inversão "+revWhy);
+        Assert(LinkSet(city).SetEquals(before),"M4.1 inversão do eixo: mesmas ligações e mesmo sentido");
+        city.Undo();Assert(LinkSet(city).SetEquals(before),"M4.1 Undo");
+        city.Redo();Assert(LinkSet(city).SetEquals(before),"M4.1 Redo");
+        Assert(LinkSet(Sketchbook.Open(city.Save(),catalog)).SetEquals(before),"M4.1 reabertura do UWR1");
+        // 4. Anel fechado de quatro arcos em linha: sentido canônico e uma única origem, invariantes à inversão.
+        Sketchbook Ring(bool reverseFirst)
+        {
+            var ring=new Sketchbook(catalog);double R=120;
+            var pts=new[]{new Point(R,0),new Point(0,R),new Point(-R,0),new Point(0,-R)};
+            var ctl=new[]{new Point(R,R),new Point(-R,R),new Point(-R,-R),new Point(R,-R)};
+            for(int i=0;i<4;i++)
+            {
+                var path=Path("local-mao-dupla",pts[i],ctl[i],pts[(i+1)%4]);
+                Assert(ring.Commit(ring.Propose("local-mao-dupla",path,out var e)),"anel "+e);
+            }
+            if(reverseFirst){long lowest=Enumerable.Range(0,ring.Count).Select(i=>ring[i].Id).Min();Assert(ring.Commit(ring.Reverse(lowest,out var e2)),"inversão no anel "+e2);}
+            return ring;
+        }
+        double CoordinateAt(Sketchbook book,MarkingChains marks,Point at)
+        {
+            for(int i=0;i<book.Count;i++)
+            {
+                var r=book[i];double t=r.Path.Project(at);
+                if((r.Path.At(t)-at).Length<1e-6)return marks.Coordinate(r,r.Path.DistanceAt(t));
+            }
+            throw new Exception("ponto fora do anel");
+        }
+        var ringA=Ring(false);var ringB=Ring(true);
+        var marksA=MarkingChains.Build(ringA.Layout);var marksB=MarkingChains.Build(ringB.Layout);
+        Assert(marksA.Count==1 && marksB.Count==1,"M4.1 anel forma uma única cadeia");
+        int ringSamples=0;
+        for(int i=0;i<ringA.Count;i++)
+        {
+            var road=ringA[i];
+            foreach(double f in new[]{.1,.37,.5,.81})
+            {
+                var p=road.Path.At(road.Path.ParameterAtDistance(road.Path.Length*f));
+                double ca=CoordinateAt(ringA,marksA,p),cb=CoordinateAt(ringB,marksB,p);
+                Assert(Math.Abs(ca-cb)<1e-6,$"M4.1 anel: coordenada igual no mesmo ponto após inverter a via de menor ID ({ca} × {cb})");
+                ringSamples++;
+            }
+        }
+        Assert(LinkSet(ringA).SetEquals(LinkSet(ringB)) && LinkSet(ringA).SetEquals(LinkSet(Sketchbook.Open(ringA.Save(),catalog))),"M4.1 anel: mesmas ligações após inversão e reabertura");
+        Console.WriteLine($"M4.1 · cadeias de divisa: {transitionLinks} bordas de transição ligadas às duas vias na emenda (máx. {worst:E1} m, eixos diretos e invertidos); {inline} divisas em nó em linha; ligações iguais após reconstrução, inversão, Undo/Redo e reabertura do UWR1; anel com sentido canônico ({ringSamples} pontos com a mesma coordenada após inverter a via de menor ID)");
+    }
+
+    // Espelho do ramo do cliente: semântico só em Drawn; legado sempre desenha.
+    private static StrokeGroup DrawnGroup(MarkingResult r)=>r switch
+    {
+        ResolvedMarking m=>m.State==MarkingState.Drawn?m.Group:null,
+        DrawnLegacy l=>l.Group,
+        _=>throw new InvalidOperationException("tipo de resultado desconhecido")
+    };
+
+    // M3.5: limpeza. O Domain não tem mais BoundaryContext, MedianEdge nem DividerPlacement; o
+    // adaptador do esquema 1 decide o seletor de canteiro pelos fatos neutros, igual ao oráculo.
+    private static void CheckCleanup(string root,Dictionary<string,Band[]> catalog)
+    {
+        var domain=typeof(BoundaryFacts).Assembly;
+        Assert(domain.GetType("Urbanworks.Domain.BoundaryContext")==null && domain.GetType("Urbanworks.Domain.DividerPlacement")==null &&
+            domain.GetType("Urbanworks.Domain.DividerMarking")==null,"M3.5 tipos legados fora do Domain");
+        var rules=MarkingCatalog.Load(Path.Combine(root,"packs","usa","markings.json"));
+        int anchored=0,checkedPairs=0;
+        foreach(var entry in catalog)
+        {
+            var bands=entry.Value;
+            for(int k=1;k<bands.Length;k++)
+                foreach(bool reverse in new[]{false,true})
+                {
+                    var oracle=LegacyContext(bands[k-1],bands[k],reverse);
+                    var group=rules.Resolve(entry.Key,BoundaryFacts.FromBands(bands[k-1],bands[k],reverse));
+                    if(oracle.median!=StrokeAnchor.Centered)
+                    {
+                        Assert(group!=null && group.Anchor==oracle.median,$"M3.5 seletor de canteiro pelos fatos: {entry.Key}#{k}");
+                        anchored++;
+                    }
+                    else Assert(group==null || group.Anchor==StrokeAnchor.Centered,$"M3.5 sem âncora fora do canteiro: {entry.Key}#{k}");
+                    checkedPairs++;
+                }
+        }
+        // Separação estrutural Drawn × DrawnLegacy (opção A).
+        var legacyType=typeof(DrawnLegacy);var schemaRule=typeof(RegionalRules.SchemaRule);
+        Assert(legacyType.GetConstructors().Length==0 && schemaRule.GetConstructors().Length==0,"M3.5 DrawnLegacy e SchemaRule sem construtor público");
+        var ctor=legacyType.GetConstructors(System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).Single();
+        Assert(ctor.GetParameters()[0].ParameterType==schemaRule,"M3.5 DrawnLegacy só nasce de uma entrada do esquema 1");
+        Assert(!typeof(ResolvedMarking).IsAssignableFrom(legacyType) && typeof(ResolvedMarking).IsSealed && legacyType.IsSealed &&
+            legacyType.GetProperty("Role")==null,"M3.5 DrawnLegacy não é resultado semântico e não tem função");
+        // O resolvedor semântico não referencia o caminho legado: nem em assinaturas, nem no IL
+        // (inclui tipos aninhados gerados para funções locais e lambdas).
+        var forbidden=new HashSet<Type>{legacyType,schemaRule,typeof(RegionalRules),typeof(MarkingResolver),typeof(MarkingCatalog)};
+        int scanned=0,hits=0;bool control=false;
+        void Scan(Type type)
+        {
+            const System.Reflection.BindingFlags all=System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic|
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.DeclaredOnly;
+            foreach(var f in type.GetFields(all))Assert(control || !forbidden.Contains(f.FieldType),$"M3.5 campo legado em {type.Name}.{f.Name}");
+            foreach(var m in type.GetMethods(all).Cast<System.Reflection.MethodBase>().Concat(type.GetConstructors(all)))
+            {
+                if(m is System.Reflection.MethodInfo mi)Assert(control || !forbidden.Contains(mi.ReturnType),$"M3.5 retorno legado em {type.Name}.{m.Name}");
+                foreach(var prm in m.GetParameters())Assert(control || !forbidden.Contains(prm.ParameterType),$"M3.5 parâmetro legado em {type.Name}.{m.Name}");
+                var il=m.GetMethodBody()?.GetILAsByteArray();
+                if(il==null)continue;
+                scanned++;
+                for(int i=0;i+4<il.Length;i++)
+                {
+                    byte op=il[i];
+                    if(op!=0x73 && op!=0x28 && op!=0x6F && op!=0xD0 && op!=0x74 && op!=0x75 && op!=0x7B && op!=0x7E)continue;
+                    int token=BitConverter.ToInt32(il,i+1);
+                    System.Reflection.MemberInfo member=null;
+                    try{member=type.Module.ResolveMember(token,type.IsGenericType?type.GetGenericArguments():null,null);}catch{}
+                    var owner=member as Type??member?.DeclaringType;
+                    if(owner!=null && forbidden.Contains(owner) && owner==legacyType){hits++;continue;}
+                    Assert(control || owner==null || !forbidden.Contains(owner),$"M3.5 o resolvedor semântico referencia {owner?.Name} em {type.Name}.{m.Name}");
+                }
+            }
+            foreach(var nested in type.GetNestedTypes(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic))Scan(nested);
+        }
+        Scan(typeof(SemanticMarkingResolver));
+        Assert(hits==0,"M3.5 o resolvedor semântico instancia ou referencia DrawnLegacy");
+        int semanticScanned=scanned;
+        // Controle: o mesmo scanner precisa encontrar DrawnLegacy no adaptador legado.
+        control=true;Scan(typeof(MarkingResolver));
+        Assert(hits>0,"M3.5 controle do scanner: DrawnLegacy não encontrado no adaptador");
+        scanned=semanticScanned;
+        Console.WriteLine($"M3.5 · Domain sem BoundaryContext, MedianEdge e DividerPlacement; adaptador do esquema 1 pelos fatos neutros igual ao oráculo anterior em {checkedPairs} leituras ({anchored} ancoradas); Drawn exige função; DrawnLegacy só nasce de entrada do esquema 1, não é semântico e não aparece em {scanned} corpos de método do resolvedor semântico");
+    }
+
+    // M3.4: troca controlada. O jogo seleciona o resolvedor pelo manifesto; os dois caminhos
+    // precisam desenhar o mesmo em construção, divisão, Undo/Redo, inversão e reabertura (UWR1).
+    private static void CheckResolverSwitch(string root,Dictionary<string,Band[]> catalog)
+    {
+        string packs=Path.Combine(root,"packs");
+        var selected=MarkingResolvers.Load(packs,"usa",catalog);
+        Assert(selected.Mode==MarkingPackLoader.Mode.Semantic && selected.Resolver is SemanticMarkingResolver,"M3.4 manifesto com files.markings seleciona o semântico");
+        IMarkingResolver legacy=new MarkingResolver(MarkingCatalog.Load(Path.Combine(packs,"usa","markings.json")));
+        IMarkingResolver semantic=selected.Resolver;
+        // Sem files.markings: o mesmo seletor devolve o adaptador do esquema 1.
+        string t=Path.Combine(Path.GetTempPath(),"uw-switch-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(t,"usa"));
+            foreach(var f in Directory.GetFiles(Path.Combine(packs,"usa")))File.Copy(f,Path.Combine(t,"usa",Path.GetFileName(f)));
+            string manifest=Path.Combine(t,"usa","pack.json");var text=File.ReadAllText(manifest);
+            int a=text.IndexOf(",\n    \"markings\": {");int b=text.IndexOf("}",a);
+            File.WriteAllText(manifest,text.Remove(a,b-a+1));
+            var old=MarkingResolvers.Load(t,"usa",catalog);
+            Assert(old.Mode==MarkingPackLoader.Mode.Legacy && old.Resolver is MarkingResolver,"M3.4 sem files.markings seleciona o adaptador do esquema 1");
+            // Pacote declarado mas inválido: recusa explícita, nunca o esquema 1 em silêncio.
+            File.WriteAllText(manifest,text.Replace("\"rules\": \"markings-rules.json\"","\"rules\": \"ausente.json\""));
+            bool refused=false;try{MarkingResolvers.Load(t,"usa",catalog);}catch(InvalidDataException){refused=true;}
+            Assert(refused,"M3.4 pacote declarado e inválido é recusado sem recair no esquema 1");
+        }
+        finally{Directory.Delete(t,true);}
+
+        int compared=0,drawn=0;
+        void Same(IReadOnlyList<MarkingResult> x,IReadOnlyList<MarkingResult> y,string where)
+        {
+            var gx=x.Where(r=>DrawnGroup(r)!=null).ToList();var gy=y.Where(r=>DrawnGroup(r)!=null).ToList();
+            Assert(gx.Count==gy.Count && gx.Zip(gy,(m,n)=>DrawnGroup(m).Equals(DrawnGroup(n)) && m.Target.Equals(n.Target)).All(z=>z),"M3.4 desenho diferente entre os caminhos: "+where);
+            Assert(x.All(r=>r is DrawnLegacy) && y.All(r=>r is ResolvedMarking),"M3.4 cada caminho com o seu tipo de resultado: "+where);
+            compared++;drawn+=gy.Count;
+        }
+        void Compare(Sketchbook book,string stage)
+        {
+            var layout=book.Layout;
+            for(int i=0;i<book.Count;i++)
+            {
+                var road=book[i];var bands=catalog[road.ProfileId];
+                var x=legacy.ResolveRoadMarkings(road,bands);var y=semantic.ResolveRoadMarkings(road,bands);
+                for(int k=0;k<x.Length;k++)Same(x[k],y[k],$"{stage} via {road.Id}#{k}");
+            }
+            foreach(var pair in layout.Nodes)
+            {
+                var patch=pair.Value[0].Patch;
+                if(patch==null || !patch.IsTransition)continue;
+                var ra=book.Road(patch.RoadA);var rb=book.Road(patch.RoadB);
+                var x=legacy.ResolveTransitionMarkings(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);
+                var y=semantic.ResolveTransitionMarkings(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);
+                for(int k=0;k<x.SideA.Length;k++){Same(x.SideA[k],y.SideA[k],$"{stage} nó {pair.Key}#{k}A");Same(x.SideB[k],y.SideB[k],$"{stage} nó {pair.Key}#{k}B");}
+            }
+        }
+        var city=new Sketchbook(catalog);
+        void Road(string id,double ax,double az,double cx,double cz,double bx,double bz)
+        {
+            Assert(Alignment.TryCreate(new Point(ax,az),new Point(cx,cz),new Point(bx,bz),catalog[id].Sum(z=>z.width),out var path,out var why),why);
+            Assert(city.Commit(city.Propose(id,path,out why)),id+" "+why);
+        }
+        Road("local-mao-dupla",-120,48,-60,48,0,48);Road("avenida-canteiro",0,48,60,48,120,48);
+        Road("four-lane-arterial",-120,0,-60,0,0,0);Road("avenida-canteiro",0,0,60,0,120,0);
+        Road("bike-collector",-120,-48,-60,-48,0,-48);Road("local-mao-dupla",0,-48,60,-48,120,-32);
+        Road("four-lane-arterial",200,0,280,80,360,0);Road("one-way-collector",400,100,460,160,520,100);
+        Road("one-way-arterial",520,100,580,40,640,100);
+        Road("local-mao-dupla",700,0,760,0,820,0);Road("local-mao-dupla",820,0,880,0,940,0);Road("local-mao-dupla",820,0,820,60,820,120);
+        Road("tree-lined-local",1000,0,1060,0,1120,0);Road("grand-boulevard",1120,0,1180,0,1240,0);
+        Compare(city,"construída");
+        long first=city[0].Id;
+        Assert(city.Commit(city.Split(first,new Point(-60,48),out var e1)),"divisão "+e1);Compare(city,"dividida");
+        city.Undo();Compare(city,"desfeita");city.Redo();Compare(city,"refeita");city.Undo();
+        long local=-1;for(int i=0;i<city.Count;i++)if(city[i].ProfileId=="local-mao-dupla" && Math.Abs(city[i].Path.Start.X-700)<1e-6)local=city[i].Id;
+        Assert(city.Commit(city.Reverse(local,out var e2)),"inversão "+e2);Compare(city,"invertida");
+        var reopened=Sketchbook.Open(city.Save(),catalog);
+        Assert(reopened.Count==city.Count,"M3.4 reabertura UWR1");
+        Compare(reopened,"reaberta");
+        Console.WriteLine($"M3.4 · seleção pelo manifesto (semântico com files.markings, esquema 1 sem ela, recusa explícita se inválido); {compared} divisas e metades comparadas em seis estágios (construída, dividida, desfeita, refeita, invertida, reaberta do UWR1), {drawn} desenhos iguais nos dois caminhos");
+    }
+
+    // M3.3: resolvedor semântico. Paridade de desenho com o adaptador, cinco estados e invariantes.
+    private static void CheckSemanticResolver(string root,Dictionary<string,Band[]> catalog)
+    {
+        string packs=Path.Combine(root,"packs");
+        var pack=MarkingPackLoader.Load(packs,"usa",catalog).Pack;
+        var semantic=SemanticMarkingResolver.Create(pack,catalog);
+        var adapter=new MarkingResolver(MarkingCatalog.Load(Path.Combine(packs,"usa","markings.json")));
+        var ruleIds=new HashSet<string>(pack.Rules.Select(r=>r.Id).Concat(pack.ProfileConfigurations.Select(c=>c.Id)));
+        var states=new Dictionary<string,int>();
+        void Count(ResolvedMarking r){string key=r.State+(r.Capability!=null?" "+r.Capability:"");states[key]=states.TryGetValue(key,out int c)?c+1:1;}
+        void Invariants(ResolvedMarking r)
+        {
+            Assert(r.Role!=null && pack.Roles.ContainsKey(r.Role) && pack.Roles[r.Role].Geometry==RoleGeometry.Longitudinal,"M3.3 função candidata válida");
+            if(r.State==MarkingState.Drawn)Assert(ruleIds.Contains(r.RuleRef) && r.Group!=null,"M3.3 Drawn com regra estável do pacote");
+            if(r.State==MarkingState.Unsupported && r.Capability.StartsWith("pack:"))Assert(r.RuleRef==null && r.Capability=="pack:"+r.Role,"M3.3 Unsupported pack: sem regra");
+            if(r.State!=MarkingState.Drawn)Assert(r.Group==null,"M3.3 só Drawn tem traços");
+        }
+        PhysicalRoad Road(string id,bool forward)
+        {
+            Assert(Alignment.TryCreate(new Point(0,0),new Point(50,0),new Point(100,0),catalog[id].Sum(b=>b.width),out var axis,out var why),why);
+            return new PhysicalRoad(1,id,axis,forward?new long[]{10,20}:new long[]{20,10});
+        }
+        // 1. Vias: mesmo desenho do adaptador do M2 em todas as divisas, nas duas orientações.
+        int drawnRoads=0;
+        foreach(var entry in catalog)
+            foreach(bool forward in new[]{true,false})
+            {
+                var road=Road(entry.Key,forward);var bands=entry.Value;
+                var legacy=adapter.ResolveRoad(road,bands);var now=semantic.ResolveRoad(road,bands);
+                for(int k=0;k<=bands.Length;k++)
+                {
+                    var drawn=now[k].Where(r=>r.State==MarkingState.Drawn).ToList();
+                    foreach(var r in now[k]){Invariants(r);if(forward)Count(r);Assert(r.Target.Equals(BoundaryRef.OnRoad(road,k,bands.Length)),"M3.3 alvo");}
+                    if(legacy[k]==null){Assert(drawn.Count==0,$"M3.3 desenho que o esquema 1 não tinha: {entry.Key}#{k}");continue;}
+                    Assert(drawn.Count==1 && drawn[0].Group.Equals(legacy[k].Group),$"M3.3 desenho igual ao adaptador: {entry.Key}#{k}");
+                    if(forward)drawnRoads++;
+                }
+            }
+        // 2. Transições: por metade, mesmo desenho do adaptador; identidade compartilhada.
+        int drawnHalves=0;
+        foreach(var (a,b) in new[]{("local-mao-dupla","avenida-canteiro"),("avenida-canteiro","local-mao-dupla"),
+            ("local-mao-dupla","bike-collector"),("four-lane-arterial","avenida-canteiro"),
+            ("one-way-collector","one-way-arterial"),("tree-lined-local","grand-boulevard")})
+        {
+            var book=new Sketchbook(catalog);
+            foreach(var (id,x0,x1) in new[]{(a,0.0,150.0),(b,150.0,300.0)})
+            {
+                Assert(Alignment.TryCreate(new Point(x0,0),new Point((x0+x1)*.5,0),new Point(x1,0),catalog[id].Sum(z=>z.width),out var path,out var e),e);
+                Assert(book.Commit(book.Propose(id,path,out e)),id+" "+e);
+            }
+            foreach(var node in book.Layout.Nodes)
+            {
+                var patch=node.Value[0].Patch;
+                if(patch==null || !patch.IsTransition)continue;
+                var ra=book.Road(patch.RoadA);var rb=book.Road(patch.RoadB);
+                var legacy=adapter.ResolveTransition(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);
+                var now=semantic.ResolveTransition(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);
+                for(int k=1;k<patch.Strips.Count;k++)
+                    foreach(var (old,fresh) in new[]{(legacy.SideA[k],now.SideA[k]),(legacy.SideB[k],now.SideB[k])})
+                    {
+                        var drawn=fresh.Where(r=>r.State==MarkingState.Drawn).ToList();
+                        foreach(var r in fresh){Invariants(r);Assert(r.Target.Equals(BoundaryRef.OnTransition(node.Key,k)),"M3.3 identidade compartilhada da divisa");}
+                        if(old==null){Assert(drawn.Count==0,$"M3.3 transição {a} → {b} borda {k}: desenho novo");continue;}
+                        Assert(drawn.Count==1 && drawn[0].Group.Equals(old.Group),$"M3.3 transição {a} → {b} borda {k}: desenho igual");
+                        drawnHalves++;
+                    }
+            }
+        }
+        Assert(drawnHalves==31,"M3.3 31 metades desenhadas como no M2: "+drawnHalves);
+        Assert(!states.Keys.Any(k=>k.StartsWith("PendingData") || k.StartsWith("NotApplicable") || k.StartsWith("Disabled")),
+            "M3.3 pacote real sem dados declarados: só Drawn e Unsupported");
+        // 3. Ciclovia: função candidata, sem regra → Unsupported pack:, sem pintura; ciclovia | calçada sem candidata.
+        var bike=catalog["bike-collector"];
+        var bikeResults=semantic.ResolveRoad(Road("bike-collector",true),bike);
+        int bikeLane=Array.FindIndex(bike,x=>x.kind=="BikeLane" && x.direction=="Forward");
+        Assert(bikeResults[bikeLane].Count==1 && bikeResults[bikeLane][0].State==MarkingState.Unsupported &&
+            bikeResults[bikeLane][0].Capability=="pack:role.right-edge","M3.3 faixa | ciclovia: Unsupported pack:role.right-edge");
+        Assert(bikeResults[bikeLane+1].Count==0,"M3.3 ciclovia | calçada: sem função candidata, sem resultado");
+        // 4. Determinismo.
+        var again=semantic.ResolveRoad(Road("avenida-canteiro",true),catalog["avenida-canteiro"]);
+        var first=semantic.ResolveRoad(Road("avenida-canteiro",true),catalog["avenida-canteiro"]);
+        for(int k=0;k<again.Length;k++)
+            Assert(again[k].Count==first[k].Count && again[k].Zip(first[k],(x,y)=>x.State==y.State && x.Role==y.Role && x.RuleRef==y.RuleRef).All(z=>z),"M3.3 determinismo");
+
+        // 5. Estados que dependem de regras ausentes do pacote real: pacote sintético numa cópia temporária.
+        string Synthetic(string extraRules)
+        {
+            string t=Path.Combine(Path.GetTempPath(),"uw-semantic-"+Guid.NewGuid().ToString("N"));
+            foreach(var id in new[]{"common","usa"})
+            {
+                Directory.CreateDirectory(Path.Combine(t,id));
+                foreach(var f in Directory.GetFiles(Path.Combine(packs,id)))File.Copy(f,Path.Combine(t,id,Path.GetFileName(f)));
+            }
+            string rules=Path.Combine(t,"usa","markings-rules.json");
+            string text=File.ReadAllText(rules);
+            string anchor="\n  ],\n  \"profileConfigurations\"";
+            Assert(text.Contains(anchor),"M3.3 pacote sintético");
+            File.WriteAllText(rules,text.Replace(anchor,","+extraRules+anchor));
+            return t;
+        }
+        string Rule(string id,string role,string when,string requires,string outcome,int priority,string status="standard",string verification="verified")=>
+            "{ \"id\": \"usa.rule."+id+"\", \"role\": \""+role+"\", \"when\": "+when+", \"requires\": ["+requires+"], \"outcome\": "+outcome+
+            (outcome.Contains("apply")?", \"placement\": \"centered\"":"")+", \"priority\": "+priority+
+            ", \"source\": { \"id\": \"US.FHWA.MUTCD.11.R1\", \"sections\": [\"3B.01\"] }, \"status\": \""+status+"\", \"verification\": \""+verification+"\" }";
+        const string Any="{ \"all\": [] }";
+        string dir=Synthetic(Rule("center-line.test","role.center-line",Any,"\"declared:passing\"","{ \"apply\": \"usa.marking.double-solid-yellow\" }",0)+","+
+            Rule("right-edge.sidewalk","role.right-edge","{ \"fact\": \"other.kind\", \"eq\": \"Sidewalk\" }","","{ \"notApplicable\": true }",0)+","+
+            Rule("right-edge.verge","role.right-edge","{ \"fact\": \"other.kind\", \"eq\": \"Verge\" }","\"fact:volume\"","{ \"apply\": \"usa.marking.solid-yellow\" }",0,"guidance","unverified"));
+        try
+        {
+            var test=MarkingPackLoader.Load(dir,"usa",catalog).Pack;
+            var local=catalog["local-mao-dupla"];int n=local.Length;
+            int center=Enumerable.Range(1,n-1).First(k=>local[k-1].kind=="TravelLane" && local[k].kind=="TravelLane");
+            var road=Road("local-mao-dupla",true);
+            ResolvedMarking Center(DeclaredData d)=>SemanticMarkingResolver.Create(test,catalog,d).ResolveRoad(road,local)[center].Single(r=>r.Role=="role.center-line");
+            var pending=Center(null);
+            Assert(pending.State==MarkingState.PendingData && pending.RuleRef=="usa.rule.center-line.test" && pending.Missing.Count==2 &&
+                pending.Missing.All(m=>m.StartsWith("declared:passing@1→")),"M3.3 regra existente sem dado declarado: PendingData com os dois fluxos");
+            var data=new DeclaredData().Declare(new FlowKey(1,20),"passing","permitted","scenario:teste");
+            var half=Center(data);
+            Assert(half.State==MarkingState.PendingData && half.Missing.Single()=="declared:passing@1→10" && half.Origin=="scenario:teste","M3.3 um fluxo declarado: falta só o outro, com origem");
+            data.Declare(new FlowKey(1,10),"passing","prohibited","scenario:teste");
+            var full=Center(data);
+            Assert(full.State==MarkingState.Drawn && full.Origin=="scenario:teste" && full.Role=="role.center-line","M3.3 dados declarados completos: Drawn com origem");
+            // Mesma via com o eixo invertido: o FlowKey não muda e o resultado físico se mantém.
+            var reversed=SemanticMarkingResolver.Create(test,catalog,data).ResolveRoad(Road("local-mao-dupla",false),local);
+            var mirrored=reversed[n-center].Single(r=>r.Role=="role.center-line");
+            Assert(mirrored.State==MarkingState.Drawn && mirrored.Target.Equals(full.Target) && mirrored.Origin=="scenario:teste","M3.3 inversão do eixo: mesma divisa, mesmo resultado");
+            // Arterial: a configuração de perfil prevalece e não depende de dado declarado.
+            var arterial=catalog["four-lane-arterial"];
+            int ac=Enumerable.Range(1,arterial.Length-1).First(k=>arterial[k-1].kind=="TravelLane" && arterial[k].kind=="TravelLane" && arterial[k-1].direction!=arterial[k].direction);
+            var art=SemanticMarkingResolver.Create(test,catalog).ResolveRoad(Road("four-lane-arterial",true),arterial)[ac].Single(r=>r.Role=="role.center-line");
+            Assert(art.State==MarkingState.Drawn && art.RuleRef=="usa.rule.center-line.four-lane-arterial" &&
+                art.Origin=="profile-configuration:usa.rule.center-line.four-lane-arterial","M3.3 configuração da arterial com origem explícita");
+            var provenance=SemanticMarkingResolver.Create(test,catalog).Provenance(art.RuleRef);
+            Assert(provenance.ProfileConfiguration && provenance.Status==null && provenance.Verification==RuleVerification.Unverified,
+                "M3.3 configuração da arterial: proveniência de configuração, não verificada e sem estado normativo");
+            var regional=SemanticMarkingResolver.Create(test,catalog).Provenance("usa.rule.left-edge.median");
+            Assert(!regional.ProfileConfiguration && regional.Status=="standard" && regional.Verification==RuleVerification.Unverified,"M3.3 proveniência de regra regional");
+            // Desativação declarada: precede a regra e registra a origem.
+            var off=new DeclaredData().Disable(full.Target,"role.center-line","scenario:sem-centro");
+            var disabled=Center(off);
+            Assert(disabled.State==MarkingState.Disabled && disabled.Origin=="scenario:sem-centro" && disabled.RuleRef==null,"M3.3 Disabled com origem");
+            // Não aplicação verificada; fato não representado; ciclovia continua sem regra.
+            var edges=SemanticMarkingResolver.Create(test,catalog).ResolveRoad(road,local);
+            Assert(edges.SelectMany(l=>l).Any(r=>r.Role=="role.right-edge" && r.State==MarkingState.NotApplicable && r.RuleRef=="usa.rule.right-edge.sidewalk"),"M3.3 NotApplicable de regra verificada");
+            var verge=SemanticMarkingResolver.Create(test,catalog).ResolveRoad(Road("four-lane-arterial",true),arterial).SelectMany(l=>l)
+                .Where(r=>r.Role=="role.right-edge").ToList();
+            Assert(verge.Count>0 && verge.All(r=>r.State==MarkingState.PendingData && r.Missing.Single()=="fact:volume"),"M3.3 fato não representado: PendingData");
+            var bikeTest=SemanticMarkingResolver.Create(test,catalog).ResolveRoad(Road("bike-collector",true),bike)[bikeLane].Single();
+            Assert(bikeTest.State==MarkingState.Unsupported && bikeTest.Capability=="pack:role.right-edge","M3.3 ciclovia: regras de outros contextos não se aplicam");
+        }
+        finally{Directory.Delete(dir,true);}
+        // 6. Sobreposição efetiva: contextos diferentes que valem juntos na mesma divisa, mesma prioridade.
+        dir=Synthetic(Rule("right-edge.a","role.right-edge","{ \"fact\": \"other.kind\", \"eq\": \"Sidewalk\" }","","{ \"notApplicable\": true }",0)+","+
+            Rule("right-edge.b","role.right-edge","{ \"fact\": \"other.present\", \"eq\": true }","","{ \"notApplicable\": true }",0));
+        try
+        {
+            var test=MarkingPackLoader.Load(dir,"usa",catalog).Pack;
+            string message=null;
+            try{SemanticMarkingResolver.Create(test,catalog);}catch(InvalidDataException e){message=e.Message;}
+            Assert(message!=null && message.Contains("usa.rule.right-edge.a") && message.Contains("usa.rule.right-edge.b"),"M3.3 sobreposição efetiva recusada: "+message);
+        }
+        finally{Directory.Delete(dir,true);}
+        // 7. Prioridade: a regra aplicável de maior prioridade vence, sem conflito.
+        dir=Synthetic(Rule("right-edge.a","role.right-edge","{ \"fact\": \"other.kind\", \"eq\": \"Sidewalk\" }","","{ \"notApplicable\": true }",0)+","+
+            Rule("right-edge.b","role.right-edge","{ \"fact\": \"other.present\", \"eq\": true }","\"fact:volume\"","{ \"notApplicable\": true }",1));
+        try
+        {
+            var test=MarkingPackLoader.Load(dir,"usa",catalog).Pack;
+            var all=SemanticMarkingResolver.Create(test,catalog).ResolveRoad(Road("local-mao-dupla",true),catalog["local-mao-dupla"]).SelectMany(l=>l).Where(r=>r.Role=="role.right-edge").ToList();
+            Assert(all.Count>0 && all.All(r=>r.RuleRef=="usa.rule.right-edge.b" && r.State==MarkingState.PendingData),"M3.3 maior prioridade vence");
+        }
+        finally{Directory.Delete(dir,true);}
+        string summary=string.Join(", ",states.OrderBy(x=>x.Key).Select(x=>x.Key+": "+x.Value));
+        Console.WriteLine($"M3.3 · resolvedor semântico: desenho igual ao adaptador em {drawnRoads} divisas e {drawnHalves} metades de transição; estados no catálogo real ({summary}); ciclovia sem regra; PendingData, Disabled, NotApplicable, Origin, inversão, configuração de perfil, prioridade e sobreposição efetiva verificados");
+    }
+
+    // M3.2: formato semântico do pacote e carregador com validação completa.
+    private static void CheckMarkingPack(string root,Dictionary<string,Band[]> catalog)
+    {
+        string packs=Path.Combine(root,"packs");
+        var loaded=MarkingPackLoader.Load(packs,"usa",catalog);
+        var pack=loaded.Pack;
+        Assert(loaded.Mode==MarkingPackLoader.Mode.Semantic && loaded.Legacy==null && pack!=null,"M3.2 pacote USA no modo semântico");
+        Assert(pack.Roles.Count==6 && pack.Roles.Values.Count(r=>r.Geometry==RoleGeometry.Transverse)==2 &&
+            pack.Roles.Values.All(r=>r.Pack=="common" && r.Id.StartsWith("role.")),"M3.2 vocabulário comum com seis funções");
+        Assert(pack.Appearances.Count==3 && pack.Rules.Count==2 && pack.ProfileConfigurations.Count==1 && pack.Sources.Count==2 &&
+            pack.ColorTokens.SequenceEqual(new[]{"marking.white","marking.yellow"}) && pack.TrafficKeepsRight,"M3.2 conteúdo do pacote USA");
+        Assert(pack.Rules.All(r=>r.Verification==RuleVerification.Unverified) &&
+            pack.ProfileConfigurations.All(c=>c.Profile=="four-lane-arterial"),"M3.2 regras migradas não verificadas; arterial como configuração");
+        // As aparências reproduzem exatamente os grupos do esquema 1.
+        var legacy=MarkingCatalog.Load(Path.Combine(packs,"usa","markings.json"));
+        BoundaryFacts Context(string id,int left)=>BoundaryFacts.FromBands(catalog[id][left],catalog[id][left+1]);
+        Assert(pack.Appearances["usa.marking.broken-white"].Group.Equals(legacy.Resolve("four-lane-arterial",Context("four-lane-arterial",2))),"M3.2 tracejada branca = esquema 1");
+        Assert(pack.Appearances["usa.marking.double-solid-yellow"].Group.Equals(legacy.Resolve("four-lane-arterial",Context("four-lane-arterial",3))),"M3.2 dupla amarela = esquema 1");
+        Assert(pack.Appearances["usa.marking.solid-yellow"].Group.Equals(legacy.Resolve("avenida-canteiro",Context("avenida-canteiro",2)).WithAnchor(StrokeAnchor.Centered)),"M3.2 amarela simples = esquema 1");
+
+        string Temp(){var d=Path.Combine(Path.GetTempPath(),"uw-pack-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(d);return d;}
+        void CopyPack(string from,string to){Directory.CreateDirectory(to);foreach(var f in Directory.GetFiles(from))File.Copy(f,Path.Combine(to,Path.GetFileName(f)));}
+        // Modo legado: sem files.markings, o esquema 1 é carregado como no M2.
+        {
+            string t=Temp();
+            try
+            {
+                CopyPack(Path.Combine(packs,"usa"),Path.Combine(t,"usa"));
+                string manifest=Path.Combine(t,"usa","pack.json");
+                var text=File.ReadAllText(manifest);
+                int a=text.IndexOf(",\n    \"markings\": {");Assert(a>0,"M3.2 manifesto de teste");
+                int b=text.IndexOf("}",a);
+                File.WriteAllText(manifest,text.Remove(a,b-a+1));
+                var old=MarkingPackLoader.Load(t,"usa",catalog);
+                Assert(old.Mode==MarkingPackLoader.Mode.Legacy && old.Pack==null &&
+                    old.Legacy.Resolve("four-lane-arterial",Context("four-lane-arterial",3)).Equals(legacy.Resolve("four-lane-arterial",Context("four-lane-arterial",3))),
+                    "M3.2 sem files.markings: esquema 1 (adaptador do M2)");
+            }
+            finally{Directory.Delete(t,true);}
+        }
+        // Recusas: cada defeito recusa o pacote inteiro, com o arquivo na mensagem e sem recair no esquema 1.
+        int rejections=0;
+        void Reject(string name,string file,Func<string,string> change,string expectedFile=null,string expectedText=null)
+        {
+            string t=Temp();
+            try
+            {
+                CopyPack(Path.Combine(packs,"common"),Path.Combine(t,"common"));
+                CopyPack(Path.Combine(packs,"usa"),Path.Combine(t,"usa"));
+                string target=Path.Combine(t,file);
+                if(change==null)File.Delete(target);
+                else
+                {
+                    var before=File.ReadAllText(target);var after=change(before);
+                    Assert(after!=before,"M3.2 mutação sem efeito: "+name);
+                    File.WriteAllText(target,after);
+                }
+                string message=null;
+                try{MarkingPackLoader.Load(t,"usa",catalog);}
+                catch(InvalidDataException e){message=e.Message;}
+                Assert(message!=null,"M3.2 pacote inválido aceito: "+name);
+                string where=Path.Combine(t,(expectedFile??file).Replace('/',Path.DirectorySeparatorChar));
+                Assert(message.Contains(where) && (expectedText==null || message.Contains(expectedText)),$"M3.2 recusa sem caminho ou motivo ({name}): {message}");
+                rejections++;
+            }
+            finally{Directory.Delete(t,true);}
+        }
+        string R(string s,string a,string b){Assert(s.Contains(a),"M3.2 trecho ausente: "+a);return s.Replace(a,b);}
+        Reject("dependência ausente","common/pack.json",null,"common/pack.json","dependência ausente");
+        Reject("comum com regras","common/markings-roles.json",s=>R(s,"\"roles\": [","\"rules\": [], \"roles\": ["),null,"rules");
+        Reject("comum com fato regional","common/pack.json",s=>R(s,"\"status\": \"ea\",","\"status\": \"ea\", \"traffic\": { \"keepsRight\": true },"),null,"fatos regionais");
+        Reject("comum com aparências","common/pack.json",s=>R(s,"\"files\": {","\"files\": { \"appearances\": \"x.json\","),null,"appearances");
+        Reject("função inexistente","usa/markings-rules.json",s=>R(s,"\"role\": \"role.lane-boundary\"","\"role\": \"role.unknown\""),null,"role.unknown");
+        Reject("aparência inexistente","usa/markings-rules.json",s=>R(s,"\"apply\": \"usa.marking.broken-white\"","\"apply\": \"usa.marking.dotted-white\""),null,"dotted-white");
+        Reject("apelido como fonte","usa/markings-appearances.json",s=>R(s,"\"source\": { \"id\": \"US.FHWA.MUTCD.11.R1\", \"sections\": [\"3A.04\"] }\n    },\n    {\n      \"id\": \"usa.marking.solid-yellow\"","\"source\": { \"id\": \"F1\", \"sections\": [\"3A.04\"] }\n    },\n    {\n      \"id\": \"usa.marking.solid-yellow\""),null,"F1");
+        Reject("fato não representado na candidatura","common/markings-roles.json",s=>R(s,"{ \"fact\": \"relation\", \"eq\": \"same\" }","{ \"fact\": \"volume\", \"eq\": \"high\" }"),null,"não representado");
+        Reject("self fora de side","common/markings-roles.json",s=>R(s,"{ \"fact\": \"relation\", \"eq\": \"same\" }","{ \"fact\": \"self.kind\", \"eq\": \"TravelLane\" }"),null,"self.kind");
+        Reject("não aplicação não verificada","usa/markings-rules.json",s=>R(s,"\"outcome\": { \"apply\": \"usa.marking.broken-white\" },\n      \"placement\": \"centered\",","\"outcome\": { \"notApplicable\": true },"),null,"verified");
+        Reject("configuração verificada","usa/markings-rules.json",s=>R(s,"\"verification\": \"unverified\",\n      \"note\"","\"verification\": \"verified\",\n      \"note\""),null,"unverified");
+        Reject("configuração com status normativo","usa/markings-rules.json",s=>R(s,"\"profile\": \"four-lane-arterial\",","\"profile\": \"four-lane-arterial\", \"status\": \"standard\","),null,"status");
+        Reject("perfil inexistente","usa/markings-rules.json",s=>R(s,"\"profile\": \"four-lane-arterial\"","\"profile\": \"six-lane-arterial\""),null,"six-lane-arterial");
+        Reject("cor não declarada","usa/markings-appearances.json",s=>R(s,"\"colorTokens\": [\"marking.white\", \"marking.yellow\"]","\"colorTokens\": [\"marking.white\"]"),null,"marking.yellow");
+        Reject("largura zero","usa/markings-appearances.json",s=>R(s,"\"offsetIn\": 0, \"widthIn\": 6, \"color\": \"marking.white\"","\"offsetIn\": 0, \"widthIn\": 0, \"color\": \"marking.white\""),null,"largura");
+        Reject("tracejado sem vão","usa/markings-appearances.json",s=>R(s,"\"segmentFt\": 10, \"gapFt\": 30","\"segmentFt\": 10"),null,"gapFt");
+        Reject("estado do intervalo ausente","usa/markings-appearances.json",s=>R(s,", \"gap\": \"engineering-proposal\"",""),null,"intervalo");
+        Reject("sem traffic","usa/pack.json",s=>R(s,"\"traffic\": {\n    \"keepsRight\": true\n  },",""),null,"keepsRight");
+        Reject("mão de circulação incoerente","usa/pack.json",s=>R(s,"\"keepsRight\": true","\"keepsRight\": false"),null,"incoerente");
+        Reject("regra duplicada","usa/markings-rules.json",s=>R(s,"\"id\": \"usa.rule.left-edge.median\"","\"id\": \"usa.rule.lane-boundary.same-direction\""),null,"duplicada");
+        Reject("regra empatada","usa/markings-rules.json",s=>R(s,"\"role\": \"role.left-edge\",\n      \"when\": { \"fact\": \"other.kind\", \"eq\": \"Median\" },\n      \"requires\": [],\n      \"outcome\": { \"apply\": \"usa.marking.solid-yellow\" },\n      \"placement\": \"inside-self\"","\"role\": \"role.lane-boundary\",\n      \"when\": { \"all\": [] },\n      \"requires\": [],\n      \"outcome\": { \"apply\": \"usa.marking.broken-white\" },\n      \"placement\": \"centered\""),null,"empatada");
+        Reject("âncora lateral em função sem lado","usa/markings-rules.json",s=>R(s,"\"apply\": \"usa.marking.broken-white\" },\n      \"placement\": \"centered\"","\"apply\": \"usa.marking.broken-white\" },\n      \"placement\": \"inside-self\""),null,"candidatura por lado");
+        Reject("arquivo ausente","usa/markings-sources.json",null,"usa/markings-sources.json","arquivo ausente");
+        Reject("JSON inválido","usa/markings-sources.json",s=>R(s,"\"aliases\": [\"F1\",","\"aliases\": [\"F1\",,"),null,null);
+        Reject("chave duplicada","usa/markings-sources.json",s=>R(s,"\"publisher\": \"FHWA\",\n      \"edition\": \"11th edition, December 2023\"","\"publisher\": \"FHWA\",\n      \"publisher\": \"FHWA\",\n      \"edition\": \"11th edition, December 2023\""),null,"duplicado");
+        Reject("chave desconhecida no manifesto","usa/pack.json",s=>R(s,"\"sources\": \"markings-sources.json\"","\"sources\": \"markings-sources.json\", \"legacy\": \"markings.json\""),null,"legacy");
+        Reject("requisito desconhecido","usa/markings-rules.json",s=>R(s,"\"requires\": [],\n      \"outcome\": { \"apply\": \"usa.marking.solid-yellow\" }","\"requires\": [\"fact:lanes\"],\n      \"outcome\": { \"apply\": \"usa.marking.solid-yellow\" }"),null,"fact:lanes");
+        Reject("side no contexto da regra","usa/markings-rules.json",s=>R(s,"\"when\": { \"all\": [] }","\"when\": { \"side\": { \"fact\": \"self.kind\", \"eq\": \"TravelLane\" } }"),null,"side");
+        Reject("esquema não suportado","usa/markings-rules.json",s=>R(s,"\"schemaVersion\": 1","\"schemaVersion\": 2"),null,"schemaVersion");
+        // Caminho válido de não aplicação: só com estado normativo e verificação.
+        {
+            string t=Temp();
+            try
+            {
+                CopyPack(Path.Combine(packs,"common"),Path.Combine(t,"common"));CopyPack(Path.Combine(packs,"usa"),Path.Combine(t,"usa"));
+                string rules=Path.Combine(t,"usa","markings-rules.json");
+                File.WriteAllText(rules,R(File.ReadAllText(rules),"  \"profileConfigurations\": [",
+                    "  \"extra\": 0,\n  \"profileConfigurations\": [").Replace("  \"extra\": 0,\n",""));
+                var text=File.ReadAllText(rules);
+                text=R(text,"  ],\n  \"profileConfigurations\"","    ,{ \"id\": \"usa.rule.center-line.test\", \"role\": \"role.center-line\", \"when\": { \"all\": [] }, \"requires\": [\"declared:passing\"], \"outcome\": { \"notApplicable\": true }, \"priority\": 1, \"source\": { \"id\": \"US.FHWA.MUTCD.11.R1\", \"sections\": [\"3B.02\"] }, \"status\": \"standard\", \"verification\": \"verified\" }\n  ],\n  \"profileConfigurations\"");
+                text=text.Replace("    }\n    ,{","    },{");
+                File.WriteAllText(rules,text);
+                var accepted=MarkingPackLoader.Load(t,"usa",catalog);
+                Assert(accepted.Pack.Rules.Count==3 && accepted.Pack.Rules.Any(r=>r.NotApplicable && r.Requires.Contains("declared:passing")),"M3.2 não aplicação verificada é aceita");
+            }
+            finally{Directory.Delete(t,true);}
+        }
+        Console.WriteLine($"M3.2 · pacote USA semântico carregado (6 funções comuns, 3 aparências iguais ao esquema 1, 2 regras e 1 configuração não verificadas, 2 fontes); sem files.markings o esquema 1 carrega como no M2; {rejections} defeitos recusados por inteiro, com caminho e sem recair no esquema 1");
+    }
+
+    // M3.1: fatos neutros. O predicado abaixo é o que a regra do pacote vai declarar no M3
+    // (bordo junto ao canteiro); aqui só prova que os fatos reproduzem o MedianEdge legado.
+    private static StrokeAnchor PlacementFromFacts(BoundaryFacts f)
+    {
+        if(f.Left.Present && f.Right.Present && f.Left.Kind=="Median" && f.Right.Kind=="TravelLane" && f.Right.Edge==FlowEdge.Left)
+            return StrokeAnchor.InsideRight;
+        if(f.Left.Present && f.Right.Present && f.Right.Kind=="Median" && f.Left.Kind=="TravelLane" && f.Left.Edge==FlowEdge.Left)
+            return StrokeAnchor.InsideLeft;
+        return StrokeAnchor.Centered;
+    }
+
+    // Oráculo congelado do BoundaryContext removido no M3.5 (MedianEdge e relação de fluxo),
+    // para manter a prova de que os fatos neutros reproduzem o posicionamento anterior.
+    private static (StrokeAnchor median,BoundaryFlow flow) LegacyContext(Band left,Band right,bool reverseDirections=false)
+    {
+        var flow=BoundaryFlow.Unspecified;
+        if(!string.IsNullOrEmpty(left.direction) && !string.IsNullOrEmpty(right.direction))
+            flow=left.direction==right.direction?BoundaryFlow.Same:BoundaryFlow.Opposed;
+        string forward=reverseDirections?"Backward":"Forward";
+        string backward=reverseDirections?"Forward":"Backward";
+        var median=StrokeAnchor.Centered;
+        if(left.kind=="Median" && right.kind=="TravelLane" && right.direction==forward)median=StrokeAnchor.InsideRight;
+        if(right.kind=="Median" && left.kind=="TravelLane" && left.direction==backward)median=StrokeAnchor.InsideLeft;
+        return (median,flow);
+    }
+
+    private static void CheckBoundaryFacts(Dictionary<string,Band[]> catalog)
+    {
+        int pairs=0,median=0,transitionPairs=0;
+        foreach(var entry in catalog)
+        {
+            var bands=entry.Value;int n=bands.Length;
+            var mirrored=new Band[n];
+            for(int i=0;i<n;i++)mirrored[i]=bands[n-1-i];
+            int forward=bands.Count(b=>b.kind=="TravelLane" && b.direction=="Forward");
+            int backward=bands.Count(b=>b.kind=="TravelLane" && b.direction=="Backward");
+            for(int k=0;k<=n;k++)
+            {
+                var facts=BoundaryFacts.FromSection(bands,k);
+                Assert(facts.ForwardLanes.Value==forward && facts.BackwardLanes.Value==backward,"M3.1 faixas por sentido "+entry.Key);
+                Assert(facts.OuterEdge==(k==0 || k==n) && facts.Left.Present==(k>0) && facts.Right.Present==(k<n),"M3.1 bordas externas "+entry.Key+"#"+k);
+                // Mesma divisa física lida no referencial invertido: lados trocados, sentido
+                // invertido, mas a borda do fluxo (física) igual.
+                var other=BoundaryFacts.FromSection(mirrored,n-k,true);
+                Assert(facts.Left.Present==other.Right.Present && facts.Right.Present==other.Left.Present,"M3.1 inversão: presença "+entry.Key+"#"+k);
+                if(facts.Left.Present)
+                    Assert(facts.Left.Kind==other.Right.Kind && facts.Left.Edge==other.Right.Edge &&
+                        (facts.Left.Flow==FlowSide.None)==(other.Right.Flow==FlowSide.None) &&
+                        (facts.Left.Flow==FlowSide.None || facts.Left.Flow!=other.Right.Flow),"M3.1 inversão: borda do fluxo física "+entry.Key+"#"+k);
+                Assert(facts.Relation==other.Relation,"M3.1 inversão: relação de fluxo "+entry.Key+"#"+k);
+                if(k==0 || k==n)continue;
+                foreach(bool reverse in new[]{false,true})
+                {
+                    var pair=BoundaryFacts.FromBands(bands[k-1],bands[k],reverse);
+                    var context=LegacyContext(bands[k-1],bands[k],reverse);
+                    Assert(pair.Left.Kind==bands[k-1].kind && pair.Right.Kind==bands[k].kind && pair.Relation==context.flow,
+                        "M3.1 fatos iguais ao contexto "+entry.Key+"#"+k);
+                    Assert(PlacementFromFacts(pair)==context.median,$"M3.1 fatos reproduzem MedianEdge {entry.Key}#{k} reverse={reverse}");
+                    Assert(!pair.ForwardLanes.HasValue && !pair.BackwardLanes.HasValue,"M3.1 contagem desconhecida sem a seção");
+                    pairs++;if(context.median!=StrokeAnchor.Centered)median++;
+                }
+            }
+        }
+        // Transições: as mesmas leituras por metade que o resolvedor faz (x>y = leitura invertida).
+        foreach(var (a,b) in new[]{("local-mao-dupla","avenida-canteiro"),("avenida-canteiro","local-mao-dupla"),
+            ("local-mao-dupla","bike-collector"),("four-lane-arterial","avenida-canteiro"),
+            ("one-way-collector","one-way-arterial"),("tree-lined-local","grand-boulevard")})
+        {
+            var book=new Sketchbook(catalog);
+            foreach(var (id,x0,x1) in new[]{(a,0.0,150.0),(b,150.0,300.0)})
+            {
+                Assert(Alignment.TryCreate(new Point(x0,0),new Point((x0+x1)*.5,0),new Point(x1,0),catalog[id].Sum(z=>z.width),out var path,out var e),e);
+                Assert(book.Commit(book.Propose(id,path,out e)),id+" "+e);
+            }
+            foreach(var node in book.Layout.Nodes)
+            {
+                var patch=node.Value[0].Patch;
+                if(patch==null || !patch.IsTransition)continue;
+                var ba=catalog[book.Road(patch.RoadA).ProfileId];var bb=catalog[book.Road(patch.RoadB).ProfileId];
+                for(int k=1;k<patch.Strips.Count;k++)
+                    foreach(bool sideA in new[]{true,false})
+                    {
+                        int x=sideA?patch.Strips[k-1].BandA:patch.Strips[k-1].BandB,y=sideA?patch.Strips[k].BandA:patch.Strips[k].BandB;
+                        if(x<0 || y<0)continue;
+                        var bands=sideA?ba:bb;
+                        var facts=BoundaryFacts.FromBands(bands[x],bands[y],x>y);
+                        var context=LegacyContext(bands[x],bands[y],x>y);
+                        Assert(PlacementFromFacts(facts)==context.median && facts.Relation==context.flow,$"M3.1 transição {a} → {b} borda {k}");
+                        transitionPairs++;
+                    }
+            }
+        }
+        // Terceira categoria: sempre desconhecida, nunca falsa nem zero.
+        foreach(var name in BoundaryFacts.NotRepresented)
+        {
+            var fact=BoundaryFacts.Unrepresented<bool>(name);
+            bool threw=false;try{var _=fact.Value;}catch(InvalidOperationException){threw=true;}
+            Assert(fact.State==FactState.Unknown && !fact.HasValue && threw,"M3.1 fato não representado desconhecido: "+name);
+        }
+        bool rejected=false;try{BoundaryFacts.Unrepresented<int>("lanes");}catch(ArgumentException){rejected=true;}
+        Assert(rejected,"M3.1 nome de fato fora da lista recusado");
+        rejected=false;try{Fact<bool>.Declared(true,"");}catch(ArgumentException){rejected=true;}
+        Assert(rejected && Fact<bool>.Declared(true,"scenario:teste").Origin=="scenario:teste","M3.1 fato declarado exige origem");
+        Console.WriteLine($"M3.1 · fatos neutros: {pairs} leituras de divisa iguais ao contexto, {median} com MedianEdge reproduzido só por fatos; {transitionPairs} metades de transição; inversão física; {BoundaryFacts.NotRepresented.Count} fatos não representados sempre desconhecidos");
+    }
+
+    // M2: contrato de resolução e resolvedor de compatibilidade sobre o esquema 1.
+    private static void CheckCompatibilityResolver(string root,Dictionary<string,Band[]> catalog)
+    {
+        var rules=MarkingCatalog.Load(Path.Combine(root,"packs/usa/markings.json"));
+        var resolver=new MarkingResolver(rules);
+        var group=new StrokeGroup(StrokeAnchor.Centered,new[]{new StrokeSpec(0,.15,"t",StrokePattern.Continuous)});
+        var target=BoundaryRef.OnTransition(7,2);
+        bool Throws(Action a){try{a();return false;}catch(ArgumentException){return true;}}
+        // Invariantes da §4.5, garantidos pelas fábricas.
+        var drawn=ResolvedMarking.Drawn(target,group,"r#1","role.x");
+        Assert(drawn.State==MarkingState.Drawn && drawn.Group==group && drawn.Missing.Count==0 && drawn.Capability==null,"M2 Drawn");
+        Assert(Throws(()=>ResolvedMarking.Drawn(target,group,null,"role.x")) && Throws(()=>ResolvedMarking.Drawn(target,null,"r","role.x")),"M2 Drawn exige grupo e RuleRef");
+        Assert(Throws(()=>ResolvedMarking.Drawn(target,group,"r",null)) && Throws(()=>ResolvedMarking.Drawn(target,group,"r","")),"M3.5 Drawn exige função");
+        var pending=ResolvedMarking.PendingData(target,new[]{"declared:passing@5","fact:class"},"r#2","role.x");
+        Assert(pending.Group==null && pending.Missing.Count==2,"M2 PendingData");
+        Assert(Throws(()=>ResolvedMarking.PendingData(target,new string[0],"r","role.x")) &&
+            Throws(()=>ResolvedMarking.PendingData(target,new[]{"classe"},"r","role.x")) &&
+            Throws(()=>ResolvedMarking.PendingData(target,new[]{"fact:x"},null,"role.x")) &&
+            Throws(()=>ResolvedMarking.PendingData(target,new[]{"fact:x"},"r",null)),"M2 PendingData exige itens tipados, RuleRef e função");
+        Assert(ResolvedMarking.Disabled(target,"role.x","cenário").Origin=="cenário" &&
+            Throws(()=>ResolvedMarking.Disabled(target,"role.x",null)),"M2 Disabled exige Origin");
+        Assert(ResolvedMarking.NotApplicable(target,"role.x","r#3").RuleRef=="r#3" &&
+            Throws(()=>ResolvedMarking.NotApplicable(target,"role.x",null)),"M2 NotApplicable exige RuleRef");
+        Assert(ResolvedMarking.Unsupported(target,"role.x","pack:role.x").RuleRef==null &&
+            ResolvedMarking.Unsupported(target,"role.x","engine:pattern.dotted","r#4").RuleRef=="r#4" &&
+            Throws(()=>ResolvedMarking.Unsupported(target,"role.x","pack:role.x","r")) &&
+            Throws(()=>ResolvedMarking.Unsupported(target,"role.x","engine:pattern.dotted")) &&
+            Throws(()=>ResolvedMarking.Unsupported(target,"role.x","dotted","r")),"M2 Unsupported: pack: sem regra, engine: com regra");
+        // Adaptador: mesmo grupo do esquema 1 em todas as divisas, só Drawn, sem função.
+        int drawnCount=0,empty=0;
+        foreach(var entry in catalog)
+        {
+            var bands=entry.Value;
+            double width=bands.Sum(b=>b.width);
+            Assert(Alignment.TryCreate(new Point(0,0),new Point(50,0),new Point(100,0),width,out var axis,out var why),why);
+            var forward=new PhysicalRoad(1,entry.Key,axis,new long[]{10,20});
+            var backward=new PhysicalRoad(1,entry.Key,axis,new long[]{20,10});
+            var results=resolver.ResolveRoad(forward,bands);
+            var other=resolver.ResolveRoad(backward,bands);
+            Assert(results.Length==bands.Length+1 && results[0]==null && results[bands.Length]==null,"M2 bordas externas sem resultado legado "+entry.Key);
+            for(int k=1;k<bands.Length;k++)
+            {
+                var legacy=rules.Resolve(entry.Key,BoundaryFacts.FromBands(bands[k-1],bands[k]));
+                var r=results[k];
+                if(legacy==null){Assert(r==null && other[k]==null,"M2 sem resultado onde o esquema 1 não pinta "+entry.Key+"#"+k);empty++;continue;}
+                drawnCount++;
+                Assert(r is DrawnLegacy && r.Group.Equals(legacy) &&
+                    r.RuleRef!=null && r.RuleRef.StartsWith("markings.json#rules["),"M2 Drawn igual ao esquema 1 "+entry.Key+"#"+k);
+                Assert(r.Target.Equals(BoundaryRef.OnRoad(forward,k,bands.Length)) && r.Target.Ordinal==k &&
+                    other[k].Target.Ordinal==bands.Length-k,"M2 ordinal canônico pelo nó de menor ID "+entry.Key+"#"+k);
+            }
+        }
+        // Inversão: a mesma divisa física mantém o ordinal canônico.
+        var avenue=catalog["local-mao-dupla"];
+        double total=avenue.Sum(b=>b.width);
+        Assert(Alignment.TryCreate(new Point(0,0),new Point(50,0),new Point(100,0),total,out var line,out var lineWhy),lineWhy);
+        Assert(Alignment.TryCreate(new Point(100,0),new Point(50,0),new Point(0,0),total,out var back,out lineWhy),lineWhy);
+        var r1=new PhysicalRoad(4,"local-mao-dupla",line,new long[]{3,9});
+        var r2=new PhysicalRoad(4,"local-mao-dupla",back,new long[]{9,3});
+        for(int k=0;k<=avenue.Length;k++)
+            Assert(BoundaryRef.OnRoad(r1,k,avenue.Length).Equals(BoundaryRef.OnRoad(r2,avenue.Length-k,avenue.Length)),"M2 ordinal estável na inversão #"+k);
+        // Transições: resolvedor igual ao oráculo do comportamento anterior do cliente.
+        int sides=0;
+        foreach(var (a,b) in new[]{("local-mao-dupla","avenida-canteiro"),("avenida-canteiro","local-mao-dupla"),
+            ("local-mao-dupla","bike-collector"),("four-lane-arterial","avenida-canteiro"),
+            ("one-way-collector","one-way-arterial"),("tree-lined-local","grand-boulevard")})
+        {
+            var book=new Sketchbook(catalog);
+            foreach(var (id,x0,x1) in new[]{(a,0.0,150.0),(b,150.0,300.0)})
+            {
+                Assert(Alignment.TryCreate(new Point(x0,0),new Point((x0+x1)*.5,0),new Point(x1,0),catalog[id].Sum(z=>z.width),out var p,out var e),e);
+                Assert(book.Commit(book.Propose(id,p,out e)),id+" "+e);
+            }
+            JunctionPatch patch=null;
+            foreach(var pair in book.Layout.Nodes)if(pair.Value[0].Patch!=null && pair.Value[0].Patch.IsTransition)patch=pair.Value[0].Patch;
+            Assert(patch!=null,"M2 transição "+a+" → "+b);
+            var ra=book.Road(patch.RoadA);var rb=book.Road(patch.RoadB);
+            var ba=catalog[ra.ProfileId];var bb=catalog[rb.ProfileId];
+            var res=resolver.ResolveTransition(patch,ra,rb,ba,bb);
+            for(int k=1;k<patch.Strips.Count;k++)
+            {
+                var l=patch.Strips[k-1];var r=patch.Strips[k];
+                StrokeGroup Key(bool sideA)
+                {
+                    int x=sideA?l.BandA:l.BandB,y=sideA?r.BandA:r.BandB;
+                    var bands=sideA?ba:bb;
+                    if(x<0 || y<0)return null;
+                    return rules.Resolve(sideA?ra.ProfileId:rb.ProfileId,BoundaryFacts.FromBands(bands[x],bands[y],x>y));
+                }
+                var keyA=Key(true);var keyB=Key(false);
+                if(keyA==null && keyB!=null && keyB.Anchor!=StrokeAnchor.Centered)keyA=keyB;
+                if(keyB==null && keyA!=null && keyA.Anchor!=StrokeAnchor.Centered)keyB=keyA;
+                Assert(StrokeGroup.Same(keyA,res.SideA[k]?.Group) && StrokeGroup.Same(keyB,res.SideB[k]?.Group),$"M2 transição {a} → {b} borda {k}");
+                foreach(var m in new[]{res.SideA[k],res.SideB[k]})
+                    if(m!=null){sides++;Assert(m.Target.Transition && m.Target.Ordinal==k,"M2 alvo da transição");}
+            }
+        }
+        // Nó da transição: correto com a via A em qualquer orientação e único por transição,
+        // inclusive num laço de duas vias que compartilham as duas pontas (se o motor o aceitar).
+        int nodeCases=0;
+        foreach(bool flipA in new[]{false,true})
+        {
+            var book=new Sketchbook(catalog);
+            Assert(Alignment.TryCreate(flipA?new Point(150,0):new Point(0,0),new Point(75,0),flipA?new Point(0,0):new Point(150,0),
+                catalog["local-mao-dupla"].Sum(z=>z.width),out var pa,out var ea),ea);
+            Assert(book.Commit(book.Propose("local-mao-dupla",pa,out ea)),ea);
+            Assert(Alignment.TryCreate(new Point(150,0),new Point(225,0),new Point(300,0),catalog["avenida-canteiro"].Sum(z=>z.width),out var pb,out var eb),eb);
+            Assert(book.Commit(book.Propose("avenida-canteiro",pb,out eb)),eb);
+            foreach(var pair in book.Layout.Nodes)
+            {
+                var patch=pair.Value[0].Patch;
+                if(patch==null || !patch.IsTransition)continue;
+                var t=resolver.ResolveTransition(patch,book.Road(patch.RoadA),book.Road(patch.RoadB),
+                    catalog[book.Road(patch.RoadA).ProfileId],catalog[book.Road(patch.RoadB).ProfileId]);
+                foreach(var m in t.SideA)if(m!=null){Assert(m.Target.Owner==pair.Key,"M2 nó da transição com a via A "+(flipA?"invertida":"direta"));nodeCases++;}
+            }
+        }
+        var loop=new Sketchbook(catalog);
+        bool loopBuilt=Alignment.TryCreate(new Point(0,0),new Point(100,120),new Point(200,0),catalog["local-mao-dupla"].Sum(z=>z.width),out var la,out var le) &&
+            loop.Commit(loop.Propose("local-mao-dupla",la,out le)) &&
+            Alignment.TryCreate(new Point(200,0),new Point(100,-120),new Point(0,0),catalog["tree-lined-local"].Sum(z=>z.width),out var lb,out le) &&
+            loop.Commit(loop.Propose("tree-lined-local",lb,out le));
+        var loopNodes=new HashSet<long>();int loopPatches=0;
+        if(loopBuilt)
+            foreach(var pair in loop.Layout.Nodes)
+            {
+                var patch=pair.Value[0].Patch;
+                if(patch==null || !patch.IsTransition)continue;
+                loopPatches++;
+                var t=resolver.ResolveTransition(patch,loop.Road(patch.RoadA),loop.Road(patch.RoadB),
+                    catalog[loop.Road(patch.RoadA).ProfileId],catalog[loop.Road(patch.RoadB).ProfileId]);
+                foreach(var m in t.SideA)if(m!=null){Assert(m.Target.Owner==pair.Key,"M2 nó correto no laço");loopNodes.Add(m.Target.Owner);}
+            }
+        string loopNote=!loopBuilt?"laço de duas vias recusado pelo motor":loopPatches==2?$"laço com duas transições em nós distintos ({loopNodes.Count})":$"laço com {loopPatches} transição(ões)";
+        Console.WriteLine($"M2 · nó da transição correto com a via A direta e invertida ({nodeCases} divisas); {loopNote}");
+        Console.WriteLine($"M2 · contrato com invariantes dos quatro estados; adaptador igual ao esquema 1 em {drawnCount} divisas pintadas e {empty} sem resultado; ordinal canônico e estável na inversão; seis transições iguais ao oráculo anterior ({sides} metades pintadas)");
+    }
+
+    private static void CheckRegionalMarkings(string root, Dictionary<string,Band[]> catalog)
+    {
+        string source=Path.Combine(root,"packs/usa/markings.json");
+        var rules=MarkingCatalog.Load(source);
+        BoundaryFacts Context(string id,int left) =>
+            BoundaryFacts.FromBands(catalog[id][left],catalog[id][left+1]);
+        var dashed=rules.Resolve("four-lane-arterial",Context("four-lane-arterial",2));
+        var dashStroke=dashed.Strokes[0];
+        Assert(dashed.Strokes.Count==1 && dashStroke.ColorToken=="marking.white" && Math.Abs(dashStroke.Width-.1524)<1e-9 &&
+            dashStroke.Pattern.Kind==StrokePatternKind.Dashed &&
+            Math.Abs(dashStroke.Pattern.Segment-3.048)<1e-9 && Math.Abs(dashStroke.Pattern.Gap-9.144)<1e-9,"Unidades do pacote USA");
+        var center=Context("four-lane-arterial",3);
+        var doubleLine=rules.Resolve("four-lane-arterial",center);
+        Assert(doubleLine.Strokes.Count==2 && doubleLine.Strokes[0].ColorToken=="marking.yellow" &&
+            doubleLine.Strokes[0].Pattern.Period==0 && doubleLine.Strokes[1].Pattern.Period==0,"Centro duplo da arterial");
+        var left=doubleLine.Extent(0,.08,.08);
+        var right=doubleLine.Extent(1,.08,.08);
+        Assert(left.From>=-.080001 && right.To<=.080001 && left.To<right.From,"Traços duplos independentes");
+        Assert(rules.Resolve("local-mao-dupla",Context("local-mao-dupla",1))==null,"Sem linha central automática");
+        Assert(rules.Resolve("another-pack-profile",center)==null,"Regra de centro não se propaga");
+        Assert(rules.Resolve("bike-collector",Context("bike-collector",1))==null,"Ciclovia fora desta regra");
+        var medianLeft=rules.Resolve("avenida-canteiro",Context("avenida-canteiro",2));
+        var medianRight=rules.Resolve("avenida-canteiro",Context("avenida-canteiro",3));
+        Assert(medianLeft.Strokes[0].ColorToken=="marking.yellow" && medianRight.Strokes[0].ColorToken=="marking.yellow" &&
+            medianLeft.Anchor==StrokeAnchor.InsideLeft &&
+            medianRight.Anchor==StrokeAnchor.InsideRight,"Bordos internos da avenida");
+        Assert(medianLeft.Extent(0,3,0).To==0 && medianRight.Extent(0,0,3).From==0,
+            "Bordos no asfalto sem invasão do canteiro de largura zero");
+        var avenue=catalog["avenida-canteiro"];
+        var reverse=rules.Resolve("avenida-canteiro",BoundaryFacts.FromBands(avenue[3],avenue[2],true));
+        Assert(reverse.Anchor==StrokeAnchor.InsideRight,"Bordo preservado com a seção invertida");
+        Assert(rules.Resolve("avenida-canteiro",BoundaryFacts.FromBands(avenue[3],avenue[3]))==null,
+            "Sem pintura entre dois canteiros");
+        CheckStrokeGroupParity(rules,catalog);
+        string alternate=Path.Combine(Path.GetTempPath(),"uw-markings-"+Guid.NewGuid().ToString("N")+".json");
+        try
+        {
+            var json=File.ReadAllText(source);
+            File.WriteAllText(alternate,json.Replace("\"dashFt\": 10","\"dashFt\": 15"));
+            Assert(Math.Abs(MarkingCatalog.Load(alternate)
+                .Resolve("four-lane-arterial",Context("four-lane-arterial",2)).Strokes[0].Pattern.Segment-4.572)<1e-9,
+                "Comprimento alterado somente pelo pacote");
+            File.WriteAllText(alternate,json.Replace("\"widthStatus\": \"option\",",""));
+            bool rejected=false;
+            try { MarkingCatalog.Load(alternate); }
+            catch(InvalidDataException error){rejected=error.Message.Contains(alternate);}
+            Assert(rejected,"Regra sem classificação é recusada com caminho");
+        }
+        finally { File.Delete(alternate); }
+        Console.WriteLine("U04.3c · catálogo USA, escopo, traços duplos, unidades e validação do arquivo");
+    }
+
     internal static void Run()
     {
         var dir=new DirectoryInfo(Environment.CurrentDirectory);
@@ -21,6 +1351,16 @@ internal static class JunctionChecks
         var catalog=data.RootElement.GetProperty("profiles").EnumerateArray().ToDictionary(
             p=>p.GetProperty("id").GetString(),p=>JsonSerializer.Deserialize<Band[]>(p.GetProperty("elements").GetRawText(),
             new JsonSerializerOptions{IncludeFields=true}));
+        CheckRegionalMarkings(dir.FullName,catalog);
+        CheckCompatibilityResolver(dir.FullName,catalog);
+        CheckBoundaryFacts(catalog);
+        CheckMarkingPack(dir.FullName,catalog);
+        CheckSemanticResolver(dir.FullName,catalog);
+        CheckResolverSwitch(dir.FullName,catalog);
+        CheckCleanup(dir.FullName,catalog);
+        CheckBoundaryChains(catalog);
+        CheckResolvedStrokes(dir.FullName,catalog);
+        CheckStrokePhases(dir.FullName,catalog);
         foreach(var entry in data.RootElement.GetProperty("profiles").EnumerateArray())
         {
             var id=entry.GetProperty("id").GetString();
@@ -277,6 +1617,100 @@ internal static class JunctionChecks
         revise.Undo();Assert(State(revise)==plain && revise.Layout.ArmsAt(joint)[0].Patch==null,"troca de perfil: desfazer");
         revise.Redo();Assert(swapped.SequenceEqual(revise.Save()),"troca de perfil: refazer");
         Console.WriteLine("Troca de perfil em via existente: transição criada, prévia isolada, UWR1, desfazer e refazer");
+        // U04.3a · Continuidade da sinalização nas transições, sem regra nova.
+        // Divisas da transição coincidem com as divisas das vias no recorte, e a coordenada
+        // longitudinal (fase do tracejado) é contínua em transições, divisões e inversões.
+        Point BoundaryOf(PhysicalRoad road,double station,int left,int right)
+        {
+            var bands=catalog[road.ProfileId];
+            int edge=Math.Min(left,right);
+            double offset=0;for(int j=0;j<=edge;j++)offset+=bands[j].width;
+            var row=JunctionLayout.Section(road.Path,station);
+            return row.left+(row.right-row.left)*(offset/road.Path.Width);
+        }
+        double worstSeam=0,worstJump=0;
+        void Continuity(string source,string target,bool reverse=false,bool bend=false)
+        {
+            var city=new Sketchbook(catalog);
+            Add(city,source,-150,0,0,0);
+            var end=new Point(150,bend?50:0);
+            var path=PathOf(target,reverse?end:new Point(0,0),reverse?new Point(0,0):end,new Point(75,0));
+            Assert(city.Commit(city.Propose(target,path,out var why)),"U04.3a "+why);
+            var taper=city.Layout.ArmsAt(city[0].EndId)[0].Patch;
+            var rowsT=taper.Rows;
+            Assert(taper.Strips.Count==rowsT[0].Edges.Length-1 && rowsT.Count>=4,"U04.3a divisas expostas");
+            Assert(rowsT[0].RoadId==taper.RoadA && rowsT[rowsT.Count-1].RoadId==taper.RoadB,"U04.3a ordem das linhas");
+            foreach(var (row,useA) in new[]{(rowsT[0],true),(rowsT[rowsT.Count-1],false)})
+            {
+                var road=city.Road(row.RoadId);
+                var arm=city.Layout.ArmsAt(city[0].EndId).Single(x=>x.Road.Id==road.Id);
+                Assert(Math.Abs(row.Station-arm.Station)<1e-9,"U04.3a linha na estaca do recorte");
+                for(int k=1;k<taper.Strips.Count;k++)
+                {
+                    int x=useA?taper.Strips[k-1].BandA:taper.Strips[k-1].BandB;
+                    int y=useA?taper.Strips[k].BandA:taper.Strips[k].BandB;
+                    if(x<0 || y<0 || Math.Abs(x-y)!=1)continue;
+                    double seam=(row.Edges[k]-BoundaryOf(road,row.Station,x,y)).Length;
+                    worstSeam=Math.Max(worstSeam,seam);
+                    Assert(seam<1e-6,$"U04.3a emenda {source} → {target}: {seam}");
+                }
+            }
+            var marks=MarkingChains.Build(city.Layout);
+            Assert(marks.Count==1,"U04.3a uma cadeia atravessa a transição");
+            double previous=double.NaN;int sign=0;
+            foreach(var row in rowsT)
+            {
+                double c=marks.Coordinate(city.Road(row.RoadId),row.Station);
+                if(!double.IsNaN(previous))
+                {
+                    double step=c-previous;
+                    if(sign==0)sign=Math.Sign(step);
+                    Assert(Math.Sign(step)==sign || Math.Abs(step)<1e-9,"U04.3a coordenada monótona");
+                    worstJump=Math.Max(worstJump,Math.Abs(step));
+                }
+                previous=c;
+            }
+            var ra=city.Road(taper.RoadA);var rb=city.Road(taper.RoadB);
+            long node=city[0].EndId;
+            double atA=marks.Coordinate(ra,ra.StartId==node?0:ra.Path.Length);
+            double atB=marks.Coordinate(rb,rb.StartId==node?0:rb.Path.Length);
+            Assert(Math.Abs(atA-atB)<1e-9,"U04.3a fase contínua no nó");
+        }
+        Continuity(local,ave);
+        Continuity(ave,local,true);
+        Continuity(local,"bike-collector",false,true);
+        Continuity("four-lane-arterial",ave);
+        Continuity("one-way-collector","one-way-arterial");
+        Continuity("tree-lined-local","grand-boulevard");
+        // Divisão, inversão e histórico não deslocam a fase num mesmo ponto do mundo.
+        var line=new Sketchbook(catalog);
+        Add(line,local,0,0,300,0);
+        long original=line[0].Id;
+        double Phase(Sketchbook book,Point at)
+        {
+            var marks=MarkingChains.Build(book.Layout);
+            for(int i=0;i<book.Count;i++)
+            {
+                var r=book[i];double t=r.Path.Project(at);
+                if((r.Path.At(t)-at).Length<1e-6)return marks.Coordinate(r,r.Path.DistanceAt(t));
+            }
+            throw new Exception("ponto fora");
+        }
+        var probe=new Point(180,0);
+        double before=Phase(line,probe);
+        Assert(line.Commit(line.Split(original,new Point(100,0),out var splitWhy)),"U04.3a divisão "+splitWhy);
+        Assert(line.Count==2 && Math.Abs(Phase(line,probe)-before)<1e-9,"U04.3a fase após divisão");
+        line.Undo();
+        Assert(Math.Abs(Phase(line,probe)-before)<1e-9,"U04.3a fase após desfazer");
+        line.Redo();
+        Assert(Math.Abs(Phase(line,probe)-before)<1e-9,"U04.3a fase após refazer");
+        line.Undo();
+        Assert(line.Commit(line.Reverse(original,out var reverseWhy)),"U04.3a inversão "+reverseWhy);
+        Assert(Math.Abs(Phase(line,probe)-before)<1e-9,"U04.3a fase independente do sentido de desenho");
+        var corner=new Sketchbook(catalog);
+        Add(corner,local,0,0,100,0);Add(corner,local,100,0,100,100);
+        Assert(MarkingChains.Build(corner.Layout).Count==2,"U04.3a cadeia para na esquina em L");
+        Console.WriteLine($"U04.3a · seis transições: emenda máx. {worstSeam:E1} m, passo máx. da coordenada {worstJump:F2} m; fase igual após divisão, desfazer, refazer e inversão; cadeia para na esquina");
         for(int i=1;i<=30;i++)
         {
             Add(t,ave,-100,200*i,100,200*i);
