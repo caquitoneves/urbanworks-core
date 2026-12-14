@@ -1,6 +1,6 @@
 # Documentação do Urbanworks
 
-> **Direção do jogo:** comece pela [Visão do Jogo](produto/visao-do-jogo.md), que define a identidade central do Urbanworks e a coerência esperada entre cidade física, vida humana, economia, instituições, leis e história. O [Modelo de Produto](02-modelo-de-produto.md) detalha a experiência, o escopo e a estratégia de lançamento.
+> **Direção do jogo:** comece pela [Visão do Jogo](visao-do-jogo.md), que define a identidade central do Urbanworks e a coerência esperada entre cidade física, vida humana, economia, instituições, leis e história. O [Modelo de Produto](02-modelo-de-produto.md) detalha a experiência, o escopo e a estratégia de lançamento.
 
 Ponto de entrada da biblioteca documental. Cada categoria tem uma finalidade própria, e **só os documentos
 fundamentais e os ADRs são fontes de decisão**: especificações detalham decisões já tomadas, e referências são
@@ -19,10 +19,6 @@ A base contém um estudo de traçado em plano. Nenhum marco de implementação a
 [Orientação para continuidade](planos/prompt-continuacao.md)
 
 ## Fundamentais: fontes de autoridade
-
-| Documento | Autoridade sobre |
-|---|---|
-| [Visão do Jogo](produto/visao-do-jogo.md) | Identidade, ambição, coerência causal e limites conceituais do simulador. Orienta a interpretação do produto; não aprova implementação. |
 
 | Documento | Autoridade sobre |
 |---|---|
