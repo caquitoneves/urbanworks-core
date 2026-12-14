@@ -92,7 +92,10 @@ namespace Urbanworks.Client
                 case "Desnível sem estrutura validada":return "Grade separation requires a validated structure";
                 case "Pontas incompatíveis":return "Incompatible endpoints";
                 case "As vias se sobrepõem. Afaste os eixos.":return "Roads overlap. Move the centerlines apart.";
-                case "Perfis em linha exigem transição explícita":return "These profiles require an explicit transition";
+                case "Sentidos incompatíveis para transição em linha":return "Incompatible traffic directions for this transition";
+                case "Espaço insuficiente para transição de perfil":return "Extend the roads to fit the transition";
+                case "Transição inválida. Suavize a curva.":return "Invalid transition. Ease the bend.";
+                case "A transição invade outra superfície. Afaste as vias.":return "Transition overlaps another surface. Move the roads apart.";
                 case "Contorno inválido. Afaste a curva ou abra o ângulo.":return "Invalid junction. Move the bend away or widen the angle.";
                 case "Elemento de perfil inválido":return "Invalid cross-section element";
                 case "Largura incompatível com o perfil":return "Road width does not match the cross-section";

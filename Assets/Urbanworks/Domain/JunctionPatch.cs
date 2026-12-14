@@ -361,12 +361,17 @@ namespace Urbanworks.Domain
                 patch.contour.Add(mouths[i].left.Outer.P);
                 patch.Corner(arms[i],arms[j],mouths[i].left,mouths[j].right);
             }
+            return patch.ValidContour(first.Origin);
+        }
+
+        private bool ValidContour(Point origin)
+        {
             double area=0;
-            var ring=patch.contour;
+            var ring=contour;
             for(int i=0;i<ring.Count;i++)
             {
                 Point p=ring[i],q=ring[(i+1)%ring.Count];
-                area+=Cross(p-first.Origin,q-first.Origin)*.5;
+                area+=Cross(p-origin,q-origin)*.5;
                 for(int j=i+2;j<ring.Count;j++)
                 {
                     Point r=ring[j],s=ring[(j+1)%ring.Count];
@@ -374,7 +379,7 @@ namespace Urbanworks.Domain
                        Cross(s-r,p-r)*Cross(s-r,q-r)<-1e-10)return false;
                 }
             }
-            return !patch.inverted && area>0 && Math.Abs(area-patch.Area)<1e-7*Math.Max(1,area);
+            return !inverted && area>0 && Math.Abs(area-Area)<1e-7*Math.Max(1,area);
         }
     }
 }

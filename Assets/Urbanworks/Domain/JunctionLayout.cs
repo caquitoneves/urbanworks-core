@@ -184,13 +184,17 @@ namespace Urbanworks.Domain
                 }
                 if(arms.Count==2 && arms[0].Trim==0)
                 {
-                    if(!Compatible(arms[0],arms[1]))
+                    if(Compatible(arms[0],arms[1]))continue;
+                    if(!JunctionPatch.Transition(arms[0],arms[1],out var taper,out var failure))
                     {
-                        error="Perfis em linha exigem transição explícita";
-                        diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.ProfileDiscontinuity,
-                            arms[0].Origin,node,arms[0].Road.Id,arms[1].Road.Id);
+                        error=failure==SpatialDiagnosticKind.ProfileDiscontinuity?
+                            "Sentidos incompatíveis para transição em linha":
+                            failure==SpatialDiagnosticKind.JunctionSpacing?
+                            "Espaço insuficiente para transição de perfil":"Transição inválida. Suavize a curva.";
+                        diagnostic=new SpatialDiagnostic(failure,arms[0].Origin,node,arms[0].Road.Id,arms[1].Road.Id);
                         return false;
                     }
+                    arms[0].Patch=arms[1].Patch=taper;
                     continue;
                 }
                 foreach(var arm in arms)
@@ -219,8 +223,13 @@ namespace Urbanworks.Domain
                     return false;
                 }
             foreach(var road in roads)plan.PlanCrossings(road,previous);
-            if(plan.Rings.Count>0 && new RoadFootprint(plan).RingConflict(roads,out diagnostic))
-            {error="A rotatória invade outra superfície. Reduza o raio ou afaste as vias.";return false;}
+            if(new RoadFootprint(plan).PatchConflict(roads,out diagnostic))
+            {
+                error=plan.CircleAt(diagnostic.Value.NodeId)!=null?
+                    "A rotatória invade outra superfície. Reduza o raio ou afaste as vias.":
+                    "A transição invade outra superfície. Afaste as vias.";
+                return false;
+            }
             plan.BuildTicks=timer.ElapsedTicks;
             layout=plan;
             return true;

@@ -172,12 +172,111 @@ internal static class JunctionChecks
             Check(tt,$"T a {deg}° avenida × rua local",3);
         }
         StageEChecks.Run(catalog,Add,t,x,y,curve,ob);
-        var invalid=new Sketchbook(catalog);
-        Add(invalid,ave,-100,0,0,0);
-        var before=invalid.Save();
-        Assert(invalid.Propose(local,PathOf(local,new Point(0,0),new Point(100,0)),out var reason)==null &&
-            reason.Contains("transição") && before.SequenceEqual(invalid.Save()),"Transição implícita");
-        Console.WriteLine("Transição recusada sem mutação");
+        void Transition(string source,string target,bool reverse=false,bool bend=false)
+        {
+            var city=new Sketchbook(catalog);
+            Add(city,source,-150,0,0,0);
+            var before=city.Save();
+            var original=State(city);
+            var end=new Point(150,bend?50:0);
+            var origin=new Point(0,0);
+            var path=PathOf(target,reverse?end:origin,reverse?origin:end,new Point(75,0));
+            var change=city.Propose(target,path,out var why);
+            Assert(change!=null && before.SequenceEqual(city.Save()),source+" → "+target+" "+why);
+            Assert(city.Commit(change),"confirmar transição");
+            var node=city[0].EndId;
+            var taper=city.Layout.ArmsAt(node)[0].Patch;
+            Assert(taper.IsTransition && taper.Area>0 && taper.Faces.All(f=>f.BandIndex>=0 &&
+                catalog[city.Road(f.RoadId).ProfileId][f.BandIndex].kind==f.Kind),"origem das bandas");
+            double half=city.Layout.Trim(city[0].Id,false);
+            Assert(half==city.Layout.Trim(city[1].Id,!reverse),"recortes simétricos");
+            if(!bend)Assert(Math.Abs(taper.Area-half*(city[0].Path.Width+path.Width))<1e-6,"área sem buracos");
+            Assert(city.Pick(new Point(half*.5,0),.1).Kind==PickKind.Junction,"seleção na transição");
+            var after=city.Save();
+            var opened=Sketchbook.Open(after,catalog);
+            Assert(opened.Layout.ArmsAt(node)[0].Patch.IsTransition && opened.Save().SequenceEqual(after),"persistência");
+            city.Undo();Assert(original==State(city) && city.Layout.Trim(city[0].Id,false)==0,"desfazer transição");
+            city.Redo();Assert(after.SequenceEqual(city.Save()),"refazer transição");
+        }
+        Transition(local,ave);
+        Transition(ave,local,true);
+        Transition(local,"bike-collector",false,true);
+        Transition("four-lane-arterial",ave);
+        Transition("one-way-collector","one-way-arterial");
+        Transition("tree-lined-local","grand-boulevard");
+        Console.WriteLine("U04.2 · transições de perfil, área, seleção, histórico e persistência");
+        // Cena do ensaio em Play (três pares em X de -120 a 120). Com subida de 32 m, a local
+        // termina em Z=-16 e sua borda (Z=-10) invade a avenida do par central (borda em Z=-13,6):
+        // recusa espacial correta, sem mutação. Com subida de 16 m sobra folga e a cena é válida.
+        SpatialDiagnostic? probeHit=null;
+        string ProbeScene(double rise)
+        {
+            probeHit=null;
+            var city=new Sketchbook(catalog);
+            void Pair(string a,string b,double z,double up)
+            {
+                Add(city,a,-120,z,0,z);
+                var path=PathOf(b,new Point(0,z),new Point(120,z+up),new Point(60,z));
+                var before=city.Save();
+                var change=city.Propose(b,path,out var why,out var diag);
+                if(change==null)
+                {
+                    Assert(before.SequenceEqual(city.Save()),"recusa sem mutação");
+                    probeHit=diag;
+                    throw new OperationCanceledException(why);
+                }
+                Assert(city.Commit(change),b+" "+why);
+            }
+            Pair(local,ave,48,0);
+            Pair("four-lane-arterial",ave,0,0);
+            try{Pair("bike-collector",local,-48,rise);}
+            catch(OperationCanceledException e){return e.Message+"|"+city.Count;}
+            int transitions=0;
+            foreach(var g in city.Layout.Groups)if(g.Count==2 && g[0].Patch!=null && g[0].Patch.IsTransition)transitions++;
+            return "ok|"+city.Count+"|"+transitions;
+        }
+        var invalid=ProbeScene(32);
+        Assert(invalid.StartsWith("As vias se sobrepõem") && invalid.EndsWith("|5") && probeHit.HasValue &&
+            probeHit.Value.Kind==SpatialDiagnosticKind.FootprintOverlap,"Cena do ensaio: invasão da avenida recusada "+invalid);
+        Console.WriteLine($"Cena do ensaio com subida de 32 m: recusa {probeHit.Value.Kind} entre as vias {probeHit.Value.FirstRoadId} e {probeHit.Value.SecondRoadId} em ({probeHit.Value.Location.X:F1}; {probeHit.Value.Location.Z:F1}), 5 trechos mantidos");
+        var valid=ProbeScene(16);
+        Assert(valid=="ok|6|3","Cena do ensaio afastada: seis trechos e três transições "+valid);
+        Console.WriteLine("Cena do ensaio com subida de 16 m: 6 trechos e 3 transições");
+        // Recusas específicas da transição, sempre sem mutação.
+        string Refused(Action<Sketchbook> setup,string profile,Point from,Point to)
+        {
+            var city=new Sketchbook(catalog);
+            setup(city);
+            var before=city.Save();
+            var change=city.Propose(profile,PathOf(profile,from,to),out var why,out var diag);
+            Assert(change==null && before.SequenceEqual(city.Save()),"recusa sem mutação: "+profile+" "+why);
+            return why+" ["+(diag.HasValue?diag.Value.Kind.ToString():"-")+"]";
+        }
+        string shortRun=Refused(c=>Add(c,local,-8,0,0,0),ave,new Point(0,0),new Point(150,0));
+        Assert(shortRun.StartsWith("Espaço insuficiente para transição de perfil"),"Transição curta "+shortRun);
+        string opposed=Refused(c=>Add(c,"one-way-collector",-150,0,0,0),"one-way-arterial",new Point(150,0),new Point(0,0));
+        Assert(opposed.StartsWith("Sentidos incompatíveis para transição em linha"),"Mão única oposta "+opposed);
+        // Vizinho fora da rua local e fora da avenida recortada, mas dentro do alargamento da transição.
+        string neighbour=Refused(c=>{Add(c,local,-150,0,0,0);Add(c,local,-60,-18,10,-18);},ave,new Point(0,0),new Point(150,0));
+        Assert(neighbour.StartsWith("A transição invade outra superfície") || neighbour.StartsWith("As vias se sobrepõem"),"Transição contra vizinho "+neighbour);
+        var clear=new Sketchbook(catalog);
+        Add(clear,local,-150,0,0,0);Add(clear,local,-60,-30,10,-30);Add(clear,ave,0,0,150,0);
+        Assert(clear.Count==3,"Vizinho afastado aceito");
+        Console.WriteLine("Recusas de transição: "+shortRun+" · "+opposed+" · "+neighbour);
+        // Mudança de perfil de uma via existente cria a transição no nó em linha.
+        var revise=new Sketchbook(catalog);
+        Add(revise,local,-150,0,0,0);Add(revise,local,0,0,150,0);
+        long joint=revise[0].EndId;
+        Assert(revise.Layout.ArmsAt(joint)[0].Patch==null,"continuidade direta antes da troca");
+        var plain=State(revise);var plainBytes=revise.Save();
+        var swap=revise.ChangeProfile(revise[1].Id,ave,out var swapWhy);
+        Assert(swap!=null && plainBytes.SequenceEqual(revise.Save()),"troca de perfil: prévia isolada "+swapWhy);
+        Assert(revise.Commit(swap) && revise.Layout.ArmsAt(joint)[0].Patch.IsTransition,"troca de perfil cria transição");
+        var swapped=revise.Save();
+        Assert(Sketchbook.Open(swapped,catalog).Layout.ArmsAt(joint)[0].Patch.IsTransition,"troca de perfil: reabertura");
+        revise.Undo();Assert(State(revise)==plain && revise.Layout.ArmsAt(joint)[0].Patch==null,"troca de perfil: desfazer");
+        revise.Redo();Assert(swapped.SequenceEqual(revise.Save()),"troca de perfil: refazer");
+        Console.WriteLine("Troca de perfil em via existente: transição criada, prévia isolada, UWR1, desfazer e refazer");
         for(int i=1;i<=30;i++)
         {
             Add(t,ave,-100,200*i,100,200*i);
@@ -991,9 +1090,14 @@ internal static class JunctionChecks
 
         var transition=new Sketchbook(catalog);
         Put(transition,"avenida-canteiro",new Point(-100,0),new Point(-50,0),new Point(0,0));
-        var continuation=Make(local,new Point(0,0),new Point(50,0),new Point(100,0));
-        Rejected(transition,local,continuation,SpatialDiagnosticKind.ProfileDiscontinuity,
-            "Descontinuidade de perfil localizada");
+        const string single="one-way-collector";
+        var continuation=Make(single,new Point(0,0),new Point(50,0),new Point(100,0));
+        Rejected(transition,single,continuation,SpatialDiagnosticKind.ProfileDiscontinuity,"Sentidos incompatíveis");
+        Rejected(transition,local,Make(local,new Point(0,0),new Point(3,0),new Point(6,0)),
+            SpatialDiagnosticKind.JunctionSpacing,"Transição sem espaço");
+        Put(transition,local,new Point(0,0),new Point(50,0),new Point(100,0));
+        Rejected(transition,"alley",Make("alley",new Point(2,10),new Point(17,10),new Point(32,10)),
+            SpatialDiagnosticKind.FootprintOverlap,"Invasão da transição");
 
         var spacing=new Sketchbook(catalog);
         Put(spacing,local,new Point(-100,0),new Point(0,0),new Point(100,0));

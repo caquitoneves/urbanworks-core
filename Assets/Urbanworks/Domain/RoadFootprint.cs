@@ -126,45 +126,54 @@ namespace Urbanworks.Domain
             return new Bounds(lo,hi,lo,hi,pad);
         }
 
-        internal bool RingConflict(IReadOnlyList<PhysicalRoad> roads,out SpatialDiagnostic? diagnostic)
+        internal bool PatchConflict(IReadOnlyList<PhysicalRoad> roads,out SpatialDiagnostic? diagnostic)
         {
             diagnostic=null;
             foreach(var id in layout.Rings.Keys)
+                if(Conflict(id,layout.RingPatch(id),roads,out diagnostic))return true;
+            foreach(var node in layout.Nodes)
             {
-                var patch=layout.RingPatch(id);
-                // Descarte por contorno antes de testar os triângulos do anel.
-                var ring=layout.CircleAt(id);
-                double finish=ring==null?0:ring.TotalWidth-ring.Width-ring.CurbWidth;
-                var extent=Envelope(patch,finish);
-                var nearby=new List<PhysicalRoad>();
-                foreach(var road in roads)
-                    if(extent.Meets(Bounds.Of(road.Path)))nearby.Add(road);
-                var neighbors=new List<Cell>();
-                foreach(var other in layout.Isolated)
-                    if(other.Key!=id && extent.Meets(Envelope(other.Value)))
-                        foreach(var tri in other.Value.Faces)neighbors.Add(new Cell(tri.A.P,tri.B.P,tri.C.P,tri.C.P));
-                foreach(var other in layout.Nodes)
+                var patch=node.Value[0].Patch;
+                if(patch!=null && patch.IsTransition && Conflict(node.Key,patch,roads,out diagnostic))return true;
+            }
+            return false;
+        }
+
+        private bool Conflict(long id,JunctionPatch patch,IReadOnlyList<PhysicalRoad> roads,out SpatialDiagnostic? diagnostic)
+        {
+            diagnostic=null;
+            // Descarte por contorno antes de testar os triângulos do anel.
+            var ring=layout.CircleAt(id);
+            double finish=ring==null?0:ring.TotalWidth-ring.Width-ring.CurbWidth;
+            var extent=Envelope(patch,finish);
+            var nearby=new List<PhysicalRoad>();
+            foreach(var road in roads)
+                if(extent.Meets(Bounds.Of(road.Path)))nearby.Add(road);
+            var neighbors=new List<Cell>();
+            foreach(var other in layout.Isolated)
+                if(other.Key!=id && extent.Meets(Envelope(other.Value)))
+                    foreach(var tri in other.Value.Faces)neighbors.Add(new Cell(tri.A.P,tri.B.P,tri.C.P,tri.C.P));
+            foreach(var other in layout.Nodes)
+            {
+                var neighbor=other.Value[0].Patch;
+                if(other.Key==id || neighbor==null || !extent.Meets(Envelope(neighbor)))continue;
+                foreach(var tri in neighbor.Faces)
+                    neighbors.Add(new Cell(tri.A.P,tri.B.P,tri.C.P,tri.C.P));
+            }
+            foreach(var face in patch.Faces)
+            {
+                var a=new Cell(face.A.P,face.B.P,face.C.P,face.C.P);
+                foreach(var road in nearby)
                 {
-                    var neighbor=other.Value[0].Patch;
-                    if(other.Key==id || neighbor==null || !extent.Meets(Envelope(neighbor)))continue;
-                    foreach(var tri in neighbor.Faces)
-                        neighbors.Add(new Cell(tri.A.P,tri.B.P,tri.C.P,tri.C.P));
-                }
-                foreach(var face in patch.Faces)
-                {
-                    var a=new Cell(face.A.P,face.B.P,face.C.P,face.C.P);
-                    foreach(var road in nearby)
-                    {
-                        // Sections já exclui a boca da junção usando Trim. Uma
-                        // curva incidente ainda pode voltar a invadir o anel.
-                        foreach(var b in Cells(road))
-                            if(a.Box.Meets(b.Box) && Clip(a,b,out var p))
-                            {diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.FootprintOverlap,p,id,road.Id);return true;}
-                    }
-                    foreach(var b in neighbors)
+                    // Sections já exclui a boca da junção usando Trim. Uma
+                    // curva incidente ainda pode voltar a invadir o anel.
+                    foreach(var b in Cells(road))
                         if(a.Box.Meets(b.Box) && Clip(a,b,out var p))
-                        {diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.FootprintOverlap,p,id);return true;}
+                        {diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.FootprintOverlap,p,id,road.Id);return true;}
                 }
+                foreach(var b in neighbors)
+                    if(a.Box.Meets(b.Box) && Clip(a,b,out var p))
+                    {diagnostic=new SpatialDiagnostic(SpatialDiagnosticKind.FootprintOverlap,p,id);return true;}
             }
             return false;
         }

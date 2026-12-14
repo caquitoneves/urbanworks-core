@@ -448,6 +448,54 @@ A [seção viária](../Assets/Urbanworks/Domain/RoadSection.cs) percorre o perfi
 
 **Próximo incremento.** U04.2 trata da transição longitudinal entre perfis colineares diferentes, ainda recusada pela rede. U04.3 deve separar a sinalização parametrizável do desenho das bandas, incluindo linhas duplas, mistas, bordas e continuidade dos tracejados. A borda do passeio é visual, sem novo desnível físico. Ainda faltam o teste manual em perspectiva e a matriz completa de sinalização e junções. U05 e U06 mantêm o escopo registrado.
 
+
+## U04.2 · Transição longitudinal entre perfis (13/12/2026)
+
+**Comportamento.**
+- **Onde:** no nó em linha com perfis diferentes, a rede deixa de recusar e gera uma [transição](../Assets/Urbanworks/Domain/ProfileTransition.cs) derivada.
+- **Bandas:**
+  - as seções são lidas no sentido do percurso;
+  - bandas do mesmo tipo e fluxo são pareadas em ordem;
+  - bandas sem par nascem ou somem a partir de largura zero entre as vizinhas.
+- **Forma:**
+  - interpolação smoothstep;
+  - meia extensão de max(6 m; 3 × o maior deslocamento lateral das bordas). Os números são parâmetros do laboratório, sem pretensão normativa;
+  - eixo amostrado por distância, com o greide preservado.
+- **O que continua igual:** perfis compatíveis mantêm a continuidade direta, e o formato de save não mudou.
+
+**Recusas, sem mutação.**
+- "Sentidos incompatíveis para transição em linha" (`ProfileDiscontinuity`).
+- "Espaço insuficiente para transição de perfil" (`JunctionSpacing`).
+- "Transição inválida. Suavize a curva."
+- "A transição invade outra superfície. Afaste as vias." A [verificação de colisão](../Assets/Urbanworks/Domain/RoadFootprint.cs) das rotatórias foi estendida às transições.
+
+**Evidência automatizada.**
+- Seis pares de perfis: local → avenida, avenida → local em sentido inverso, local → coletora com ciclovia em curva, arterial → avenida, mão única → mão única e arborizada → bulevar. Para cada par:
+  - origem das bandas em cada face;
+  - recortes simétricos;
+  - área sem buracos;
+  - seleção na transição;
+  - reabertura UWR1;
+  - Undo, que restaura geometria e vínculos sem devolver IDs, e Redo.
+- Recusas por transição curta, mão única oposta e vizinho dentro do alargamento. Com o vizinho afastado, a mesma montagem é aceita.
+- Troca de perfil de via existente: cria a transição e passa em prévia isolada, UWR1, Undo e Redo.
+- Desempenho da prévia: mediana de 4,35–4,6 ms, contra 4,4–4,9 ms em b218f14. Sem regressão.
+
+**Bloqueio do ensaio resolvido.** O Play em batch terminava com cinco trechos. No terceiro par, a rua local subia 32 m e terminava em Z = −16, com a borda em Z = −10 dentro da avenida do par central (borda em Z = −13,6). O motor recusou corretamente: `FootprintOverlap` entre as vias 6 e 4 em (113,0; −13,3). O caso virou teste negativo sem mutação. Só a cena positiva foi afastada (subida de 16 m).
+
+**Evidência em Play.** Play em batch numa cópia isolada (Unity 6000.7.0f1, `-force-d3d11`), com cena montada por comandos: HUDTEST com seis trechos, zero erros e código de saída 0. A captura em planta mostra os três pares com as transições suaves. O canteiro e a ciclovia nascem de largura zero, as faixas verdes da arterial afunilam e as ciclovias da coletora terminam na rua local curva.
+
+**Limitações.**
+- A pintura é interrompida sobre a transição; a continuidade das linhas fica para U04.3.
+- A interação manual pelo mouse, como criar a transição desenhando e trocar o perfil pelo cartão, aguarda teste do dono em Play.
+
+**Roteiro para o dono testar em Play.**
+1. Desenhe uma rua local reta e continue em linha com a Avenida: a transição deve alargar sem degrau.
+2. Repita a partir da avenida, desenhando no sentido oposto.
+3. Desenhe uma coletora com ciclovia, continue com a rua local em curva, e confira as ciclovias terminando sem bico.
+4. Tente uma transição com menos de 23 m de via antes do nó: deve ser recusada com mensagem.
+5. Desfaça e refaça cada passo e salve e reabra a rede.
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |
