@@ -84,12 +84,12 @@ namespace Urbanworks.Domain
             var a=At(arm,inner,0);var b=At(arm,outer,0);
             var first=b.P;
             var right=new Side(a,a);var left=right;
-            double offset=0;
-            for(int i=0;i<bands.Length;i++)
+            var slice=arm.Section.Scan(arm.Start);
+            for(int i=0;slice.MoveNext();i++)
             {
-                int index=arm.Start?bands.Length-1-i:i;
-                var band=bands[index];
-                offset+=band.width;
+                int index=slice.Index;
+                var band=slice.Element;
+                double offset=slice.To;
                 var c=At(arm,outer,offset);var d=At(arm,inner,offset);
                 Triangle(a,b,c,band.kind,road.Id,index);
                 Triangle(a,c,d,band.kind,road.Id,index);

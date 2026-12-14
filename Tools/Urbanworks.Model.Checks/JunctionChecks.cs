@@ -21,6 +21,39 @@ internal static class JunctionChecks
         var catalog=data.RootElement.GetProperty("profiles").EnumerateArray().ToDictionary(
             p=>p.GetProperty("id").GetString(),p=>JsonSerializer.Deserialize<Band[]>(p.GetProperty("elements").GetRawText(),
             new JsonSerializerOptions{IncludeFields=true}));
+        foreach(var entry in data.RootElement.GetProperty("profiles").EnumerateArray())
+        {
+            var id=entry.GetProperty("id").GetString();
+            var bands=catalog[id];
+            var total=entry.GetProperty("width").GetDouble();
+            Assert(RoadSection.TryCreate(bands,total,out var section,out var why),id+" "+why);
+            Assert(!RoadSection.TryCreate(bands,total+.25,out _,out _),"largura incompatível");
+            foreach(double bend in new[]{0d,45d,-130d})
+            {
+                var path=PathOf(id,new Point(0,0),new Point(320,0),new Point(160,bend));
+                var network=new Sketchbook(catalog);
+                Assert(network.Commit(network.Propose(id,path,out var failure)),id+" "+failure);
+                var cursor=section.Scan();
+                double edge=0;
+                while(cursor.MoveNext())
+                {
+                    Assert(cursor.From==edge && Math.Abs(cursor.To-edge-bands[cursor.Index].width)<1e-7,"intervalos "+id);
+                    var mirror=section.Scan(true);
+                    while(mirror.MoveNext() && mirror.Index!=cursor.Index){}
+                    Assert(Math.Abs(mirror.From+cursor.To-total)<1e-7 && Math.Abs(mirror.To+cursor.From-total)<1e-7,"boca "+id);
+                    foreach(double parameter in new[]{.15,.5,.85})
+                    {
+                        var p=path.At(parameter)+path.TangentAt(parameter).Left*((total-cursor.From-cursor.To)*.5);
+                        var hit=network.Pick(p,.01);
+                        Assert(hit.Kind==PickKind.Road && hit.Band==cursor.Index && hit.BandKind==bands[cursor.Index].kind,
+                            $"seção {id} curva {bend} t={parameter} faixa {cursor.Index} obtida {hit.Band}");
+                    }
+                    edge=cursor.To;
+                }
+                Assert(edge==total,"limite externo");
+            }
+        }
+        Console.WriteLine($"U04.1 · {catalog.Count} perfis em reta e duas curvas, seleção e bocas espelhadas");
         const string ave="avenida-canteiro",local="local-mao-dupla",collector="one-way-collector";
         Alignment PathOf(string id,Point a,Point b,Point? h=null)
         {

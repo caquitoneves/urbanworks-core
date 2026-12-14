@@ -440,6 +440,14 @@ A consulta de `SpatialInteraction` usa a janela espacial, nós existentes, proje
 
 **Evidência em 13/12/2026.** Na cópia isolada da Unity 6000.7.0f1 em Play, eventos de interface abriram Infrastructure e o catálogo, escolheram a avenida de 27,2 m e ativaram a rotatória. Um mouse virtual com entrada direcionada à Game View sem foco criou um anel no terreno e selecionou um arco. A pílula apareceu, o histórico ficou disponível e o ensaio terminou sem erros. A suíte do modelo passou, incluindo conexão da avenida nos dois sentidos, persistência do vínculo, guia interna e desfazer/refazer. Faltam avaliação visual pelo jogador e teste com touchpad físico. A remoção individual atua em vias e arcos. Selecionar um nó não autoriza demolir os braços incidentes.
 
+## U04.1 · Composição transversal (13/12/2026)
+
+A [seção viária](../Assets/Urbanworks/Domain/RoadSection.cs) percorre o perfil em metros desde a borda esquerda. Desenho, seleção, travessias e bocas de junção usam os mesmos intervalos. A leitura invertida preserva o índice original. O cliente reserva a borda visual de 15 cm dentro do passeio e restringe a pintura a pares de elementos pavimentados. O formato persistido permanece igual.
+
+**Evidência.** A suíte do modelo verificou os 17 perfis USA em reta e em duas curvas, incluindo a seleção de cada elemento em três posições. Em Play isolado, uma rua local cruzou uma avenida dividida curva e uma coletora com ciclovias, formando sete trechos. A captura em planta permitiu conferir as bandas, os refúgios e a interrupção das linhas nas travessias. O cenário foi montado por comandos do modelo. O ensaio com mouse virtual cobriu criação de rotatória e seleção de arco.
+
+**Próximo incremento.** U04.2 trata da transição longitudinal entre perfis colineares diferentes, ainda recusada pela rede. U04.3 deve separar a sinalização parametrizável do desenho das bandas, incluindo linhas duplas, mistas, bordas e continuidade dos tracejados. A borda do passeio é visual, sem novo desnível físico. Ainda faltam o teste manual em perspectiva e a matriz completa de sinalização e junções. U05 e U06 mantêm o escopo registrado.
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |

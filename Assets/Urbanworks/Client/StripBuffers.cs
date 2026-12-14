@@ -85,32 +85,50 @@ namespace Urbanworks.Client
                 Ribbon(path,0,1,.16f,new Color(.04f,.67f,1),0);
                 return;
             }
-            double total=0;
-            if(bands!=null)foreach(var b in bands)total+=b.width;
-            if(total<=0 || Math.Abs(total-path.Width)>.001)
+            if(!RoadSection.TryCreate(bands,path.Width,out var section,out _))
             {
                 Ribbon(path,0,1,0,Tint("TravelLane"),0);
                 return;
             }
-            double x=0;
+            var slice=section.Scan();
             Band prior=null;
-            foreach(var band in bands)
+            while(slice.MoveNext())
             {
-                double end=x+band.width/total;
+                var band=slice.Element;
+                double x=slice.From/section.Width,end=slice.To/section.Width;
                 bool hard=band.kind=="Sidewalk" || band.kind=="Barrier";
                 Ribbon(path,x,end,0,Tint(band.kind),hard?3:0);
+                if(band.kind=="Sidewalk")
+                {
+                    double lip=Math.Min(.15,band.width)/section.Width;
+                    bool left=slice.Index==0;
+                    Ribbon(path,left?end-lip:x,left?end:x+lip,.035f,Tint("Curb"),2);
+                }
                 if(prior!=null && !mouth)
                 {
-                    bool lanes=prior.kind=="TravelLane" && band.kind=="TravelLane";
-                    bool opposed=lanes && prior.direction!=band.direction;
-                    bool curb=prior.kind=="Sidewalk" || band.kind=="Sidewalk";
-                    var line=curb?new Color(.64f,.62f,.56f):opposed?new Color(1,.78f,.30f):new Color(.93f,.92f,.84f);
-                    double half=curb?.075/total:(opposed ? .14 : .095)/total;
-                    Ribbon(path,x-half,x+half,.035f,line,lanes && !opposed?1:2);
+                    if(SectionBoundary(prior,band,out var line,out double width,out int style))
+                    {
+                        double half=Math.Min(width*.5,Math.Min(prior.width,band.width))/section.Width;
+                        Ribbon(path,x-half,x+half,.035f,line,style);
+                    }
                 }
                 prior=band;
-                x=end;
             }
+        }
+
+        // Only paved neighbours share a painted divider. Concrete edging
+        // stays entirely within its sidewalk and never becomes lane paint.
+        private static bool SectionBoundary(Band a,Band b,out Color color,out double width,out int style)
+        {
+            bool Lane(string kind)=>kind=="TravelLane" || kind=="BusLane" || kind=="TurnLane";
+            bool Pavement(string kind)=>Lane(kind) || kind=="BikeLane" || kind=="Parking" || kind=="Shoulder";
+            bool lanes=Lane(a.kind) && Lane(b.kind);
+            bool opposed=lanes && !string.IsNullOrEmpty(a.direction) && !string.IsNullOrEmpty(b.direction) &&
+                a.direction!=b.direction;
+            color=opposed?new Color(1,.78f,.30f):Tint("LaneMark");
+            width=opposed?.28:.19;
+            style=lanes && a.kind=="TravelLane" && b.kind=="TravelLane" && !opposed?1:2;
+            return Pavement(a.kind) && Pavement(b.kind);
         }
 
         private void Ribbon(Alignment path,double from,double to,float height,Color tint,int style)

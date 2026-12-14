@@ -9,6 +9,7 @@ namespace Urbanworks.Domain
         public sealed class Arm
         {
             internal Band[] Bands;
+            internal RoadSection Section;
             public JunctionPatch Patch {get;internal set;}
             public PhysicalRoad Road {get;}
             public bool Start {get;}
@@ -142,17 +143,7 @@ namespace Urbanworks.Domain
                     if(profiles==null)arm.Bands=new[]{new Band{kind="TravelLane",width=arm.Road.Path.Width}};
                     else if(!profiles.TryGetValue(arm.Road.ProfileId,out arm.Bands) || arm.Bands==null)
                     {error="Perfil ausente";return false;}
-                    double width=0;
-                    for(int i=0;i<arm.Bands.Length;i++)
-                    {
-                        var band=arm.Bands[i];
-                        if(band==null || !Point.IsFinite(band.width) || band.width<=0 || string.IsNullOrEmpty(band.kind) ||
-                           (band.kind=="Sidewalk" && i!=0 && i!=arm.Bands.Length-1))
-                        {error="Elemento de perfil inválido";return false;}
-                        width+=band.width;
-                    }
-                    if(Math.Abs(width-arm.Road.Path.Width)>1e-6)
-                    {error="Largura incompatível com o perfil";return false;}
+                    if(!RoadSection.TryCreate(arm.Bands,arm.Road.Path.Width,out arm.Section,out error))return false;
                 }
                 if(arms.Count<2 && plan.CircleAt(node)==null)continue;
                 plan.Rebuilt++;

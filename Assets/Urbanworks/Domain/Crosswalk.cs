@@ -76,10 +76,12 @@ namespace Urbanworks.Domain
             var islands=new List<(double,double)>();
             if(state==CrossingStatus.Ready)
             {
-                double x=0,begin=0;
-                foreach(var band in bands)
+                double begin=0;
+                var slice=a.Section.Scan();
+                while(slice.MoveNext())
                 {
-                    double next=x+band.width;
+                    var band=slice.Element;
+                    double x=slice.From,next=slice.To;
                     if(band.kind=="Sidewalk" || band.kind=="Median" || band.kind=="Verge")
                     {
                         if(x>begin)
@@ -95,7 +97,6 @@ namespace Urbanworks.Domain
                         }
                         islands.Add((x,next));begin=next;
                     }
-                    x=next;
                 }
                 if(paint.Count==0)state=CrossingStatus.TooNarrow;
             }

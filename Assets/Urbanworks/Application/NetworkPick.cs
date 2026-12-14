@@ -101,14 +101,14 @@ namespace Urbanworks.Application
             while(span<best.Path.Spans.Count-1 && bestT>best.Path.Spans[span].To)span++;
             int band=-1;string kind=null;
             var bands=Bands(best.ProfileId);
-            if(bands!=null)
+            if(RoadSection.TryCreate(bands,best.Path.Width,out var section,out _))
             {
-                double x=best.Path.Width*.5-bestOffset,edge=0;
-                for(int i=0;i<bands.Length;i++)
+                double x=section.Width*.5-bestOffset;
+                var slice=section.Scan();
+                while(slice.MoveNext())
                 {
-                    edge+=bands[i].width;
-                    band=i;kind=bands[i].kind;
-                    if(x<=edge+1e-9)break;
+                    band=slice.Index;kind=slice.Element.kind;
+                    if(x<=slice.To+1e-9)break;
                 }
             }
             return new NetworkPick(PickKind.Road,0,best.Id,span,band,kind,best.Path.DistanceAt(bestT),
