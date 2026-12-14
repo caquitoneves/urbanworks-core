@@ -1,5 +1,7 @@
 # Documentação do Urbanworks
 
+> **Direção do jogo:** comece pela [Visão do Jogo](produto/visao-do-jogo.md), que define a identidade central do Urbanworks e a coerência esperada entre cidade física, vida humana, economia, instituições, leis e história. O [Modelo de Produto](02-modelo-de-produto.md) detalha a experiência, o escopo e a estratégia de lançamento.
+
 Ponto de entrada da biblioteca documental. Cada categoria tem uma finalidade própria, e **só os documentos
 fundamentais e os ADRs são fontes de decisão**: especificações detalham decisões já tomadas, e referências são
 material de apoio, nunca decisão.
@@ -10,7 +12,7 @@ O [guia de abertura](../README.md) explica como iniciar o laboratório em C#. O 
 
 A base contém um estudo de traçado em plano. Nenhum marco de implementação anterior transfere aceite para esta base. Os documentos dos sistemas definem objetivos e contratos. A [transição para Unity](decisoes/0006-unity.md) explica como interpretar o histórico.
 
-- [Engenharia e mobilidade](03-engenharia-viaria.md) · [Catálogo de infraestrutura](produto/infraestrutura/00-catalogo-mestre-infraestrutura.md) · [Integração com o editor](planos/plano-reestruturacao-editor-viario-hud.md)
+- [Produto: visão e conteúdo](produto/README.md) · [Engenharia e mobilidade](03-engenharia-viaria.md) · [Catálogo de infraestrutura](produto/infraestrutura/00-catalogo-mestre-infraestrutura.md) · [Integração com o editor](planos/plano-reestruturacao-editor-viario-hud.md)
 - [Interface e interação](especificacoes/interface-e-hud.md) · [Artes de referência](hud%20images/) · [Cenários de regressão](planos/registro-de-bugs-editor-viario.md)
 - [Propriedade dos dados](referencias/matriz-de-propriedade-de-dados.md) · [Contratos entre sistemas](referencias/matriz-de-integracao.md)
 
@@ -20,6 +22,7 @@ A base contém um estudo de traçado em plano. Nenhum marco de implementação a
 
 | Documento | Autoridade sobre |
 |---|---|
+| [Visão do Jogo](produto/visao-do-jogo.md) | Identidade, ambição, coerência causal e limites conceituais. Orienta a interpretação do produto, sem aprovar implementação. |
 | [Modelo de Produto](02-modelo-de-produto.md) (v1.6) | O que é o Urbanworks: visão, experiência, pilares, escopo, Early Access e evolução. Decisões **de produto** |
 | [Plano Estratégico](00-plano-estrategico.md) (v1.3) | Como ele é construído: arquitetura, modelo de dados, fases, critérios de aceite, limites técnicos. Decisões **técnicas** |
 | [Estrutura do Projeto](01-estrutura-do-projeto.md) | Organização do código e do repositório, responsabilidades técnicas, ordem dos passos da Fase 1 |

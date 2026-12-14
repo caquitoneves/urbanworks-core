@@ -2,6 +2,8 @@
 
 > **Papel deste documento:** visão, experiência, pilares, escopo de lançamento, estratégia de Early Access, evolução contínua e questões de produto em aberto. É a fonte das decisões **de produto**.
 >
+> **Direção superior de identidade:** [Visão do Jogo](produto/visao-do-jogo.md), que define a identidade e a coerência central do simulador. Este Modelo de Produto traduz essa visão em experiência, escopo e estratégia de lançamento.
+>
 > **Documentos irmãos:** [00-plano-estrategico.md](00-plano-estrategico.md) (decisões técnicas, fases, critérios de aceite), [01-estrutura-do-projeto.md](01-estrutura-do-projeto.md) (organização do código) e [decisoes/](decisoes/) (ADRs).
 >
 > **Regra:** decisões técnicas e arquiteturais são formalizadas no Plano Estratégico e nos ADRs. Este documento não altera nenhuma delas em silêncio.
