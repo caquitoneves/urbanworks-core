@@ -21,7 +21,7 @@ A base contém um estudo de traçado em plano. Nenhum marco de implementação a
 | Documento | Autoridade sobre |
 |---|---|
 | [Visão do Jogo](produto/visao-do-jogo.md) | Identidade, ambição, coerência causal e limites conceituais. Orienta a interpretação do produto, sem aprovar implementação. |
-| [Modelo de Produto](02-modelo-de-produto.md) (v1.6) | O que é o Urbanworks: visão, experiência, pilares, escopo, Early Access e evolução. Decisões **de produto** |
+| [Modelo de Produto](02-modelo-de-produto.md) (v1.7) | O que é o Urbanworks: visão, experiência, pilares, escopo, Early Access e evolução. Decisões **de produto** |
 | [Plano Estratégico](00-plano-estrategico.md) (v1.3) | Como ele é construído: arquitetura, modelo de dados, fases, critérios de aceite, limites técnicos. Decisões **técnicas** |
 | [Estrutura do Projeto](01-estrutura-do-projeto.md) | Organização do código e do repositório, responsabilidades técnicas, ordem dos passos da Fase 1 |
 | [Engenharia Viária](03-engenharia-viaria.md) | Referência transversal do sistema viário e sua evolução técnica, da Fase 1 em diante |

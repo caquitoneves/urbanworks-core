@@ -1,4 +1,4 @@
-# Urbanworks — Modelo de Produto v1.6
+# Urbanworks — Modelo de Produto v1.7
 
 > **Papel deste documento:** visão, experiência, pilares, escopo de lançamento, estratégia de Early Access, evolução contínua e questões de produto em aberto. É a fonte das decisões **de produto**.
 >
@@ -22,6 +22,7 @@
   6. **Critérios de desempenho da Fase 6 verificáveis:** hardware de referência documentado antes da validação, condições de teste e métricas definidas (seção 16.5).
 - **v1.5 (12/12/2026)** — Governança municipal, participação política gradual, políticas configuráveis na Fase 3 e revisão da base regional.
 - **v1.6 (12/12/2026)** — USA-first: o `packs/usa` é a experiência regional do Early Access e o pacote validado nos testes da Fase 1; Brazil vira o primeiro DLC pós-EA (seção 11.2, [ADR 0004](decisoes/0004-pacote-usa.md)). Sistema escolar americano e o ciclo imposto predial ↔ escola ↔ imóvel (seção 11.4). Disponibilidade regional no EA e Global Baseline condicional (seção 12.8). Referência funcional dos EUA em [referencias/usa-regional-reference.md](referencias/usa-regional-reference.md). Intervenções urbanas: reconfiguração fundiária e ciclo de vida da construção (seção 7.8).
+- **v1.7 (16/12/2026)** — Direção visual "cidade que envelhece" (seção 15.5), com referência à [Visão do Jogo](produto/visao-do-jogo.md#a-cidade-que-envelhece); o subtítulo passa a 15.6.
 
 ---
 
@@ -771,7 +772,10 @@ Antes de loja na Steam, logo ou comunicação pública:
 - verificar se já existe jogo com o nome na Steam;
 - verificar marca registrada em categorias relevantes (software, jogos, entretenimento).
 
-### 15.5 Subtítulo (em aberto)
+### 15.5 Direção visual: a cidade que envelhece
+Cidade **geometricamente precisa, visualmente imperfeita, historicamente viva**: a aparência mostra idade, desgaste, uso e manutenção, e sempre lê a condição física, sem criar uma condição visual paralela. A direção está na [Visão do Jogo, §4](produto/visao-do-jogo.md#a-cidade-que-envelhece). O escopo do envelhecimento no Early Access segue em decisão.
+
+### 15.6 Subtítulo (em aberto)
 - Urbanworks: Living Cities (Cidades Vivas) — recomendação principal.
 - Urbanworks: Civic Sim.
 - Urbanworks: Streets & Citizens.

@@ -55,6 +55,17 @@ A liberdade de desenhar ruas, parcelas e edifícios, a precisão geométrica e a
 
 O mesmo vale para mobilidade, transporte e engenharia urbana: são dimensões relevantes da cidade e podem ter profundidade própria, mas devem ser avaliadas também pelo modo como afetam pessoas, atividades, bairros, serviços e decisões públicas.
 
+### A cidade que envelhece
+
+Direção registrada em 16/12/2026: a cidade deve ser **geometricamente precisa, visualmente imperfeita e historicamente viva**.
+
+- A geometria continua exata: traçado, lotes e conexões não perdem precisão com o tempo.
+- A aparência mostra a passagem do tempo: idade, desgaste, uso acumulado e última manutenção de cada trecho, edifício ou equipamento.
+- **A aparência lê a condição física; nunca cria uma "condição visual" paralela.** Um elemento não pode parecer novo e estar interditado, nem parecer degradado e estar em bom estado.
+- O envelhecimento pede decisões: conservar, reformar, substituir ou adiar. Cada escolha tem consequências para pessoas, bairros e orçamento.
+
+Esta direção orienta a apresentação e o ciclo de vida dos ativos; o escopo e as fases ficam nas decisões formais.
+
 ## 5. O que o Urbanworks é — e o que não é
 
 Urbanworks pode conter simulação de trânsito, engenharia urbana, construção, economia e administração municipal. **Não é reduzido a nenhuma dessas partes isoladamente.**

@@ -15,6 +15,6 @@ relação nos dois documentos.
 | [0006](0006-unity.md) | Unity e domínio C# independente | Direção de plataforma, 13/12/2026 |
 | [0007](0007-regras-regionais-e-jurisdicao.md) | Regras regionais, jurisdição e consumo pelo motor (sinalização como dado) | Aceita com ressalva (14/12/2026) |
 | [0008](0008-persistencia-territorial.md) | Persistência territorial: contêiner `UWS1` com rede, terreno e lotes | Aceita, condicionada à revisão do ADR 0002 (15/12/2026); não autoriza implementação |
-| [0009](0009-idioma-do-codigo.md) | Idioma do código: identificadores, comentários e textos ao desenvolvedor em inglês; documentação em pt-BR | Aceita (15/12/2026); migração do existente após a consolidação do M4.5 |
+| [0009](0009-idioma-do-codigo.md) | Idioma do código: identificadores, comentários e textos ao desenvolvedor em inglês; documentação em pt-BR | Aceita (15/12/2026); migração dos identificadores `Trecho` → `Run` executada em 16/12/2026 |
 
 Os registros originais mantêm seu contexto histórico. Para a plataforma atual, aplicar a atualização 0006. A próxima numeração é 0010.
