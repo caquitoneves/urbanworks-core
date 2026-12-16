@@ -118,8 +118,9 @@ namespace Urbanworks.Domain
         private static Bounds Envelope(JunctionPatch patch,double pad=0)
         {
             var lo=patch.Contour[0];var hi=lo;
-            foreach(var p in patch.Contour)
+            for(int i=0;i<patch.Contour.Count;i++)
             {
+                var p=patch.Contour[i];
                 lo=new Point(Math.Min(lo.X,p.X),Math.Min(lo.Z,p.Z));
                 hi=new Point(Math.Max(hi.X,p.X),Math.Max(hi.Z,p.Z));
             }
@@ -129,17 +130,24 @@ namespace Urbanworks.Domain
         internal bool PatchConflict(IReadOnlyList<PhysicalRoad> roads,out SpatialDiagnostic? diagnostic)
         {
             diagnostic=null;
+            Dictionary<JunctionPatch,Bounds> candidateEnvelopes=null;
             foreach(var id in layout.Rings.Keys)
-                if(Conflict(id,layout.RingPatch(id),roads,out diagnostic))return true;
-            foreach(var node in layout.Nodes)
+                if(Conflict(id,layout.RingPatch(id),roads,ref candidateEnvelopes,out diagnostic))return true;
+            foreach(var node in layout.EnumerateNodes())
             {
-                var patch=node.Value[0].Patch;
-                if(patch!=null && patch.IsTransition && Conflict(node.Key,patch,roads,out diagnostic))return true;
+                var patch=node.Patch;
+                if(patch!=null && patch.IsTransition && Conflict(node.Key,patch,roads,ref candidateEnvelopes,out diagnostic))return true;
             }
             return false;
         }
 
-        private bool Conflict(long id,JunctionPatch patch,IReadOnlyList<PhysicalRoad> roads,out SpatialDiagnostic? diagnostic)
+        private static Bounds CandidateEnvelope(ref Dictionary<JunctionPatch,Bounds> table,JunctionPatch patch)
+        {
+            table??=new Dictionary<JunctionPatch,Bounds>();
+            if(table.TryGetValue(patch,out var cached))return cached;
+            var value=Envelope(patch);table.Add(patch,value);return value;
+        }
+        private bool Conflict(long id,JunctionPatch patch,IReadOnlyList<PhysicalRoad> roads,ref Dictionary<JunctionPatch,Bounds> candidateEnvelopes,out SpatialDiagnostic? diagnostic)
         {
             diagnostic=null;
             // Descarte por contorno antes de testar os triângulos do anel.
@@ -150,13 +158,13 @@ namespace Urbanworks.Domain
             foreach(var road in roads)
                 if(extent.Meets(Bounds.Of(road.Path)))nearby.Add(road);
             var neighbors=new List<Cell>();
-            foreach(var other in layout.Isolated)
-                if(other.Key!=id && extent.Meets(Envelope(other.Value)))
+            foreach(var other in layout.EnumerateIsolated())
+                if(other.Key!=id && extent.Meets(CandidateEnvelope(ref candidateEnvelopes,other.Value)))
                     foreach(var tri in other.Value.Faces)neighbors.Add(new Cell(tri.A.P,tri.B.P,tri.C.P,tri.C.P));
-            foreach(var other in layout.Nodes)
+            foreach(var other in layout.EnumerateNodes())
             {
-                var neighbor=other.Value[0].Patch;
-                if(other.Key==id || neighbor==null || !extent.Meets(Envelope(neighbor)))continue;
+                var neighbor=other.Patch;
+                if(other.Key==id || neighbor==null || !extent.Meets(CandidateEnvelope(ref candidateEnvelopes,neighbor)))continue;
                 foreach(var tri in neighbor.Faces)
                     neighbors.Add(new Cell(tri.A.P,tri.B.P,tri.C.P,tri.C.P));
             }

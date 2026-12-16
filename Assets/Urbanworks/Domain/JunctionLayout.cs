@@ -68,6 +68,35 @@ namespace Urbanworks.Domain
         public int Rebuilt {get;private set;}
         public long BuildTicks {get;private set;}
         public IEnumerable<KeyValuePair<long,List<Arm>>> Nodes=>groups;
+        // Percurso interno por valor, na ordem dos dicionários. O cursor de nós só entrega a peça.
+        internal NodeEnumerable EnumerateNodes()=>new NodeEnumerable(groups);
+        internal IsolatedEnumerable EnumerateIsolated()=>new IsolatedEnumerable(isolated);
+        internal readonly struct NodeEnumerable
+        {
+            private readonly Dictionary<long,List<Arm>> source;
+            internal NodeEnumerable(Dictionary<long,List<Arm>> source)=>this.source=source;
+            public NodeEnumerator GetEnumerator()=>new NodeEnumerator(source.GetEnumerator());
+        }
+        internal struct NodeEnumerator
+        {
+            private Dictionary<long,List<Arm>>.Enumerator cursor;
+            internal NodeEnumerator(Dictionary<long,List<Arm>>.Enumerator cursor)=>this.cursor=cursor;
+            public (long Key,JunctionPatch Patch) Current
+            {
+                get
+                {
+                    var entry=cursor.Current;
+                    return (entry.Key,entry.Value[0].Patch);
+                }
+            }
+            public bool MoveNext()=>cursor.MoveNext();
+        }
+        internal readonly struct IsolatedEnumerable
+        {
+            private readonly Dictionary<long,JunctionPatch> source;
+            internal IsolatedEnumerable(Dictionary<long,JunctionPatch> source)=>this.source=source;
+            public Dictionary<long,JunctionPatch>.Enumerator GetEnumerator()=>source.GetEnumerator();
+        }
 
         private bool Reuse(long node,List<Arm> arms,JunctionLayout previous)
         {
