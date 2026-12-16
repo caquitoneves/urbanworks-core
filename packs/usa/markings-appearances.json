@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "colorTokens": ["marking.white", "marking.yellow"],
+  "appearances": [
+    {
+      "id": "usa.marking.broken-white",
+      "strokes": [
+        { "offsetIn": 0, "widthIn": 6, "color": "marking.white", "pattern": { "kind": "dashed", "segmentFt": 10, "gapFt": 30 }, "governs": "both" }
+      ],
+      "statuses": { "width": "option", "pattern": "guidance" },
+      "source": { "id": "US.FHWA.MUTCD.11.R1", "sections": ["3A.04"] }
+    },
+    {
+      "id": "usa.marking.solid-yellow",
+      "strokes": [
+        { "offsetIn": 0, "widthIn": 6, "color": "marking.yellow", "pattern": { "kind": "continuous" }, "governs": "both" }
+      ],
+      "statuses": { "width": "option" },
+      "source": { "id": "US.FHWA.MUTCD.11.R1", "sections": ["3A.04"] }
+    },
+    {
+      "id": "usa.marking.double-solid-yellow",
+      "strokes": [
+        { "offsetIn": -6, "widthIn": 6, "color": "marking.yellow", "pattern": { "kind": "continuous" }, "governs": "both" },
+        { "offsetIn": 6, "widthIn": 6, "color": "marking.yellow", "pattern": { "kind": "continuous" }, "governs": "both" }
+      ],
+      "statuses": { "width": "option", "gap": "engineering-proposal" },
+      "source": { "id": "US.FHWA.MUTCD.11.R1", "sections": ["3A.04"] }
+    }
+  ]
+}

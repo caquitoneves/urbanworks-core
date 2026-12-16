@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "id": "US.FHWA.MUTCD.11",
+      "title": "Manual on Uniform Traffic Control Devices for Streets and Highways",
+      "publisher": "FHWA",
+      "edition": "11th edition, December 2023",
+      "url": "https://mutcd.fhwa.dot.gov/pdfs/11th_Edition/mutcd11thedition.pdf"
+    },
+    {
+      "id": "US.FHWA.MUTCD.11.R1",
+      "title": "Manual on Uniform Traffic Control Devices for Streets and Highways, Revision 1",
+      "publisher": "FHWA",
+      "edition": "11th edition, Revision 1, effective March 5, 2026",
+      "url": "https://mutcd.fhwa.dot.gov/pdfs/11th_Editionr1/part3r1.pdf",
+      "aliases": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"]
+    }
+  ]
+}

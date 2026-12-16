@@ -86,7 +86,12 @@ namespace Urbanworks.Client
                 foreach(var item in profiles)sections.Add(item.id,item.elements);
                 book=new Sketchbook(sections);
                 profile=Math.Max(0,Array.FindIndex(profiles,p=>p.id=="local-mao-dupla"));
+                // Seleção pelo manifesto: semântico com files.markings (validação completa), senão esquema 1.
+                markings=MarkingResolvers.Load(Path.Combine(root,"packs"),"usa",sections).Resolver;
                 PrepareHud();MountHud();
+#if UNITY_EDITOR
+                LoadRoadExamples();
+#endif
             }
             catch(Exception e){ message=e.Message; profiles=null; }
         }
@@ -128,7 +133,7 @@ namespace Urbanworks.Client
             active.normal.textColor=active.hover.textColor=new Color(.025f,.12f,.17f);
             caption=new GUIStyle(normal){fontSize=12,border=new RectOffset(12,12,12,12)};
             caption.normal.background=caption.hover.background=panel;
-            var face=Resources.Load<Font>("UrbanHud/Figtree");
+            var face=Resources.Load<Font>("UrbanHud/Figtree-Regular")??Resources.Load<Font>("UrbanHud/Figtree");
             if(face)normal.font=active.font=caption.font=face;
         }
 
@@ -155,6 +160,8 @@ namespace Urbanworks.Client
             RefreshSelection();
             if(ev.type==EventType.Repaint)DrawSelection();
             bool blocked=outside || OverHud(mouse);
+            // Clique no mapa recolhe os orbs e continua chegando ao mapa (não é consumido).
+            if(ev.type==EventType.MouseDown && !blocked && AnyOrbOpen)CollapseOrbs();
             if(catalogOpen && !blocked && ev.type==EventType.MouseDown)
             {catalogOpen=false;ev.Use();return;}
             if(ev.type==EventType.KeyDown)
@@ -163,10 +170,17 @@ namespace Urbanworks.Client
                 {UndoNetwork(ev.shift);ev.Use();return;}
                 if(ev.control && ev.keyCode==KeyCode.Y)
                 {UndoNetwork(true);ev.Use();return;}
+                // Tempo: Espaço pausa/retoma; + e − mudam a velocidade (incluindo o teclado numérico).
+                if(ev.keyCode==KeyCode.Space){TogglePause();ev.Use();return;}
+                if(ev.keyCode==KeyCode.Equals || ev.keyCode==KeyCode.KeypadPlus){StepSpeed(1);ev.Use();return;}
+                if(ev.keyCode==KeyCode.Minus || ev.keyCode==KeyCode.KeypadMinus){StepSpeed(-1);ev.Use();return;}
                 if(ev.keyCode==KeyCode.Delete && !selected.IsEmpty)
                 {DeleteSelection();ev.Use();return;}
                 if(ev.keyCode==KeyCode.Escape)
                 {
+                    if(modalOpen){CancelModal();ev.Use();return;}
+                    if(settingsOpen){settingsOpen=false;ev.Use();return;}
+                    if(AnyOrbOpen){CollapseOrbs();ev.Use();return;}
                     if(catalogOpen){catalogOpen=false;ev.Use();return;}
                     if(ringTool){if(ringPlaced)CancelCirclePreview();else StopDrawing();ev.Use();return;}
                     if(drawing){if(clicks==0)StopDrawing();else ResetDraft();ev.Use();return;}
@@ -295,7 +309,9 @@ namespace Urbanworks.Client
         public byte[] SaveNetwork()
         {
             if(!CanTransfer)throw new InvalidOperationException("Encerre a ferramenta primeiro.");
-            return book.Save();
+            var bytes=book.Save();
+            savedRevision=book.Revision;
+            return bytes;
         }
 
         public void OpenNetwork(byte[] bytes)
@@ -309,7 +325,7 @@ namespace Urbanworks.Client
                 if(preset==null || Math.Abs(preset.width-road.Path.Width)>1e-6)
                     throw new InvalidDataException("Perfil ausente ou largura incompatível: "+road.ProfileId);
             }
-            ClearGroup();ClearSelection();book=loaded;
+            ClearGroup();ClearSelection();book=loaded;savedRevision=book.Revision;
             ResetDraft();
             Bake();
         }
@@ -319,15 +335,20 @@ namespace Urbanworks.Client
             public object Source;
             public Crosswalk First,Last;
             public double Start,End;
+            public (double,bool,double,bool) Phase;
             public readonly Mesh Mesh=new Mesh{indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
         }
         private readonly Dictionary<(bool node,long id),Piece> pieces=new Dictionary<(bool,long),Piece>();
         private readonly HashSet<(bool node,long id)> visible=new HashSet<(bool,long)>();
 
+        private MarkingChains chains;
+        private IMarkingResolver markings;
+
         private void Bake()
         {
             visible.Clear();
             var layout=book.Layout;
+            chains=MarkingChains.Build(layout);
             for(int i=0;i<book.Count;i++)
             {
                 var road=book[i];
@@ -349,21 +370,39 @@ namespace Urbanworks.Client
             if(!pieces.TryGetValue(key,out var piece))pieces.Add(key,piece=new Piece());
             var first=key.Item1?null:book.Layout.Crossing(key.Item2,true);
             var last=key.Item1?null:book.Layout.Crossing(key.Item2,false);
+            // A fase do tracejado depende da cadeia: refazer quando ela muda.
+            var phase=Phase(source);
             if(piece.Source==source && piece.Start==startTrim && piece.End==endTrim &&
-                piece.First==first && piece.Last==last)return;
+                piece.First==first && piece.Last==last && piece.Phase==phase)return;
+            piece.Phase=phase;
             piece.First=first;piece.Last=last;
-            var buffers=new StripBuffers();
+            var buffers=new StripBuffers(markings);
             if(source is PhysicalRoad road)
-                buffers.AppendRoad(road,sections[road.ProfileId],book.Layout,false);
-            else buffers.AppendPatch((JunctionPatch)source);
+                buffers.AppendRoad(road,sections[road.ProfileId],book.Layout,false,chains);
+            else
+            {
+                var patch=(JunctionPatch)source;
+                buffers.AppendPatch(patch);
+                buffers.TransitionLines(patch,book.Road,id=>sections[id],chains);
+            }
             buffers.Apply(piece.Mesh);
             piece.Source=source;piece.Start=startTrim;piece.End=endTrim;
+        }
+
+        private (double,bool,double,bool) Phase(object source)
+        {
+            if(chains==null)return default;
+            if(source is PhysicalRoad road){var p=chains.Phase(road.Id);return (p.offset,p.forward,0,true);}
+            if(source is JunctionPatch patch && patch.IsTransition)
+            {var a=chains.Phase(patch.RoadA);var b=chains.Phase(patch.RoadB);return (a.offset,a.forward,b.offset,b.forward);}
+            return default;
         }
 
         private void Update()
         {
             if(cameraButton>=0)TrackCamera();
             if(view && profiles!=null)ReadWorldInput();
+            TickOrbs();
             SyncHud();
             Draw(ground,0);
             foreach(var key in visible)

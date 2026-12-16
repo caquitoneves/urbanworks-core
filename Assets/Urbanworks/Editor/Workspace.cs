@@ -10,6 +10,15 @@ namespace Urbanworks.Editor
 {
     public static class Workspace
     {
+        // O HUD usa os mesmos diálogos do menu quando roda no editor.
+        [InitializeOnLoadMethod]
+        private static void HudHooks()
+        {
+            NetworkFile.PickPath=saving=>saving?
+                EditorUtility.SaveFilePanel("Salvar rede",UnityEngine.Application.persistentDataPath,"Urbanworks","uwr"):
+                EditorUtility.OpenFilePanel("Abrir rede",UnityEngine.Application.persistentDataPath,"uwr");
+        }
+
         [MenuItem("Urbanworks/Rede/Salvar...")]
         private static void SaveRoads() => Transfer(true);
 
@@ -18,7 +27,7 @@ namespace Urbanworks.Editor
 
         private static void Transfer(bool saving)
         {
-            var view=UnityEngine.Object.FindFirstObjectByType<SketchView>();
+            var view=UnityEngine.Object.FindAnyObjectByType<SketchView>();
             if(!EditorApplication.isPlaying || !view || !view.CanTransfer)
             {
                 EditorUtility.DisplayDialog("Urbanworks","Entre em Play e encerre a ferramenta de desenho ou edição.","OK");
@@ -30,30 +39,29 @@ namespace Urbanworks.Editor
             if(string.IsNullOrEmpty(path))return;
             try
             {
-                if(saving)
-                {
-                    var data=view.SaveNetwork();
-                    string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-                    try
-                    {
-                        File.WriteAllBytes(temp,data);
-                        if(File.Exists(path))File.Replace(temp,path,null);
-                        else File.Move(temp,path);
-                    }
-                    finally { if(File.Exists(temp))File.Delete(temp); }
-                }
+                if(saving)NetworkFile.WriteAtomic(path,view.SaveNetwork());
                 else
                 {
-                    if(new FileInfo(path).Length>Sketchbook.MaxFileBytes)
-                        throw new InvalidDataException("Arquivo muito grande.");
+                    var bytes=NetworkFile.ReadChecked(path);
                     if(!EditorUtility.DisplayDialog("Abrir rede","Substituir a rede da sessão e seu histórico?","Abrir","Cancelar"))return;
-                    view.OpenNetwork(File.ReadAllBytes(path));
+                    view.OpenNetwork(bytes);
                 }
             }
             catch(Exception ex)
             {
                 EditorUtility.DisplayDialog("Urbanworks",ex.Message,"OK");
             }
+        }
+
+        public static void PlayRoadExamples()
+        {
+            EditorApplication.delayCall+=()=>
+            {
+                if(EditorApplication.isPlayingOrWillChangePlaymode ||
+                    !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())return;
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+                EditorApplication.EnterPlaymode();
+            };
         }
 
         [MenuItem("Urbanworks/Abrir laboratório viário")]

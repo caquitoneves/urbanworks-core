@@ -5,13 +5,23 @@
   "version": 1,
   "status": "ea",
   "defaultSubdivision": "generic",
+  "dependencies": ["common"],
+  "traffic": {
+    "keepsRight": true
+  },
   "files": {
     "taxTable": "tax-table.json",
     "zoning": "zoning.json",
     "classes": "classes.json",
     "buildings": "buildings.json",
     "subdivisions": ["states/generic.json", "states/texas.json", "states/california.json"],
-    "roads": "roads.json"
+    "roads": "roads.json",
+    "markings": {
+      "schemaVersion": 1,
+      "appearances": "markings-appearances.json",
+      "rules": "markings-rules.json",
+      "sources": "markings-sources.json"
+    }
   },
   "note": "Simplified data for technical validation. Not a substitute for real tax or zoning research. See README.md."
 }

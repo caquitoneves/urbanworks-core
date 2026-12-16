@@ -8,6 +8,32 @@ namespace Urbanworks.Domain
     {
         public bool IsTransition {get;private set;}
 
+        // Faixa pareada da transição: a banda de origem em cada via, ou -1 quando a
+        // banda nasce ou some ali. Dado derivado só para a sinalização (U04.3a).
+        public sealed class TransitionStrip
+        {
+            public readonly string Kind;
+            public readonly int BandA,BandB;
+            internal TransitionStrip(string kind,int bandA,int bandB){Kind=kind;BandA=bandA;BandB=bandB;}
+        }
+        // Linha transversal amostrada. Edges[k] é a divisa entre as faixas k-1 e k;
+        // Edges[0] e Edges[n] são as bordas. Station é a estaca na via RoadId.
+        public sealed class TransitionRow
+        {
+            public readonly long RoadId;
+            public readonly double Station,Height;
+            public readonly Point[] Edges;
+            internal TransitionRow(long road,double station,double height,Point[] edges)
+            {RoadId=road;Station=station;Height=height;Edges=edges;}
+        }
+        private readonly List<TransitionStrip> strips=new List<TransitionStrip>();
+        private readonly List<TransitionRow> rows=new List<TransitionRow>();
+        public IReadOnlyList<TransitionStrip> Strips=>strips;
+        // Da ponta distante da via RoadA até a ponta distante da via RoadB, passando pelo nó.
+        public IReadOnlyList<TransitionRow> Rows=>rows;
+        public long RoadA {get;private set;}
+        public long RoadB {get;private set;}
+
         // Read both mouths in the same direction of travel, without changing
         // the profile index used by picking or the orientation of the road.
         private readonly struct Strip
@@ -76,6 +102,9 @@ namespace Urbanworks.Domain
             var right=Oriented(b,!b.Start,out int outgoing);
             if(incoming==0 || incoming!=outgoing)return false;
             var strips=Match(left,right);
+            patch.RoadA=a.Road.Id;patch.RoadB=b.Road.Id;
+            foreach(var pair in strips)
+                patch.strips.Add(new TransitionStrip(pair.a.Kind??pair.b.Kind,pair.a.Kind!=null?pair.a.Index:-1,pair.b.Kind!=null?pair.b.Index:-1));
             double delta=(b.Section.Width-a.Section.Width)*.5;
             double shift=Math.Abs(delta);
             foreach(var pair in strips)
@@ -119,6 +148,9 @@ namespace Urbanworks.Domain
                     surface.Triangle(previous[i],previous[i+1],current[i],strip.Kind,id,strip.Index);
                     surface.Triangle(current[i],previous[i+1],current[i+1],strip.Kind,id,strip.Index);
                 }
+                var edges=new Point[strips.Count+1];
+                for(int i=0;i<=strips.Count;i++)edges[i]=current[i].P;
+                surface.rows.Add(new TransitionRow(arm.Road.Id,station,height,edges));
                 surface.contour.Add(current[strips.Count].P);
                 opposite.Add(current[0].P);
                 (current,previous)=(previous,current);

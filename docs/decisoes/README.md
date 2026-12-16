@@ -13,5 +13,6 @@ relação nos dois documentos.
 | [0004](0004-pacote-usa.md) | Pacote regional dos EUA como validação da Fase 1 | Aceita (12/12/2026) |
 | [0005](0005-validade-geometrica-e-viabilidade-viaria.md) | Validade geométrica separada de viabilidade viária; 10° provisório | Aceita (12/12/2026) |
 | [0006](0006-unity.md) | Unity e domínio C# independente | Direção de plataforma, 13/12/2026 |
+| [0007](0007-regras-regionais-e-jurisdicao.md) | Regras regionais, jurisdição e consumo pelo motor (sinalização como dado) | Aceita com ressalva (14/12/2026) |
 
-Os registros originais mantêm seu contexto histórico. Para a plataforma atual, aplicar a atualização 0006. A próxima numeração é 0007.
+Os registros originais mantêm seu contexto histórico. Para a plataforma atual, aplicar a atualização 0006. A próxima numeração é 0008.

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "rules": [
+    {
+      "id": "usa.rule.lane-boundary.same-direction",
+      "role": "role.lane-boundary",
+      "when": { "all": [] },
+      "requires": [],
+      "outcome": { "apply": "usa.marking.broken-white" },
+      "placement": "centered",
+      "priority": 0,
+      "source": { "id": "US.FHWA.MUTCD.11.R1", "sections": ["3A.04", "3B.06.01-05"] },
+      "status": "guidance",
+      "verification": "unverified"
+    },
+    {
+      "id": "usa.rule.left-edge.median",
+      "role": "role.left-edge",
+      "when": { "fact": "other.kind", "eq": "Median" },
+      "requires": [],
+      "outcome": { "apply": "usa.marking.solid-yellow" },
+      "placement": "inside-self",
+      "priority": 0,
+      "source": { "id": "US.FHWA.MUTCD.11.R1", "sections": ["3B.09.03"] },
+      "status": "standard",
+      "verification": "unverified"
+    }
+  ],
+  "profileConfigurations": [
+    {
+      "id": "usa.rule.center-line.four-lane-arterial",
+      "role": "role.center-line",
+      "profile": "four-lane-arterial",
+      "outcome": { "apply": "usa.marking.double-solid-yellow" },
+      "placement": "centered",
+      "source": { "id": "US.FHWA.MUTCD.11.R1", "sections": ["3B.01.06"] },
+      "verification": "unverified",
+      "note": "Explicit configuration of the current scenario, kept from schema 1. Not a regional rule; the applicability of 3B.01.06 is not verified (catalog 2.5)."
+    }
+  ]
+}
