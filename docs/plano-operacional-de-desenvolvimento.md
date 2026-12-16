@@ -684,11 +684,11 @@ M4.3 aprovado com os limites medidos e a ressalva de desempenho. M4.4 aprovado a
 
 O `Bake` do cenário histórico de 31 junções excedeu a margem de 20%, de 25,749 ms para 46,040 ms a frio e de 0,833 ms para 27,202 ms com edição local. A sonda comparou também redes com 16, 64 e 256 vias. O cache de malhas foi seletivo em edições locais e no histórico, inclusive quando só a fase mudou. A preparação do plano recalculou toda a rede. A precisão e as subdivisões da referência do M4.3 se repetiram. [Resultados e propostas do M4.5](especificacoes/usa-p0-markings-m4-continuity-proposal.md#18-m45--desempenho-memória-e-cache). M5 pendente.
 
-## USA P0 · M4.5a–c · Otimização incremental (em revisão)
+## USA P0 · M4.5a–c · Otimização incremental (aprovado em 16/12/2026)
 
 O arco e a fase agora são reaproveitados quando as entradas coincidem exatamente (M4.5a). O encadeamento usa um índice pelas relações de divisa (M4.5b), e o cache compartilha os dados da geração vigente (M4.5c). O resultado incremental ficou idêntico bit a bit ao calculado do zero, e as malhas e os recortes não mudaram. Na mesma rodada, a edição local nas 31 junções caiu de 33,5 ms para 17,6 ms; na rede grande, de 990 ms para 82 ms. O `Bake` a frio das 31 junções ainda fica 53% acima da versão pelo eixo, acima do limite de 20%. As propostas para o plano de sinalização e para o arco a frio aguardam aprovação. [Registro do M4.5a–c](especificacoes/usa-p0-markings-m4-continuity-proposal.md#19-m45ac--reaproveitamento-incremental-de-arco-e-fase). M5 pendente.
 
-## USA P0 · M4.5d–f · Plano por peça e seções compartilhadas (em revisão)
+## USA P0 · M4.5d–f · Plano por peça e seções compartilhadas (aprovado em 16/12/2026)
 
 O `Bake` a frio passou a ter um orçamento próprio, ainda a fixar; o limite de 20% continua valendo para as edições.
 - **O que mudou:** o plano de sinalização reaproveita peças inteiras quando todas as entradas coincidem exatamente; as seções são calculadas uma vez e compartilhadas com a malha; o ponto comum entre intervalos do arco é avaliado uma vez, com o mesmo resultado bit a bit.
@@ -699,3 +699,14 @@ O `Bake` a frio passou a ter um orçamento próprio, ainda a fixar; o limite de 
 - **Validação:** 25 passos de equivalência bit a bit; malhas e recortes inalterados.
 
 [Registro do M4.5d–f](especificacoes/usa-p0-markings-m4-continuity-proposal.md#20-m45df--plano-de-sinalização-por-peça-seções-compartilhadas-e-ponto-comum-do-arco). M5 pendente.
+
+## USA P0 · M4.5 · Encerramento (16/12/2026)
+
+O responsável aprovou o M4.5 como marco de **implementação incremental e equivalência**, com base no lote A/B/B′ (revisão 7).
+
+- **Aprovado:** equivalência bit a bit (25 passos na Unity; asserções M4.5, M4.5d e M4.5e da suíte do modelo) e incrementalidade do `Bake` na Série A (A-40 → A-1057: 2,50 → 8,38 ms na edição local, com 26× mais vias). A propagação de fase é custo aceito (`MarkPhases` ≈ 1,1–1,3 ms a 64 ligações).
+- **Gate de 0,71 ms:** encerrado como número absoluto; a substituição por alarme relativo, cauda e orçamento de produto fica para um ADR, se o responsável decidir.
+- **Continua aberto:** desempenho da prévia em rede grande (A-1057: `book.moveGroup` 74 ms, `PlanConflict` 55 ms), edição global e alongamento (B-G 552 ms; B-T 1.739 ms), construção a frio (515 ms) e desempenho percebido pelo jogador. Aprovar o M4.5 não é aprovar "o editor está rápido".
+- **Nomes:** `StrokePhases.Trecho` passou a `Run` e derivados (ADR 0009), sem mudança de comportamento (IL idêntico).
+
+[Registro do encerramento](propostas/m45/encerramento-m45.md) · [Investigação posterior ao lote](propostas/m45/investigacao-pos-lote.md)

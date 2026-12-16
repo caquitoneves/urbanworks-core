@@ -52,6 +52,12 @@ lotes (Lot Layout), reconfiguração fundiária, ciclo de vida da construção.
 
 Estudos, referências técnicas, regionais e visuais. Orientam o trabalho; não são decisão aprovada.
 
+## Propostas em revisão
+
+Investigações, propostas e registros de encerramento. Uma proposta só vira fonte de decisão depois de aprovada pelo responsável; o encerramento do M4.5 registra uma aprovação já tomada.
+
+- [Fundação territorial (C2)](propostas/c2-fundacao-territorial/00-relatorio-consolidado.md) · [Sistema 04 · Mobilidade](propostas/sistema-04-mobilidade/01-consolidacao.md) · [M4.5 · encerramento](propostas/m45/encerramento-m45.md) e [investigação pós-lote](propostas/m45/investigacao-pos-lote.md)
+
 ## [Futuras expansões](futuras-expansoes/README.md)
 
 Material de planejamento para expansões regionais depois do Early Access (hoje: Brasil), sem compromisso de
