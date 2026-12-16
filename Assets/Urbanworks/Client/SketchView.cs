@@ -336,19 +336,20 @@ namespace Urbanworks.Client
             public Crosswalk First,Last;
             public double Start,End;
             public (double,bool,double,bool) Phase;
+            public MarkingArcPlan.Piece Paint;
             public readonly Mesh Mesh=new Mesh{indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
         }
         private readonly Dictionary<(bool node,long id),Piece> pieces=new Dictionary<(bool,long),Piece>();
         private readonly HashSet<(bool node,long id)> visible=new HashSet<(bool,long)>();
 
-        private MarkingChains chains;
+        private MarkingArcPlan arcPlan;
         private IMarkingResolver markings;
 
         private void Bake()
         {
             visible.Clear();
             var layout=book.Layout;
-            chains=MarkingChains.Build(layout);
+            arcPlan=new MarkingArcPlan(layout,id=>sections[id],markings,arcPlan);
             for(int i=0;i<book.Count;i++)
             {
                 var road=book[i];
@@ -372,18 +373,26 @@ namespace Urbanworks.Client
             var last=key.Item1?null:book.Layout.Crossing(key.Item2,false);
             // A fase do tracejado depende da cadeia: refazer quando ela muda.
             var phase=Phase(source);
+            var paint=arcPlan.At(key);
             if(piece.Source==source && piece.Start==startTrim && piece.End==endTrim &&
-                piece.First==first && piece.Last==last && piece.Phase==phase)return;
+                piece.First==first && piece.Last==last && piece.Phase==phase && MarkingArcPlan.Piece.SameArc(piece.Paint,paint))
+            {
+                // M4.5c: a malha continua válida; o cache passa a apontar para os dados da geração
+                // vigente, que compartilham os vetores de arco e fase, e libera a anterior.
+                piece.Paint=paint;
+                return;
+            }
             piece.Phase=phase;
+            piece.Paint=paint;
             piece.First=first;piece.Last=last;
-            var buffers=new StripBuffers(markings);
+            var buffers=new StripBuffers(paint);
             if(source is PhysicalRoad road)
-                buffers.AppendRoad(road,sections[road.ProfileId],book.Layout,false,chains);
+                buffers.AppendRoad(road,sections[road.ProfileId],book.Layout,false,arcPlan.Chains);
             else
             {
                 var patch=(JunctionPatch)source;
                 buffers.AppendPatch(patch);
-                buffers.TransitionLines(patch,book.Road,id=>sections[id],chains);
+                buffers.TransitionLines(patch,book.Road,id=>sections[id],arcPlan.Chains);
             }
             buffers.Apply(piece.Mesh);
             piece.Source=source;piece.Start=startTrim;piece.End=endTrim;
@@ -391,7 +400,7 @@ namespace Urbanworks.Client
 
         private (double,bool,double,bool) Phase(object source)
         {
-            if(chains==null)return default;
+            var chains=arcPlan.Chains;
             if(source is PhysicalRoad road){var p=chains.Phase(road.Id);return (p.offset,p.forward,0,true);}
             if(source is JunctionPatch patch && patch.IsTransition)
             {var a=chains.Phase(patch.RoadA);var b=chains.Phase(patch.RoadB);return (a.offset,a.forward,b.offset,b.forward);}

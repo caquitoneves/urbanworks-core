@@ -94,10 +94,27 @@ internal static class JunctionChecks
         Alignment PathOf(string id,Point a,Point c,Point b){Assert(Alignment.TryCreate(a,c,b,catalog[id].Sum(z=>z.width),out var path,out var why),why);return path;}
         void Add(Sketchbook book,string id,Point a,Point c,Point b)=>Assert(book.Commit(book.Propose(id,PathOf(id,a,c,b),out var e)),id+" "+e);
         void Straight(Sketchbook book,string id,double x0,double z0,double x1,double z1)=>Add(book,id,new Point(x0,z0),new Point((x0+x1)*.5,(z0+z1)*.5),new Point(x1,z1));
-        // Traços de toda a rede, como o cliente monta (sem travessias nos cenários usados aqui).
-        List<ResolvedStroke> Network(Sketchbook book,MarkingChains marks,bool useLegacy=false)
+        var samples=new Dictionary<ResolvedStroke,List<(long Road,double Station)>>();
+        void RecordSample(ResolvedStroke stroke,int index,long road,double station)
         {
+            if(index==0)samples.Add(stroke,new List<(long,double)>());
+            samples[stroke].Add((road,station));
+        }
+        // Traços de toda a rede, como o cliente monta (sem travessias nos cenários usados aqui).
+        List<ResolvedStroke> Network(Sketchbook book,MarkingChains marks,bool useLegacy=false,StrokeArcWork arcWork=null,bool prepare=true,bool diagnostics=true,bool fourLoopControl=false)
+        {
+            if(prepare && arcWork==null)arcWork=new StrokeArcWork();
+            Action<ResolvedStroke,int,long,double> record=diagnostics?RecordSample:null;
             var layout=book.Layout;var list=new List<ResolvedStroke>();
+            StrokeGroup ControlGroup(StrokeGroup group)
+            {
+                if(!fourLoopControl || group==null)return group;
+                if(group.Strokes[0].Pattern.Kind!=StrokePatternKind.Dashed)return null;
+                var spec=group.Strokes[0];
+                return new StrokeGroup(group.Anchor,new[]{
+                    new StrokeSpec(-spec.Width,spec.Width,spec.ColorToken,spec.Pattern),
+                    new StrokeSpec(spec.Width,spec.Width,spec.ColorToken,spec.Pattern)});
+            }
             for(int r=0;r<book.Count;r++)
             {
                 var road=book[r];var bands=catalog[road.ProfileId];
@@ -106,7 +123,11 @@ internal static class JunctionChecks
                 var groups=new List<(int k,StrokeGroup g,BoundaryRef t)>();
                 if(useLegacy){var res=legacy.ResolveRoad(road,bands);for(int k=1;k<bands.Length;k++)if(res[k]!=null)groups.Add((k,res[k].Group,res[k].Target));}
                 else{var res=resolver.ResolveRoad(road,bands);for(int k=1;k<bands.Length;k++)foreach(var m in res[k].Where(x=>x.State==MarkingState.Drawn))groups.Add((k,m.Group,m.Target));}
-                foreach(var (k,g,t) in groups)list.AddRange(StrokeBuilder.OnRoad(road.Path,section,k,g,t,rows,0,rows.Count-1,d=>marks.Coordinate(road,d),marks.Boundaries));
+                foreach(var (k,g,t) in groups)
+                {
+                    var group=ControlGroup(g);
+                    if(group!=null)list.AddRange(StrokeBuilder.OnRoad(road.Path,section,k,group,t,rows,0,rows.Count-1,d=>marks.Coordinate(road,d),marks.Boundaries,record,arcWork));
+                }
             }
             foreach(var pair in layout.Nodes)
             {
@@ -119,9 +140,10 @@ internal static class JunctionChecks
                     if(useLegacy){var t=legacy.ResolveTransition(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);keyA=t.SideA[k]?.Group;keyB=t.SideB[k]?.Group;}
                     else{var t=resolver.ResolveTransition(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);
                         keyA=t.SideA[k].FirstOrDefault(x=>x.State==MarkingState.Drawn)?.Group;keyB=t.SideB[k].FirstOrDefault(x=>x.State==MarkingState.Drawn)?.Group;}
+                    keyA=ControlGroup(keyA);keyB=ControlGroup(keyB);
                     if(keyA==null && keyB==null)continue;
                     list.AddRange(StrokeBuilder.OnTransition(patch,k,keyA,keyB,BoundaryRef.OnTransition(pair.Key,k),
-                        row=>marks.Coordinate(row.RoadId==patch.RoadA?ra:rb,row.Station),marks.Boundaries));
+                        row=>marks.Coordinate(row.RoadId==patch.RoadA?ra:rb,row.Station),marks.Boundaries,record,arcWork));
                 }
             }
             return list;
@@ -131,7 +153,7 @@ internal static class JunctionChecks
         Func<double,Point> RoadCurve(Sketchbook book,ResolvedStroke st)
         {
             var road=book.Road(st.Boundary.Owner);
-            var r0=JunctionLayout.Section(road.Path,st.Stations[0]);var across=r0.right-r0.left;
+            var r0=JunctionLayout.Section(road.Path,samples[st][0].Station);var across=r0.right-r0.left;
             double f=(Mid(st,0)-r0.left).Dot(across)/across.Dot(across);
             return station=>{var r=JunctionLayout.Section(road.Path,station);return r.left+(r.right-r.left)*f;};
         }
@@ -187,60 +209,121 @@ internal static class JunctionChecks
             worstSelf=Math.Max(worstSelf,Math.Abs(coarse-fine));
             return fine;
         }
-        double worstDash=0,worstAccumulated=0;int dashes=0,gaps=0,referenceSamples=0;
+
+        double worstCandidateEnd=0,worstCandidateInterior=0;
+        var precision=new Dictionary<string,double[]>();
+        double[] Metrics(string key)
+        {
+            if(!precision.TryGetValue(key,out var values))precision.Add(key,values=new double[8]);
+            return values;
+        }
+        void Max(double[] values,int index,double value)=>values[index]=Math.Max(values[index],Math.Abs(value));
+        double worstDash=0,worstAccumulated=0,worstNumericSample=0,worstGeometric=0,worstSummation=0;
+        string worstChain="";int dashes=0,gaps=0,refinedPatterns=0,referenceSamples=0;
         void Converge(Sketchbook book,StrokePhases.Result result,string scenario)
         {
-            foreach(var trecho in result.Trechos)
+            var marks=MarkingChains.Build(book.Layout);
+            var chord=StrokePhases.Compute(result.Runs.SelectMany(t=>t.Parts).Distinct().ToList(),marks.Boundaries,true);
+            foreach(var run in result.Runs)
             {
-                var pattern=trecho.Parts[0].Spec.Pattern;
+                var pattern=run.Parts[0].Spec.Pattern;
+                var metrics=Metrics(run.Closed?scenario:run.Parts.Any(p=>p.Boundary.Transition)?"com transição":scenario);
                 // Amostras orientadas do trecho: fase calculada (Φ) e arco verdadeiro de referência (A).
-                var phi=new List<double>();var arc=new List<double>();double A=0;Point? previous=null;
-                foreach(var st in trecho.Parts)
+                var phi=new List<double>();var arc=new List<double>();var candidate=new List<double>();double A=0,B=0;Point? previous=null;
+                double startAxis=0,polyline=0,compensation=0,previousAxis=0,unwrap=0;
+                double periodAxis=scenario.StartsWith("anel",StringComparison.Ordinal)?
+                    Enumerable.Range(0,book.Count).Sum(i=>book[i].Path.Length):0;
+                foreach(var slice in run.Slices)
                 {
-                    bool reversed=st.Coordinates[st.Count-1]<st.Coordinates[0];
+                    var st=slice.Stroke;
+                    var chordSlice=chord.SlicesOf(st).Single(x=>x.From==slice.From && x.To==slice.To);
                     Func<double,Point> curve;Func<long,double,double> tauOf=(r,x)=>x;
                     if(st.Boundary.Transition)curve=TransitionCurve(book,st,out tauOf);else curve=RoadCurve(book,st);
-                    var phases=result.Of(st);
-                    for(int j=0;j<st.Count;j++)
+                    for(int j=0;j<slice.Count;j++)
                     {
-                        int i=reversed?st.Count-1-j:j;
-                        double param=st.Boundary.Transition?tauOf(st.Roads[i],st.Stations[i]):st.Stations[i];
+                        int i=slice.Sample(j);
+                        double param=st.Boundary.Transition?tauOf(samples[st][i].Road,samples[st][i].Station):samples[st][i].Station;
                         var exact=curve(param);
                         Assert((exact-Mid(st,i)).Length<1e-6,$"M4.3 referência reproduz a amostra ({scenario}): {(exact-Mid(st,i)).Length}");
                         referenceSamples++;
                         if(previous.HasValue)
                         {
-                            if(j==0)A+=(Mid(st,i)-previous.Value).Length; // emenda entre peças: mesmo ponto
+                            double increment=(Mid(st,i)-previous.Value).Length;
+                            double adjusted=increment-compensation;
+                            double sum=polyline+adjusted;
+                            compensation=(sum-polyline)-adjusted;
+                            polyline=sum;
+                            if(j==0){A+=increment;B+=increment;} // emenda entre peças: mesmo ponto
                             else
                             {
-                                int ip=reversed?i+1:i-1;
-                                double p0=st.Boundary.Transition?tauOf(st.Roads[ip],st.Stations[ip]):st.Stations[ip];
-                                A+=FineArc(curve,p0,param);
+                                int ip=slice.Sample(j-1);
+                                double p0=st.Boundary.Transition?tauOf(samples[st][ip].Road,samples[st][ip].Station):samples[st][ip].Station;
+                                // O jogo ainda usa a polilinha; só o ensaio usa o arco refinado.
+                                double middle=(p0+param)*.5;
+                                Point edge=Mid(st,i)-previous.Value;
+                                double weight=edge.Length>0?
+                                    Math.Max(0,Math.Min(1,(curve(middle)-previous.Value).Dot(edge)/edge.Dot(edge))):0;
+                                double fineA=FineArc(curve,p0,middle),fineB=FineArc(curve,middle,param);
+                                double refined=slice.PhaseAt(i)-slice.PhaseAt(ip);
+                                double refMid=A+fineA;
+                                double oldMid=(phi[phi.Count-1]-run.Seed)+
+                                    (chordSlice.PhaseAt(i)-phi[phi.Count-1])*weight;
+                                double candidateMid=B+refined*weight;
+                                Max(metrics,1,oldMid-refMid);Max(metrics,5,candidateMid-refMid);
+                                worstCandidateInterior=Math.Max(worstCandidateInterior,Math.Abs(candidateMid-refMid));
+                                A+=fineA+fineB;B+=refined;
                             }
                         }
-                        phi.Add(phases[i]);arc.Add(A);previous=Mid(st,i);
+                        // Anel fecha com o lado de chegada da estaca total, sem aplicar módulo.
+                        double rawAxis=st.Coordinates[i];
+                        if(phi.Count>0 && periodAxis>0 && previousAxis-rawAxis>periodAxis*.5)unwrap+=periodAxis;
+                        previousAxis=rawAxis;
+                        double axis=rawAxis+unwrap;
+                        if(phi.Count==0)startAxis=axis;
+                        worstSummation=Math.Max(worstSummation,Math.Abs((chordSlice.PhaseAt(i)-run.Seed)-polyline));
+                        worstGeometric=Math.Max(worstGeometric,Math.Abs(A-(axis-startAxis)));
+                        worstNumericSample=Math.Max(worstNumericSample,Math.Abs((chordSlice.PhaseAt(i)-run.Seed)-A));
+                        phi.Add(chordSlice.PhaseAt(i));arc.Add(A);candidate.Add(slice.PhaseAt(i));previous=Mid(st,i);
+                        if(j!=slice.Count-1 || !ReferenceEquals(slice,run.Slices[run.Slices.Count-1]))
+                        {
+                            Max(metrics,1,(chordSlice.PhaseAt(i)-run.Seed)-A);Max(metrics,5,B-A);
+                            worstCandidateInterior=Math.Max(worstCandidateInterior,Math.Abs(B-A));
+                        }
                     }
                 }
                 double accumulated=Math.Abs((phi[phi.Count-1]-phi[0])-arc[arc.Count-1]);
-                worstAccumulated=Math.Max(worstAccumulated,accumulated);
+                if(accumulated>worstAccumulated)
+                {
+                    worstAccumulated=accumulated;
+                    worstChain=$"{scenario}, {run.Parts[0].Boundary}, polilinha {phi[phi.Count-1]-phi[0]:F9} m, referência {arc[arc.Count-1]:F9} m";
+                }
+                Max(metrics,0,accumulated);Max(metrics,4,B-A);
+                worstCandidateEnd=Math.Max(worstCandidateEnd,Math.Abs(B-A));
                 if(pattern.Kind!=StrokePatternKind.Dashed)continue;
                 double P=pattern.Period,g=pattern.Segment,h=pattern.Gap;
-                double TruePosition(double target)
+                double TruePosition(List<double> phase,double target)
                 {
                     for(int j=0;j+1<phi.Count;j++)
-                        if(phi[j]<=target && target<=phi[j+1] && phi[j+1]>phi[j])
-                            return arc[j]+(target-phi[j])/(phi[j+1]-phi[j])*(arc[j+1]-arc[j]);
+                        if(phase[j]<=target && target<=phase[j+1] && phase[j+1]>phase[j])
+                            return arc[j]+(target-phase[j])/(phase[j+1]-phase[j])*(arc[j+1]-arc[j]);
                     return double.NaN;
                 }
                 double startPhase=phi[0],endPhase=phi[phi.Count-1];
                 for(double m=Math.Ceiling(startPhase/P);m*P+P<=endPhase;m++)
                 {
-                    double a0=TruePosition(m*P),a1=TruePosition(m*P+g),a2=TruePosition((m+1)*P);
+                    double a0=TruePosition(phi,m*P),a1=TruePosition(phi,m*P+g),a2=TruePosition(phi,(m+1)*P);
                     if(double.IsNaN(a0)||double.IsNaN(a1)||double.IsNaN(a2))continue;
                     double dashError=Math.Abs((a1-a0)-g),gapError=Math.Abs((a2-a1)-h);
                     worstDash=Math.Max(worstDash,Math.Max(dashError,gapError));
                     Assert(dashError<=.01 && gapError<=.01,$"M4.3 traço/vão fora de ±1 cm ({scenario}): {dashError:F4} / {gapError:F4}");
+                    Max(metrics,2,dashError);Max(metrics,3,gapError);
                     dashes++;gaps++;
+                }
+                for(double m=Math.Ceiling(candidate[0]/P);(m+1)*P<=candidate[candidate.Count-1];m++)
+                {
+                    double a0=TruePosition(candidate,m*P),a1=TruePosition(candidate,m*P+g),a2=TruePosition(candidate,(m+1)*P);
+                    Assert(!double.IsNaN(a0+a1+a2),"M4.3 padrão refinado fora da referência");
+                    Max(metrics,6,(a1-a0)-g);Max(metrics,7,(a2-a1)-h);refinedPatterns++;
                 }
             }
         }
@@ -248,27 +331,41 @@ internal static class JunctionChecks
         int seams=0;
         void Continuity(StrokePhases.Result result)
         {
-            foreach(var trecho in result.Trechos)
+            foreach(var run in result.Runs)
             {
                 double? last=null;
-                foreach(var st in trecho.Parts)
+                foreach(var slice in run.Slices)
                 {
-                    bool reversed=st.Coordinates[st.Count-1]<st.Coordinates[0];
-                    var ph=result.Of(st);
-                    double first=reversed?ph[st.Count-1]:ph[0],end=reversed?ph[0]:ph[st.Count-1];
+                    double first=slice.PhaseAt(slice.From),end=slice.PhaseAt(slice.To);
                     if(last.HasValue){Assert(Math.Abs(first-last.Value)<1e-6,"M4.3 fase contínua na emenda");seams++;}
                     last=end;
                 }
-                var head=trecho.Parts[0];bool rev=head.Coordinates[head.Count-1]<head.Coordinates[0];
-                Assert(Math.Abs(result.Of(head)[rev?head.Count-1:0]-trecho.Seed)<1e-12 &&
-                    Math.Abs(trecho.Seed-(rev?head.Coordinates[head.Count-1]:head.Coordinates[0]))<1e-12,"M4.3 semente = coordenada do eixo no nascimento");
+                var head=run.Slices[0];
+                Assert(Math.Abs(head.PhaseAt(head.From)-run.Seed)<1e-12 &&
+                    (run.Closed?head.OriginNode!=0 && run.Seed==0:
+                        Math.Abs(run.Seed-head.Stroke.Coordinates[head.From])<1e-12),"M4.3 semente");
             }
         }
-        (StrokePhases.Result result,List<ResolvedStroke> strokes) Phases(Sketchbook book,bool useLegacy=false)
+        (StrokePhases.Result result,List<ResolvedStroke> strokes) Phases(Sketchbook book,bool useLegacy=false,bool fourLoopControl=false)
         {
-            var marks=MarkingChains.Build(book.Layout);var strokes=Network(book,marks,useLegacy);
+            var marks=MarkingChains.Build(book.Layout);var strokes=Network(book,marks,useLegacy,fourLoopControl:fourLoopControl);
             return (StrokePhases.Compute(strokes,marks.Boundaries),strokes);
         }
+        // Mesma posição e grupo. Só a relação de divisa identifica a continuidade.
+        var line=new Sketchbook(catalog);
+        Straight(line,"four-lane-arterial",0,0,100,0);Straight(line,"four-lane-arterial",100,0,200,0);
+        var lineMarks=MarkingChains.Build(line.Layout);
+        var lineStrokes=Network(line,lineMarks).Where(x=>x.Spec.Pattern.Kind==StrokePatternKind.Dashed).ToArray();
+        var firstLane=lineStrokes.First(x=>x.Boundary.Owner==line[0].Id);
+        var continuation=lineStrokes.Single(x=>lineMarks.Boundaries.Next(firstLane.Boundary).Contains(x.Boundary));
+        Assert(StrokePhases.Compute(new[]{firstLane,continuation},lineMarks.Boundaries).Runs.Count==1,"M4.3 controle positivo");
+        Assert(StrokePhases.Compute(new[]{firstLane,continuation},null).Runs.Count==2,
+            "M4.3 pontas coincidentes sem ligação de divisas não se unem");
+        var duplicate=Network(line,lineMarks).Single(x=>x.Boundary.Equals(continuation.Boundary) &&
+            x.Spec.Equals(continuation.Spec));
+        Assert(StrokePhases.Compute(new[]{firstLane,continuation,duplicate},lineMarks.Boundaries).Runs.Count==3,
+            "M4.3 dois sucessores indistinguíveis encerram o trecho");
+        Console.WriteLine("M4.3 controles · divisa ligada, pontas coincidentes sem ligação e sucessores ambíguos");
         // 1. Laboratório: seis trechos, três transições, curva da arterial e transição em curva.
         var lab=new Sketchbook(catalog);
         Straight(lab,"local-mao-dupla",-120,48,0,48);Straight(lab,"avenida-canteiro",0,48,120,48);
@@ -292,9 +389,9 @@ internal static class JunctionChecks
         double Drift(Sketchbook book)
         {
             var (result,strokes)=Phases(book);
-            var lanes=result.Trechos.Where(t=>t.Parts[0].Spec.Pattern.Kind==StrokePatternKind.Dashed).ToList();
+            var lanes=result.Runs.Where(t=>t.Parts[0].Spec.Pattern.Kind==StrokePatternKind.Dashed).ToList();
             Assert(lanes.Count==2,"M4.3 duas linhas de faixa tracejadas");
-            double EndPhase(StrokePhases.Trecho t){var st=t.Parts[t.Parts.Count-1];var ph=result.Of(st);bool rev=st.Coordinates[st.Count-1]<st.Coordinates[0];return rev?ph[0]:ph[st.Count-1];}
+            double EndPhase(StrokePhases.Run t){var st=t.Parts[t.Parts.Count-1];var ph=result.Of(st);bool rev=st.Coordinates[st.Count-1]<st.Coordinates[0];return rev?ph[0]:ph[st.Count-1];}
             Assert(Math.Abs(lanes[0].Seed-lanes[1].Seed)<1e-9,"M4.3 linhas paralelas nascidas juntas");
             return Math.Abs(EndPhase(lanes[0])-EndPhase(lanes[1]));
         }
@@ -312,7 +409,7 @@ internal static class JunctionChecks
         var again=new Sketchbook(catalog);
         Straight(again,"four-lane-arterial",0,0,150,0);Straight(again,"avenida-canteiro",150,0,300,0);Straight(again,"four-lane-arterial",300,0,450,0);
         var (againResult,_)=Phases(again);Continuity(againResult);
-        var doubles=againResult.Trechos.Where(t=>t.Parts[0].Group.Strokes.Count==2 && t.Parts[0].Spec.Pattern.Kind==StrokePatternKind.Continuous && t.Parts[0].Group.Anchor==StrokeAnchor.Centered && t.Parts[0].StrokeIndex==0).ToList();
+        var doubles=againResult.Runs.Where(t=>t.Parts[0].Group.Strokes.Count==2 && t.Parts[0].Spec.Pattern.Kind==StrokePatternKind.Continuous && t.Parts[0].Group.Anchor==StrokeAnchor.Centered && t.Parts[0].StrokeIndex==0).ToList();
         Assert(doubles.Count==2,"M4.3 dupla central em dois trechos (some no canteiro e reaparece): "+doubles.Count);
         Assert(doubles.All(t=>!t.Closed) && doubles[0].Seed!=doubles[1].Seed,"M4.3 o trecho que reaparece tem semente própria");
         // 4. Invariâncias: inversão do eixo, Undo/Redo e reabertura do UWR1 dão a mesma fase no mesmo ponto.
@@ -343,8 +440,7 @@ internal static class JunctionChecks
             if(!reversedPhases.result.Has(st))continue;var ph=reversedPhases.result.Of(st);
             for(int i=1;i<st.Count;i++)
             {
-                // Entre duas amostras quaisquer do traço invertido, a diferença de fase é o arco da polilinha.
-                Assert(Math.Abs(Math.Abs(ph[i]-ph[i-1])-(Mid(st,i)-Mid(st,i-1)).Length)<1e-9,"M4.3 fase = arco da polilinha no traço invertido");
+                Assert(Math.Abs(ph[i]-ph[i-1])+1e-9>=(Mid(st,i)-Mid(st,i-1)).Length,"M4.3 arco nunca menor que corda na inversão");
             }
         }
         inv.Undo();Assert(SamePhases(basePhases,ByPoint(Phases(inv))),"M4.3 Undo");
@@ -361,9 +457,32 @@ internal static class JunctionChecks
             if(reverseFirst){long lowest=Enumerable.Range(0,ring.Count).Select(i=>ring[i].Id).Min();Assert(ring.Commit(ring.Reverse(lowest,out var e2)),"inversão no anel "+e2);}
             return ring;
         }
-        var ringA=Phases(Ring(false));var ringB=Phases(Ring(true));
-        Assert(ringA.result.Trechos.Count>0 && ringA.result.Trechos.All(t=>t.Closed) && ringB.result.Trechos.All(t=>t.Closed) &&
-            ringB.result.Trechos.Count==ringA.result.Trechos.Count,"M4.3 anel: trechos fechados, também com a via de menor ID invertida");
+        var ringBook=Ring(false);var ringA=Phases(ringBook);var ringB=Phases(Ring(true));
+        long originNode=Enumerable.Range(0,ringBook.Count)
+            .SelectMany(i=>new[]{ringBook[i].StartId,ringBook[i].EndId}).Min();
+        var outgoing=Enumerable.Range(0,ringBook.Count).Select(i=>ringBook[i])
+            .Where(r=>r.StartId==originNode || r.EndId==originNode)
+            .OrderBy(r=>r.StartId==originNode?r.EndId:r.StartId).ThenBy(r=>r.Id).First();
+        void CheckRingOrigin(StrokePhases.Result phases)
+        {
+            foreach(var loop in phases.Runs)
+            {
+                var first=loop.Parts[0];var last=loop.Parts[loop.Parts.Count-1];
+                int begin=first.Coordinates[0]<first.Coordinates[first.Count-1]?0:first.Count-1;
+                int end=last.Coordinates[0]<last.Coordinates[last.Count-1]?last.Count-1:0;
+                Assert(!first.Boundary.Transition && first.Boundary.Owner==outgoing.Id &&
+                    loop.Seed==0 && (Mid(first,begin)-Mid(last,end)).Length<=StrokePhases.SeamTolerance,
+                    "M4.3 emenda no nó de menor ID, saída canônica");
+            }
+        }
+        CheckRingOrigin(ringA.result);CheckRingOrigin(ringB.result);
+        var reopenedRing=Phases(Sketchbook.Open(ringBook.Save(),catalog));
+        CheckRingOrigin(reopenedRing.result);
+        var rebuiltMap=ByPoint(reopenedRing);
+        Assert(SamePhases(ByPoint(ringA),rebuiltMap),"M4.3 reconstrução do anel");
+        double ringRebuild=ByPoint(ringA).Max(pair=>Math.Abs(pair.Value-rebuiltMap[pair.Key]));
+        Assert(ringA.result.Runs.Count>0 && ringA.result.Runs.All(t=>t.Closed) && ringB.result.Runs.All(t=>t.Closed) &&
+            ringB.result.Runs.Count==ringA.result.Runs.Count,"M4.3 anel: trechos fechados, também com a via de menor ID invertida");
         Continuity(ringA.result);
         var ringMapA=ByPoint(ringA);var ringMapB=ByPoint(ringB);
         int ringCommon=ringMapA.Keys.Count(k=>ringMapB.ContainsKey(k));
@@ -372,12 +491,478 @@ internal static class JunctionChecks
         foreach(var st in ringB.strokes)
         {
             if(!ringB.result.Has(st))continue;var ph=ringB.result.Of(st);
-            for(int i=1;i<st.Count;i++)Assert(Math.Abs(Math.Abs(ph[i]-ph[i-1])-(Mid(st,i)-Mid(st,i-1)).Length)<1e-9,"M4.3 anel invertido: fase = arco");
+            for(int i=1;i<st.Count;i++)Assert(Math.Abs(ph[i]-ph[i-1])+1e-9>=(Mid(st,i)-Mid(st,i-1)).Length,"M4.3 anel invertido: arco nunca menor que corda");
         }
-        Converge(Ring(false),ringA.result,"anel");
-        Console.WriteLine($"M4.3 · arco e fase C1: {labPhases.result.Trechos.Count} trechos no laboratório (inversão com {extraSamples} amostras novas de tesselação, fase igual nos pontos originais), {seams} emendas contínuas, semente no nascimento; dois modos com as mesmas fases; defasagem na curva de 90° {driftTurn:F3} m (prevista {expected:F3} m) e na curva em S {driftS:F3} m; anel: {ringCommon}/{ringMapA.Count} pontos comuns com a mesma fase após a inversão; dupla central que some e reaparece em 2 trechos com sementes próprias; inversão, Undo/Redo, reabertura e anel invariantes; convergência: {dashes} traços e {gaps} vãos dentro de ±1 cm (pior {worstDash*1000:F2} mm), maior erro acumulado {worstAccumulated*1000:F2} mm, {referenceSamples} amostras conferidas; referência fina com flecha máxima medida {worstSagitta*1000:F4} mm e autoconvergência (passo 1 cm × 2 cm) {worstSelf*1000:F4} mm");
+        // Se o nó de origem contém uma transição, a estaca da cadeia dá a volta no
+        // interior da peça. Um único valor por amostra não fornece os dois lados da emenda.
+        var mixedRing=new Sketchbook(catalog);
+        var ringPoints=new[]{new Point(150,0),new Point(0,150),new Point(-150,0),new Point(0,-150)};
+        var ringControls=new[]{new Point(150,150),new Point(-150,150),new Point(-150,-150),new Point(150,-150)};
+        for(int i=0;i<4;i++)
+            Add(mixedRing,i==3?"avenida-canteiro":"four-lane-arterial",ringPoints[i],ringControls[i],ringPoints[(i+1)%4]);
+        long mixedOrigin=mixedRing[0].StartId;
+        var mixedMarks=MarkingChains.Build(mixedRing.Layout);
+        var originPatch=mixedRing.Layout.ArmsAt(mixedOrigin)[0].Patch;
+        Assert(originPatch!=null && originPatch.IsTransition,"M4.3 controle com transição sobre o nó de origem");
+        var originStrokes=Network(mixedRing,mixedMarks)
+            .Where(x=>x.Boundary.Transition && x.Boundary.Owner==mixedOrigin).ToList();
+        bool WrapsInside(ResolvedStroke stroke)
+        {
+            var axes=stroke.Coordinates;
+            double whole=Enumerable.Range(0,mixedRing.Count).Sum(i=>mixedRing[i].Path.Length);
+            return Enumerable.Range(1,axes.Count-1).Any(i=>Math.Abs(axes[i]-axes[i-1])>whole*.5);
+        }
+
+        int InteriorOrigin(Sketchbook book,ResolvedStroke stroke,long node)
+        {
+            var hits=Enumerable.Range(1,stroke.Count-2).Where(i=>
+            {
+                var sample=samples[stroke][i];
+                var road=book.Road(sample.Road);
+                return road.StartId==node && Math.Abs(sample.Station)<1e-6 ||
+                    road.EndId==node && Math.Abs(sample.Station-road.Path.Length)<1e-6;
+            }).ToList();
+            Assert(hits.Count==1,"M4.3 um único corte interior no nó topológico por traço");
+            return hits[0];
+        }
+        List<(Point Center,double Height)> VerifySlices(Sketchbook book)
+        {
+            long node=Enumerable.Range(0,book.Count).SelectMany(i=>new[]{book[i].StartId,book[i].EndId}).Min();
+            Assert(node==mixedOrigin,"M4.3 o ID da origem sobrevive às operações");
+            var cuts=new List<(Point,double)>();
+            foreach(var stroke in Network(book,MarkingChains.Build(book.Layout)).Where(x=>
+                x.Boundary.Transition && x.Boundary.Owner==node && WrapsInside(x)))
+            {
+                int cut=InteriorOrigin(book,stroke,node);
+                // Os dois intervalos referenciam a mesma instância e a mesma amostra do nó.
+                var first=(Stroke:stroke,From:0,To:cut);
+                var second=(Stroke:stroke,From:cut,To:stroke.Count-1);
+                Assert(ReferenceEquals(first.Stroke,second.Stroke) && first.To==second.From,
+                    "M4.3 a emenda pertence ao mesmo traço");
+                var joined=Enumerable.Range(first.From,first.To-first.From+1)
+                    .Concat(Enumerable.Range(second.From+1,second.To-second.From));
+                Assert(joined.Select(i=>(stroke.Left[i],stroke.Right[i],stroke.Heights[i]))
+                    .SequenceEqual(Enumerable.Range(0,stroke.Count).Select(i=>(stroke.Left[i],stroke.Right[i],stroke.Heights[i]))),
+                    "M4.3 dois intervalos preservam a geometria exatamente");
+                cuts.Add((Mid(stroke,cut),stroke.Heights[cut]));
+            }
+            return cuts;
+        }
+        var originalCuts=VerifySlices(mixedRing);
+        bool SameCuts(List<(Point Center,double Height)> a,List<(Point Center,double Height)> b)=>
+            a.Count==b.Count && a.All(p=>b.Count(q=>(p.Center-q.Center).Length<1e-6 &&
+                Math.Abs(p.Height-q.Height)<1e-6)==1);
+        Assert(originalCuts.Count==4 && SameCuts(originalCuts,VerifySlices(Sketchbook.Open(mixedRing.Save(),catalog))),
+            "M4.3 posições das quatro emendas preservadas na reabertura");
+        var incident=mixedRing[0].Id;
+        Assert(mixedRing.Commit(mixedRing.Reverse(incident,out var reverseMessage)),reverseMessage);
+        Assert(SameCuts(originalCuts,VerifySlices(mixedRing)),"M4.3 posições das emendas preservadas na inversão");
+        Assert(SameCuts(originalCuts,VerifySlices(Sketchbook.Open(mixedRing.Save(),catalog))),
+            "M4.3 posições das emendas preservadas na reabertura após inversão");
+        mixedRing.Undo();
+        Assert(SameCuts(originalCuts,VerifySlices(mixedRing)),"M4.3 posição das emendas preservada na reconstrução");
+
+        int wrapped=originStrokes.Count(WrapsInside);
+        Assert(wrapped>0,"M4.3 a origem topológica pode estar no interior do traço de uma transição");
+        Console.WriteLine($"M4.3 topologia · nó {mixedOrigin}, {wrapped} cortes internos; mesmos pontos após inversão, Undo e reabertura");
+
+        Dictionary<string,double> CheckMixedPhases(Sketchbook book,bool control=false)
+        {
+            var (result,strokes)=Phases(book,fourLoopControl:control);
+            var split=strokes.Where(stroke=>result.SlicesOf(stroke).Count==2).ToList();
+            Assert(split.Count==4,"M4.3 anel misto: quatro traços divididos no Domain");
+            var points=new Dictionary<string,double>();int closedCount=0;
+            foreach(var stroke in split)
+            {
+                var slices=result.SlicesOf(stroke);
+                var departure=slices.Single(slice=>slice.OriginNode==mixedOrigin);
+                var arrival=slices.Single(slice=>slice.OriginNode==0);
+                Assert(arrival.To==departure.From &&
+                    ReferenceEquals(arrival.Stroke,departure.Stroke),"M4.3 um traço físico nos dois lados da emenda");
+                var lap=result.Runs.Single(t=>t.Slices.Contains(departure));
+                if(lap.Closed)
+                {
+                    closedCount++;
+                    Assert(lap.Slices[0]==departure && lap.Slices[lap.Slices.Count-1]==arrival &&
+                        lap.Slices.Count(s=>s.OriginNode!=0)==1,"M4.3 uma emenda topológica e uma volta fechada");
+                    Assert(departure.PhaseAt(departure.From)==0 && arrival.PhaseAt(arrival.To)>0,
+                        "M4.3 mesma amostra, fases de chegada e saída distintas");
+                }
+                else Assert(lap.Slices.Contains(arrival) &&
+                    Math.Abs(arrival.PhaseAt(arrival.To)-departure.PhaseAt(departure.From))<1e-6,
+                    "M4.3 traço aberto preserva C1 no nó, sem reinício de volta");
+                string identity=$"{stroke.Boundary.Ordinal}:{Math.Round(Mid(stroke,departure.From).X,6)}:{Math.Round(Mid(stroke,departure.From).Z,6)}";
+                for(int j=0;j<lap.Slices.Count;j++)
+                {
+                    var slice=lap.Slices[j];
+                    if(j>0)
+                    {
+                        var before=lap.Slices[j-1];
+                        Assert(Math.Abs(before.PhaseAt(before.To)-slice.PhaseAt(slice.From))<1e-6,
+                            "M4.3 emenda de fase adicional no anel misto");
+                    }
+                    for(int i=0;i<slice.Count;i++)
+                    {
+                        int sample=slice.Sample(i);
+                        var p=Mid(slice.Stroke,sample);
+                        string key=$"{identity}:{Math.Round(p.X,6)}:{Math.Round(p.Z,6)}";
+                        if(slice==departure && i==0)key+=":saída";
+                        if(slice==arrival && i==slice.Count-1)key+=":chegada";
+                        points[key]=slice.PhaseAt(sample);
+                    }
+                }
+            }
+            Assert(closedCount==(control?4:2),"M4.3 voltas fechadas conforme a continuidade física");
+            return points;
+        }
+        var mixedBefore=CheckMixedPhases(mixedRing);
+        var controlBefore=CheckMixedPhases(mixedRing,true);
+        var mixedPhases=Phases(mixedRing);
+        var mixedOriginalBytes=mixedRing.Save();
+
+        Assert(mixedRing.Commit(mixedRing.Reverse(incident,out reverseMessage)),reverseMessage);
+        var mixedAfter=CheckMixedPhases(mixedRing);
+        var controlAfter=CheckMixedPhases(mixedRing,true);
+        var sharedMixed=mixedBefore.Keys.Intersect(mixedAfter.Keys).ToList();
+        Assert(sharedMixed.Count>4 && sharedMixed.Count(key=>key.EndsWith(":saída") || key.EndsWith(":chegada"))==8,
+            "M4.3 comparar os dois lados de todas as quatro emendas após inversão");
+        double mixedDrift=sharedMixed.Max(key=>Math.Abs(mixedBefore[key]-mixedAfter[key]));
+        Assert(mixedDrift<=1e-6,"M4.3 anel misto: diferença após inversão "+mixedDrift);
+        var sharedControl=controlBefore.Keys.Intersect(controlAfter.Keys).ToList();
+        Assert(sharedControl.Count(k=>k.EndsWith(":saída") || k.EndsWith(":chegada"))==8,
+            "M4.3 controle: duas fases nas quatro voltas");
+        double controlDrift=sharedControl.Max(key=>Math.Abs(controlBefore[key]-controlAfter[key]));
+        Assert(controlDrift<=1e-6,"M4.3 controle de quatro voltas: invariância");
+        mixedRing.Undo();
+        Assert(SamePhases(mixedBefore,CheckMixedPhases(mixedRing)) && SamePhases(controlBefore,CheckMixedPhases(mixedRing,true)),"M4.3 anel misto Undo");
+        mixedRing.Redo();
+        Assert(SamePhases(mixedAfter,CheckMixedPhases(mixedRing)) && SamePhases(controlAfter,CheckMixedPhases(mixedRing,true)),"M4.3 anel misto Redo");
+        var mixedReopened=Sketchbook.Open(mixedRing.Save(),catalog);
+        Assert(SamePhases(mixedAfter,CheckMixedPhases(mixedReopened)) &&
+            SamePhases(controlAfter,CheckMixedPhases(mixedReopened,true)),
+            "M4.3 anel misto reconstrução e reabertura");
+        Console.WriteLine($"M4.3 anel misto · 2 voltas fechadas e 2 traços abertos; controle de 4 voltas, diferença máxima {controlDrift*1000:F6} mm; {sharedMixed.Count} pontos comparáveis após inversão; máximo {mixedDrift*1000:F6} mm; Undo, Redo e UWR1");
+        Converge(ringBook,ringA.result,"anel homogêneo");
+        Assert(dashes==403 && gaps==403,"M4.3 preservar a cobertura histórica de 403 traços e 403 vãos");
+        Console.WriteLine($"M4.3 cobertura histórica · {dashes} traços e {gaps} vãos nas cordas; {refinedPatterns} pares completos com pontos de fase adaptativos");
+        var mixedOriginal=Sketchbook.Open(mixedOriginalBytes,catalog);
+        Converge(mixedOriginal,mixedPhases.result,"anel misto");
+        Converge(mixedOriginal,Phases(mixedOriginal,fourLoopControl:true).result,"anel misto, controle de quatro voltas");
+
+        // Mesmas redes, resolução, construção e encadeamento, com e sem preparar arcos.
+        // A procedência usada pelo oráculo fica desligada durante a medição.
+        var fixtures=new[]{lab,turn,sCurve,ringBook,mixedRing};
+        (double Ms,long Bytes,long Retained,long Subdivisions,long Evaluations,int Samples) Benchmark(bool adaptive)
+        {
+            var probe=adaptive?new StrokeArcWork():null;
+            long initial=GC.GetAllocatedBytesForCurrentThread();
+            long started=Stopwatch.GetTimestamp();
+            int count=0;
+            foreach(var book in fixtures)
+            {
+                var marks=MarkingChains.Build(book.Layout);
+                var strokes=Network(book,marks,arcWork:probe,prepare:adaptive,diagnostics:false);
+                var result=StrokePhases.Compute(strokes,marks.Boundaries,!adaptive);
+                Assert(result.Runs.Count>0,"M4.3 rede do ensaio de custo sem fases");
+                count+=strokes.Sum(stroke=>stroke.Count);
+            }
+            return (1000d*(Stopwatch.GetTimestamp()-started)/Stopwatch.Frequency,
+                GC.GetAllocatedBytesForCurrentThread()-initial,probe?.RetainedPayloadBytes??0,
+                probe?.Subdivisions??0,probe?.Evaluations??0,count);
+        }
+        Benchmark(false);Benchmark(true);
+        var chordBench=new List<(double Ms,long Bytes,long Retained,long Subdivisions,long Evaluations,int Samples)>();
+        var arcBench=new List<(double Ms,long Bytes,long Retained,long Subdivisions,long Evaluations,int Samples)>();
+        for(int i=0;i<11;i++)
+        {
+            if(i%2==0){chordBench.Add(Benchmark(false));arcBench.Add(Benchmark(true));}
+            else{arcBench.Add(Benchmark(true));chordBench.Add(Benchmark(false));}
+        }
+        double Median(IEnumerable<double> values)=>values.OrderBy(v=>v).ElementAt(5);
+        double P95(IEnumerable<double> values)=>values.OrderBy(v=>v).Last();
+        var cb=chordBench[0];var ab=arcBench[0];
+        Assert(cb.Samples==ab.Samples,"M4.3 custo: mesma quantidade de amostras da malha");
+        Console.WriteLine($"M4.3 custo · {fixtures.Length} redes, {ab.Samples} amostras, 11 repetições; cordas {Median(chordBench.Select(x=>x.Ms)):F3} ms mediana / {P95(chordBench.Select(x=>x.Ms)):F3} ms p95 / {cb.Bytes} B alocados; adaptativo {Median(arcBench.Select(x=>x.Ms)):F3} ms mediana / {P95(arcBench.Select(x=>x.Ms)):F3} ms p95 / {ab.Bytes} B alocados; {ab.Subdivisions} subdivisões, {ab.Evaluations} avaliações, {ab.Retained} B úteis retidos");
+        foreach(var entry in precision)
+            Console.WriteLine($"M4.3 precisão {entry.Key} · terminal / intermediário / traço / vão (mm): atual {string.Join(" / ",entry.Value.Take(4).Select(x=>(x*1000).ToString("F6")))} | Domain {string.Join(" / ",entry.Value.Skip(4).Select(x=>(x*1000).ToString("F6")))}");
+        Console.WriteLine($"M4.3 precisão · máximos do Domain: terminal {worstCandidateEnd*1000:F6} mm; fase intermediária {worstCandidateInterior*1000:F6} mm");
+
+        Console.WriteLine($"M4.3 medidas separadas · desvio geométrico máximo arco-eixo {worstGeometric*1000:F6} mm; erro numérico terminal {worstAccumulated*1000:F6} mm ({worstChain}); erro numérico máximo por amostra {worstNumericSample*1000:F6} mm; soma da polilinha contra soma compensada {worstSummation*1000:E6} mm; inversão do anel {ringWorst*1000:F9} mm; reconstrução do anel {ringRebuild*1000:F9} mm; origem nó {originNode}, saída via {outgoing.Id}");
+        Console.WriteLine($"M4.3 · arco e fase C1: {labPhases.result.Runs.Count} trechos no laboratório (inversão com {extraSamples} amostras novas de tesselação, fase igual nos pontos originais), {seams} emendas contínuas, semente no nascimento; dois modos com as mesmas fases; defasagem na curva de 90° {driftTurn:F3} m (prevista {expected:F3} m) e na curva em S {driftS:F3} m; anel: {ringCommon}/{ringMapA.Count} pontos comuns com a mesma fase após a inversão; dupla central que some e reaparece em 2 trechos com sementes próprias; inversão, Undo/Redo, reabertura e anel invariantes; convergência: {dashes} traços e {gaps} vãos dentro de ±1 cm (pior {worstDash*1000:F2} mm), maior erro acumulado {worstAccumulated*1000:F2} mm, {referenceSamples} amostras conferidas; referência fina com flecha máxima medida {worstSagitta*1000:F4} mm e autoconvergência (passo 1 cm × 2 cm) {worstSelf*1000:F4} mm");
         Assert(worstSagitta<=.001,"M4.3 referência com flecha ≤ 1 mm");
         Assert(worstSelf<=.0001,"M4.3 referência convergida");
+        // Guarda regressões do experimento. O alvo de 1 mm ainda é proposta de produto.
+        Assert(worstCandidateEnd<=.001 && worstCandidateInterior<=.001,
+            "M4.3 Domain acima de 1 mm no comprimento acumulado ou fase intermediária");
+        Assert(precision.Values.All(values=>values[6]<=.01 && values[7]<=.01),
+            "M4.3 Domain acima da tolerância local de traço ou vão");
+
+        // ---- M4.5a/b: preparação incremental idêntica, bit a bit, à preparação do zero ----
+        (StrokePhases.Result Result,List<ResolvedStroke> Strokes,StrokeArcWork Work) Generation(Sketchbook book,
+            (StrokePhases.Result Result,List<ResolvedStroke> Strokes,StrokeArcWork Work)? before=null)
+        {
+            var marks=MarkingChains.Build(book.Layout);
+            var work=new StrokeArcWork(before?.Work);
+            var strokes=Network(book,marks,arcWork:work,diagnostics:false);
+            return (StrokePhases.Compute(strokes,marks.Boundaries,previous:before?.Result),strokes,work);
+        }
+        var refinedProperty=typeof(ResolvedStroke).GetProperty("RefinedIntervals",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
+        double[] Intervals(ResolvedStroke stroke)=>(double[])refinedProperty.GetValue(stroke);
+        bool Bits(IEnumerable<double> a,IEnumerable<double> b)=>a.Select(BitConverter.DoubleToInt64Bits).SequenceEqual(b.Select(BitConverter.DoubleToInt64Bits));
+        void Identical((StrokePhases.Result Result,List<ResolvedStroke> Strokes,StrokeArcWork Work) incremental,
+            (StrokePhases.Result Result,List<ResolvedStroke> Strokes,StrokeArcWork Work) fresh,string what)
+        {
+            Assert(incremental.Strokes.Count==fresh.Strokes.Count && incremental.Result.Runs.Count==fresh.Result.Runs.Count,"M4.5 mesma estrutura: "+what);
+            for(int i=0;i<fresh.Strokes.Count;i++)
+            {
+                var x=incremental.Strokes[i];var y=fresh.Strokes[i];
+                Assert(x.Boundary.Equals(y.Boundary) && x.StrokeIndex==y.StrokeIndex && x.Count==y.Count &&
+                    Bits(Intervals(x),Intervals(y)),"M4.5 mesmos intervalos de arco: "+what);
+                var a=incremental.Result.SlicesOf(x);var b=fresh.Result.SlicesOf(y);
+                Assert(a.Count==b.Count,"M4.5 mesmos cortes: "+what);
+                for(int j=0;j<a.Count;j++)
+                    Assert(a[j].From==b[j].From && a[j].To==b[j].To && a[j].OriginNode==b[j].OriginNode &&
+                        Enumerable.Range(Math.Min(a[j].From,a[j].To),a[j].Count).All(k=>BitConverter.DoubleToInt64Bits(a[j].PhaseAt(k))==BitConverter.DoubleToInt64Bits(b[j].PhaseAt(k))),
+                        "M4.5 mesmas fases: "+what);
+            }
+            for(int t=0;t<fresh.Result.Runs.Count;t++)
+                Assert(incremental.Result.Runs[t].Closed==fresh.Result.Runs[t].Closed &&
+                    incremental.Result.Runs[t].Seed.Equals(fresh.Result.Runs[t].Seed) &&
+                    incremental.Result.Runs[t].Slices.Count==fresh.Result.Runs[t].Slices.Count,"M4.5 mesmos trechos: "+what);
+        }
+        var incrementalLog=new List<string>();
+        // Corredor do ensaio do M4.5: curva inicial, duas transições de perfil e vias retas.
+        var corridor=new Sketchbook(catalog);
+        Add(corridor,"four-lane-arterial",new Point(-160,40),new Point(-80,0),new Point(0,0));
+        for(int j=0;j<7;j++)Straight(corridor,j==3 || j==4?"avenida-canteiro":"four-lane-arterial",j*120,0,j*120+120,0);
+        var g0=Generation(corridor);
+        Assert(g0.Work.ReusedStrokes==0 && g0.Result.ReusedRuns==0,"M4.5 primeira preparação sem memória");
+        var g1=Generation(corridor,g0);
+        Identical(g1,g0,"sem edição");
+        Assert(g1.Work.ComputedStrokes==0 && g1.Work.ReusedStrokes==g0.Work.ComputedStrokes && g1.Work.Subdivisions==0 &&
+            g1.Work.CurrentSubdivisions==g0.Work.Subdivisions && g1.Result.RecomputedRuns==0 && g1.Result.ReusedRuns==g0.Result.Runs.Count,
+            "M4.5 sem edição: todos os arcos e fases reaproveitados");
+        Assert(g1.Strokes.Zip(g0.Strokes,(x,y)=>ReferenceEquals(Intervals(x),Intervals(y))).All(x=>x),"M4.5 o mesmo vetor de intervalos é compartilhado");
+        incrementalLog.Add($"sem edição {g1.Work.ReusedStrokes}/{g1.Strokes.Count} arcos e {g1.Result.ReusedRuns}/{g1.Result.Runs.Count} trechos reaproveitados");
+        // Edição local: espelha a ponta livre da curva (mesmo comprimento do eixo, arcos laterais trocados).
+        long head=corridor[0].StartId;var firstRoad=corridor[0];var secondRoad=corridor[1];
+        Assert(corridor.Commit(corridor.Move(head,new Point(-160,-40),out var moveError)),"M4.5 edição local "+moveError);
+        var g2=Generation(corridor,g1);var f2=Generation(corridor);
+        Identical(g2,f2,"edição local");
+        Assert(ReferenceEquals(corridor.Road(secondRoad.Id),secondRoad),"M4.5 a segunda via não muda");
+        Assert(g2.Work.ComputedStrokes>0 && g2.Work.ReusedStrokes>0 && g2.Work.ComputedStrokes<g2.Strokes.Count,"M4.5 edição local reintegra só os traços alterados");
+        Assert(g2.Result.DownstreamSlices>0,"M4.5 edição local propaga a fase a jusante");
+        // Mudança de fase sem mudança da geometria: traços a jusante reaproveitam o arco e mudam a fase.
+        int phaseOnly=0;
+        for(int i=0;i<g2.Strokes.Count;i++)
+        {
+            var st=g2.Strokes[i];
+            if(st.Boundary.Transition || st.Boundary.Owner!=secondRoad.Id)continue;
+            var old=g1.Strokes.Single(x=>x.Boundary.Equals(st.Boundary) && x.StrokeIndex==st.StrokeIndex);
+            Assert(ReferenceEquals(Intervals(old),Intervals(st)),"M4.5 a jusante: mesmo arco");
+            var now=g2.Result.SlicesOf(st)[0];var before=g1.Result.SlicesOf(old)[0];
+            if(BitConverter.DoubleToInt64Bits(now.PhaseAt(now.From))!=BitConverter.DoubleToInt64Bits(before.PhaseAt(before.From)))phaseOnly++;
+        }
+        Assert(phaseOnly>0,"M4.5 a jusante: alguma fase mudou sem mudar a geometria");
+        incrementalLog.Add($"edição local {g2.Work.ComputedStrokes} arcos integrados e {g2.Work.ReusedStrokes} reaproveitados; {g2.Result.RecomputedRuns} trechos recalculados ({g2.Result.DownstreamSlices} partes a jusante só pela fase, {phaseOnly} traços da segunda via com fase nova) e {g2.Result.ReusedRuns} reaproveitados");
+        // Undo e Redo encadeados sobre a geração anterior.
+        corridor.Undo();var g3=Generation(corridor,g2);Identical(g3,Generation(corridor),"Undo");Identical(g3,g0,"Undo igual ao original");
+        corridor.Redo();var g4=Generation(corridor,g3);Identical(g4,Generation(corridor),"Redo");Identical(g4,f2,"Redo igual à edição");
+        // Mudança de comprimento a montante: mesma geometria a jusante, fases deslocadas.
+        Assert(corridor.Commit(corridor.Move(head,new Point(-200,40),out moveError)),"M4.5 alongamento "+moveError);
+        var g5=Generation(corridor,g4);Identical(g5,Generation(corridor),"alongamento a montante");
+        // Edição global: tudo muda, nada é reaproveitado indevidamente.
+        var ids=Enumerable.Range(0,corridor.Count).Select(i=>corridor[i].Id).ToArray();
+        Assert(corridor.Commit(corridor.MoveGroup(ids,Array.Empty<long>(),new Point(19,17),out moveError,out _)),"M4.5 global "+moveError);
+        var g6=Generation(corridor,g5);Identical(g6,Generation(corridor),"edição global");
+        Assert(g6.Work.ReusedStrokes==0 && g6.Result.ReusedRuns==0,"M4.5 edição global não reaproveita arcos de outra posição");
+        incrementalLog.Add($"edição global {g6.Work.ComputedStrokes} arcos integrados, nenhum reaproveitado");
+        // Mesma via, amostragem diferente: a travessia muda as estacas sem mudar o Alignment.
+        // Inversão do eixo, anel e anel misto: reconstrução incremental igual à do zero.
+        foreach(var (book,name) in new[]{(ringBook,"anel"),(Sketchbook.Open(mixedOriginalBytes,catalog),"anel misto"),(lab,"laboratório"),(sCurve,"curva em S")})
+        {
+            var a=Generation(book);var b=Generation(book,a);Identical(b,a,name+" sem edição");
+            long lowest=Enumerable.Range(0,book.Count).Select(i=>book[i].Id).Min();
+            Assert(book.Commit(book.Reverse(lowest,out var why)),"M4.5 inversão "+why);
+            var c=Generation(book,b);Identical(c,Generation(book),name+" inversão");
+            book.Undo();var d=Generation(book,c);Identical(d,Generation(book),name+" Undo da inversão");Identical(d,a,name+" Undo igual ao original");
+            var reopened=Sketchbook.Open(book.Save(),catalog);
+            Identical(Generation(reopened,d),Generation(reopened),name+" reabertura do UWR1");
+        }
+        // M4.5d: o ponto comum entre intervalos vizinhos é avaliado uma vez. Mesmas redes da
+        // referência do M4.3, com e sem o reaproveitamento: intervalos idênticos bit a bit e as
+        // mesmas subdivisões; só cai o número de avaliações.
+        var shareField=typeof(StrokeArcWork).GetField("ShareEndpoints",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
+        long sharedEvaluations=0,separateEvaluations=0,sharedSubdivisions=0,separateSubdivisions=0;int comparedStrokes=0;
+        foreach(var book in new[]{lab,turn,sCurve,ringBook,mixedRing,corridor})
+        {
+            var marks=MarkingChains.Build(book.Layout);
+            var shared=new StrokeArcWork();var separate=new StrokeArcWork();shareField.SetValue(separate,false);
+            var x=Network(book,marks,arcWork:shared,diagnostics:false);var y=Network(book,marks,arcWork:separate,diagnostics:false);
+            Assert(x.Count==y.Count,"M4.5d mesma quantidade de traços");
+            for(int i=0;i<x.Count;i++)Assert(Bits(Intervals(x[i]),Intervals(y[i])),"M4.5d intervalos idênticos com o ponto comum reaproveitado");
+            comparedStrokes+=x.Count;
+            sharedEvaluations+=shared.Evaluations;separateEvaluations+=separate.Evaluations;
+            sharedSubdivisions+=shared.Subdivisions;separateSubdivisions+=separate.Subdivisions;
+        }
+        Assert(sharedSubdivisions==separateSubdivisions && sharedEvaluations<separateEvaluations,"M4.5d mesmas subdivisões, menos avaliações");
+        incrementalLog.Add($"ponto comum: {comparedStrokes} traços idênticos bit a bit, {sharedSubdivisions} subdivisões nos dois casos, avaliações {separateEvaluations} → {sharedEvaluations}");
+        // M4.5d: fases só na região afetada. A rede reaproveita os traços das peças inalteradas
+        // (mesmo critério do plano do cliente: mesma via ou transição, recortes, coordenada da cadeia
+        // e relações das divisas), e o resultado incremental é comparado bit a bit com o do zero.
+        var refinedSetter=refinedProperty;
+        int chainReuse=0,chainBuilt=0;
+        (StrokePhases.Result Result,List<ResolvedStroke> Strokes,StrokeArcWork Work,MarkingChains Marks,
+            Dictionary<(bool,long),(object source,double a,double b,(double,bool) pa,(double,bool) pb,List<ResolvedStroke> list)> Pieces) Reusing(Sketchbook book,
+            (StrokePhases.Result Result,List<ResolvedStroke> Strokes,StrokeArcWork Work,MarkingChains Marks,
+            Dictionary<(bool,long),(object source,double a,double b,(double,bool) pa,(double,bool) pb,List<ResolvedStroke> list)> Pieces)? before=null)
+        {
+            var layout=book.Layout;var marks=MarkingChains.Build(layout,before?.Marks);var work=new StrokeArcWork(before?.Work);
+            var pieces=new Dictionary<(bool,long),(object,double,double,(double,bool),(double,bool),List<ResolvedStroke>)>();
+            var all=new List<ResolvedStroke>();
+            bool Same(List<ResolvedStroke> old)=>old.All(x=>marks.Boundaries.SameRelations(before.Value.Marks.Boundaries,x.Boundary));
+            for(int r=0;r<book.Count;r++)
+            {
+                var road=book[r];var key=(false,road.Id);
+                double ta=layout.Trim(road.Id,true),tb=layout.Trim(road.Id,false);var phase=marks.Phase(road.Id);
+                if(before!=null && before.Value.Pieces.TryGetValue(key,out var old) && ReferenceEquals(old.source,road) &&
+                    old.a.Equals(ta) && old.b.Equals(tb) && old.pa.Equals(phase) && Same(old.list))
+                {work.Carry(old.list);pieces.Add(key,old);all.AddRange(old.list);continue;}
+                var bands=catalog[road.ProfileId];
+                var rows=new List<(Point left,Point right,double distance)>();layout.Sections(road,rows);
+                Assert(RoadSection.TryCreate(bands,road.Path.Width,out var section,out _),"seção");
+                var list=new List<ResolvedStroke>();
+                var res=resolver.ResolveRoad(road,bands);
+                for(int k=1;k<bands.Length;k++)foreach(var m in res[k].Where(x=>x.State==MarkingState.Drawn))
+                    list.AddRange(StrokeBuilder.OnRoad(road.Path,section,k,m.Group,m.Target,rows,0,rows.Count-1,d=>marks.Coordinate(road,d),marks.Boundaries,null,work));
+                pieces.Add(key,(road,ta,tb,phase,default,list));all.AddRange(list);
+            }
+            foreach(var pair in layout.Nodes)
+            {
+                var patch=pair.Value[0].Patch;
+                if(patch==null || !patch.IsTransition)continue;
+                var key=(true,pair.Key);
+                var ra=book.Road(patch.RoadA);var rb=book.Road(patch.RoadB);
+                var pa=marks.Phase(ra.Id);var pb=marks.Phase(rb.Id);
+                if(before!=null && before.Value.Pieces.TryGetValue(key,out var old) && ReferenceEquals(old.source,patch) &&
+                    old.pa.Equals(pa) && old.pb.Equals(pb) && Same(old.list))
+                {work.Carry(old.list);pieces.Add(key,old);all.AddRange(old.list);continue;}
+                var list=new List<ResolvedStroke>();
+                for(int k=1;k<patch.Strips.Count;k++)
+                {
+                    var t=resolver.ResolveTransition(patch,ra,rb,catalog[ra.ProfileId],catalog[rb.ProfileId]);
+                    var keyA=t.SideA[k].FirstOrDefault(x=>x.State==MarkingState.Drawn)?.Group;var keyB=t.SideB[k].FirstOrDefault(x=>x.State==MarkingState.Drawn)?.Group;
+                    if(keyA==null && keyB==null)continue;
+                    list.AddRange(StrokeBuilder.OnTransition(patch,k,keyA,keyB,BoundaryRef.OnTransition(pair.Key,k),
+                        row=>marks.Coordinate(row.RoadId==patch.RoadA?ra:rb,row.Station),marks.Boundaries,null,work));
+                }
+                pieces.Add(key,(patch,0,0,pa,pb,list));all.AddRange(list);
+            }
+            return (StrokePhases.Compute(all,marks.Boundaries,previous:before?.Result),all,work,marks,pieces);
+        }
+        void SameAsFresh((StrokePhases.Result Result,List<ResolvedStroke> Strokes,StrokeArcWork Work,MarkingChains Marks,
+            Dictionary<(bool,long),(object source,double a,double b,(double,bool) pa,(double,bool) pb,List<ResolvedStroke> list)> Pieces) x,Sketchbook book,string what)
+        {
+            var fresh=Reusing(book);
+            Identical((x.Result,x.Strokes,x.Work),(fresh.Result,fresh.Strokes,fresh.Work),what);
+            // M4.5e: cadeias incrementais iguais às do zero (ligações na mesma ordem, coordenadas,
+            // sentido, origem e relações de cada divisa).
+            var a=x.Marks;var b=fresh.Marks;
+            Assert(a.Count==b.Count && a.Boundaries.Links.SequenceEqual(b.Boundaries.Links),"M4.5e mesmas ligações: "+what);
+            for(int r=0;r<book.Count;r++)Assert(a.Phase(book[r].Id).Equals(b.Phase(book[r].Id)),"M4.5e mesma coordenada de cadeia: "+what);
+            foreach(var boundary in a.Boundaries.Links.SelectMany(l=>new[]{l.From,l.To}).Concat(x.Strokes.Select(st=>st.Boundary)).Distinct())
+                Assert(a.Boundaries.SameRelations(b.Boundaries,boundary),"M4.5e mesmas relações: "+what);
+            chainReuse+=a.ReusedSequences;chainBuilt+=a.BuiltSequences;
+        }
+        int inheritedLocal=0,affectedLocal=0,fullRecomputes=0,incrementalSteps=0;
+        void Track(StrokePhases.Result r){incrementalSteps++;if(r.FullRecompute)fullRecomputes++;}
+        {
+            var book=new Sketchbook(catalog);
+            Add(book,"four-lane-arterial",new Point(-160,40),new Point(-80,0),new Point(0,0));
+            for(int j=0;j<7;j++)Straight(book,j==3 || j==4?"avenida-canteiro":"four-lane-arterial",j*120,0,j*120+120,0);
+            long headNode=book[0].StartId;
+            var r0=Reusing(book);var r1=Reusing(book,r0);SameAsFresh(r1,book,"M4.5d sem edição");
+            Assert(r1.Result.InheritedRuns==r0.Result.Runs.Count && !r1.Result.FullRecompute,"M4.5d sem edição herda todos os trechos");
+            Assert(book.Commit(book.Move(headNode,new Point(-160,-40),out var err)),"M4.5d edição "+err);
+            var r2=Reusing(book,r1);SameAsFresh(r2,book,"M4.5d edição local");Track(r2.Result);
+            book.Undo();var r3=Reusing(book,r2);SameAsFresh(r3,book,"M4.5d Undo");Track(r3.Result);
+            book.Redo();var r4=Reusing(book,r3);SameAsFresh(r4,book,"M4.5d Redo");Track(r4.Result);
+            Assert(book.Commit(book.Move(headNode,new Point(-200,40),out err)),"M4.5d alongamento "+err);
+            var r5=Reusing(book,r4);SameAsFresh(r5,book,"M4.5d alongamento a montante");Track(r5.Result);
+            var roadIds=Enumerable.Range(0,book.Count).Select(i=>book[i].Id).ToArray();
+            Assert(book.Commit(book.MoveGroup(roadIds,Array.Empty<long>(),new Point(19,17),out err,out _)),"M4.5d global "+err);
+            var r6=Reusing(book,r5);SameAsFresh(r6,book,"M4.5d edição global");Track(r6.Result);
+            book.Undo();var r7=Reusing(book,r6);SameAsFresh(r7,book,"M4.5d Undo global");Track(r7.Result);
+            Assert(book.Commit(book.Reverse(roadIds.Min(),out err)),"M4.5d inversão "+err);
+            var r8=Reusing(book,r7);SameAsFresh(r8,book,"M4.5d inversão");Track(r8.Result);
+            book.Undo();var r9=Reusing(book,r8);SameAsFresh(r9,book,"M4.5d Undo da inversão");Track(r9.Result);
+            var reopened=Sketchbook.Open(book.Save(),catalog);SameAsFresh(Reusing(reopened,r9),reopened,"M4.5d reabertura do UWR1");
+        }
+        // 31 junções em T: a edição local herda os trechos das outras junções.
+        {
+            var book=new Sketchbook(catalog);
+            for(int i=0;i<31;i++)
+            {
+                Add(book,"avenida-canteiro",new Point(-100,200*i),new Point(0,200*i),new Point(100,200*i));
+                Add(book,"local-mao-dupla",new Point(0,200*i-100),new Point(0,200*i-50),new Point(0,200*i));
+            }
+            long node=book[0].EndId;
+            var t0=Reusing(book);
+            Assert(book.Commit(book.Move(node,new Point(2,1),out var err)),"M4.5d 31 junções "+err);
+            var t1=Reusing(book,t0);SameAsFresh(t1,book,"M4.5d 31 junções edição local");Track(t1.Result);
+            inheritedLocal=t1.Result.InheritedRuns;affectedLocal=t1.Result.AffectedBoundaries;
+            Assert(!t1.Result.FullRecompute && inheritedLocal>0,"M4.5d 31 junções: região isolada");
+            book.Undo();var t2=Reusing(book,t1);SameAsFresh(t2,book,"M4.5d 31 junções Undo");Track(t2.Result);
+            book.Redo();var t3=Reusing(book,t2);SameAsFresh(t3,book,"M4.5d 31 junções Redo");Track(t3.Result);
+            incrementalLog.Add($"fases por região: 31 junções, edição local herdou {inheritedLocal} de {t1.Result.Runs.Count} trechos ({affectedLocal} divisas afetadas)");
+        }
+        // Anéis homogêneo e misto: inversão da via de menor ID, Undo, Redo e reabertura.
+        foreach(var mixed in new[]{false,true})
+        {
+            var book=new Sketchbook(catalog);
+            var pts=new[]{new Point(150,0),new Point(0,150),new Point(-150,0),new Point(0,-150)};
+            var ctl=new[]{new Point(150,150),new Point(-150,150),new Point(-150,-150),new Point(150,-150)};
+            for(int i=0;i<4;i++)Add(book,mixed && i==3?"avenida-canteiro":"four-lane-arterial",pts[i],ctl[i],pts[(i+1)%4]);
+            string name=mixed?"anel misto":"anel";
+            var a0=Reusing(book);
+            long low=Enumerable.Range(0,book.Count).Select(i=>book[i].Id).Min();
+            Assert(book.Commit(book.Reverse(low,out var err)),"M4.5d "+name+" "+err);
+            var a1=Reusing(book,a0);SameAsFresh(a1,book,"M4.5d "+name+" inversão");Track(a1.Result);
+            book.Undo();var a2=Reusing(book,a1);SameAsFresh(a2,book,"M4.5d "+name+" Undo");Track(a2.Result);
+            book.Redo();var a3=Reusing(book,a2);SameAsFresh(a3,book,"M4.5d "+name+" Redo");Track(a3.Result);
+            var reopened=Sketchbook.Open(book.Save(),catalog);SameAsFresh(Reusing(reopened,a3),reopened,"M4.5d "+name+" reabertura");
+        }
+        // Ligação nova entre um traço estável e um reconstruído que antes não se emendavam: a
+        // segunda via começa uma amostra adiante na geração anterior (sem emenda) e no ponto certo
+        // na seguinte. O trecho estável precisa ser refeito; herdá-lo daria um resultado errado.
+        {
+            var pair=new Sketchbook(catalog);
+            Straight(pair,"four-lane-arterial",0,0,100,0);Straight(pair,"four-lane-arterial",100,0,200,0);
+            var marks=MarkingChains.Build(pair.Layout);var work=new StrokeArcWork();
+            List<ResolvedStroke> Strokes(PhysicalRoad road,bool shift)
+            {
+                var bands=catalog[road.ProfileId];var rows=new List<(Point left,Point right,double distance)>();pair.Layout.Sections(road,rows);
+                if(shift)rows[0]=(rows[0].left+new Point(1,0),rows[0].right+new Point(1,0),rows[0].distance);
+                int first=0;
+                Assert(RoadSection.TryCreate(bands,road.Path.Width,out var section,out _),"seção");
+                var list=new List<ResolvedStroke>();var res=resolver.ResolveRoad(road,bands);
+                for(int k=1;k<bands.Length;k++)foreach(var m in res[k].Where(x=>x.State==MarkingState.Drawn))
+                    list.AddRange(StrokeBuilder.OnRoad(road.Path,section,k,m.Group,m.Target,rows,first,rows.Count-1,d=>marks.Coordinate(road,d),marks.Boundaries,null,work));
+                return list;
+            }
+            var stable=Strokes(pair[0],false);var shifted=Strokes(pair[1],true);var joined=Strokes(pair[1],false);
+            var before=StrokePhases.Compute(stable.Concat(shifted).ToList(),marks.Boundaries);
+            var after=StrokePhases.Compute(stable.Concat(joined).ToList(),marks.Boundaries,previous:before);
+            var zero=StrokePhases.Compute(stable.Concat(joined).ToList(),marks.Boundaries);
+            Assert(zero.Runs.Count<before.Runs.Count,"M4.5d controle: a emenda nova junta trechos");
+            Identical((after,stable.Concat(joined).ToList(),work),(zero,stable.Concat(joined).ToList(),work),"M4.5d emenda nova entre traço estável e reconstruído");
+            incrementalLog.Add($"emenda nova entre traço estável e reconstruído: {before.Runs.Count} → {zero.Runs.Count} trechos, incremental idêntico ({(after.FullRecompute?"cálculo completo":"região isolada")})");
+        }
+        incrementalLog.Add($"{incrementalSteps} passos incrementais idênticos ao cálculo do zero, {fullRecomputes} recaíram no cálculo completo; cadeias: {chainReuse} herdadas e {chainBuilt} montadas, iguais às do zero");
+        // M4.5b: candidatos examinados pelo índice de divisas contra todos os pares.
+        long allPairs=(long)g0.Result.Runs.Sum(t=>t.Slices.Count)*(g0.Result.Runs.Sum(t=>t.Slices.Count)-1);
+        incrementalLog.Add($"encadeamento examinou {g0.Result.CandidatePairs} pares de {allPairs} possíveis no corredor");
+        Console.WriteLine("M4.5 incremental · "+string.Join("; ",incrementalLog)+"; inversão, Undo/Redo, reabertura, anel e anel misto idênticos à preparação do zero");
     }
 
     // M4.2: ResolvedStroke. Geometria igual à fórmula anterior, coordenada do eixo, emendas e ligações.

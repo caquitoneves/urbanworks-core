@@ -636,6 +636,18 @@ Cada traço de sinalização passou a ser representado no Domain como um `Resolv
 
 O Domain calcula, sem uso pelo renderizador, o arco de cada traço e a fase contínua (C1) por trecho. Os traços são encadeados pela coincidência física das pontas, com o grupo comparado a menos do espelhamento do referencial; essa correção foi encontrada pelo teste do anel. A suíte do modelo passou. A defasagem na curva de 90° ficou em 10,995 m, para 10,996 m previstos, e zero na curva em S. A fase é invariante a inversão, Undo/Redo e reabertura. Na convergência, 403 traços e 403 vãos ficaram dentro de ±1 cm (pior 0,37 mm), contra uma referência com flecha de 0,053 mm. As malhas e os recortes não mudaram. Detalhes na [proposta do M4, §13](especificacoes/usa-p0-markings-m4-continuity-proposal.md#13-registro-do-m43--arco-individual-e-fase-c1-14122026). O M4.4 aguarda revisão.
 
+## USA P0 · Revisão do M4.3
+
+A revisão verifica identidade por divisa e coincidência geométrica, encerra correspondências ambíguas e mantém a procedência das amostras só no diagnóstico do teste. Os 25,03 mm são viés de discretização do arco, separado do desvio geométrico em relação ao eixo e da invariância após reabertura ou inversão. O controle misto coloca o nó de origem no interior de quatro traços de transição. A emenda topológica nesse caso aguarda decisão sobre o contrato de fase. [Proposta M4, §14](especificacoes/usa-p0-markings-m4-continuity-proposal.md#14-revisão-final-do-m43--identidade-emenda-e-precisão).
+
+## USA P0 · Contrato do anel e ensaio de precisão do M4.3
+
+A identidade dos traços foi aprovada. A proposta de emenda mantém o nó de menor ID e prevê chegada com fase final e saída com fase zero na mesma posição. O ensaio separa o erro terminal, o erro intermediário e os erros locais de traço e vão. A integração no Domain e o aceite final seguem pendentes, sem autorização para o M4.4. [Proposta M4, §15](especificacoes/usa-p0-markings-m4-continuity-proposal.md#15-contrato-proposto-para-a-emenda-e-ensaio-de-precisão-do-m43).
+
+## USA P0 · M4.3 integrado no Domain, aguardando revisão final
+
+A implementação combina arco adaptativo com o corte topológico da fase no menor ID do anel. A suíte valida a volta mista com duas marcas fechadas e dois bordos abertos, e um controle de quatro voltas contínuas na mesma geometria. Os 403 traços e 403 vãos históricos ficaram dentro de ±1 cm. O custo e a memória adicionais, as duas fases no mesmo nó e os erros separados estão no [registro integrado](especificacoes/usa-p0-markings-m4-continuity-proposal.md#16-m43-integrado-no-domain--aguardando-revisão-final). M4.4 permanece sem autorização.
+
 ## 2. Sequência proposta dentro dos marcos existentes
 
 | Entrega | Dependência e resultado verificável |
@@ -663,3 +675,27 @@ Registrar versão, cenário, entrada, resultado esperado, observado, regressões
 **Decisão do dono · Pipeline de renderização (13/12/2026).** Permanecer no Built-in Render Pipeline com Unity 6000.7.0f1 (Unity 6.7 LTS); o aviso de depreciação é um risco acompanhado, não um bloqueador. Não migrar nesta fase. Antes de sair da versão ou janela em que o Built-in é suportado, validar uma migração isolada para URP, comparando `Urbanworks/Landscape`, transparência, halos, feixes e capturas em Play. Reavaliar se o suporte oficial ou os requisitos técnicos mudarem.
 
 Consultar as divergências do roadmap, as [pendências de desempenho](decisoes/0003-pendencias-fase2.md) e a [matriz de propriedade](referencias/matriz-de-propriedade-de-dados.md). Permanecem em avaliação a tecnologia definitiva do HUD, o orçamento por plataforma e a persistência. Não há meta de FPS, população ou precisão calibrada nesta entrega.
+
+## USA P0 · M4.4 · Fase dos traços na renderização
+
+M4.3 aprovado com os limites medidos e a ressalva de desempenho. M4.4 aprovado após inspeção em Play. O cliente converte em UV a fase de cada traço calculada no Domain. O cache identifica alterações nessa fase. Malhas e recortes foram comparados nos dois modos e a emenda do anel misto foi verificada na Unity após inversão, Undo, Redo e reabertura. [Registro do M4.4](especificacoes/usa-p0-markings-m4-continuity-proposal.md#17-m44--fase-por-traço-na-malha). M4.5 autorizado para medição.
+
+## USA P0 · M4.5 · Medição para revisão
+
+O `Bake` do cenário histórico de 31 junções excedeu a margem de 20%, de 25,749 ms para 46,040 ms a frio e de 0,833 ms para 27,202 ms com edição local. A sonda comparou também redes com 16, 64 e 256 vias. O cache de malhas foi seletivo em edições locais e no histórico, inclusive quando só a fase mudou. A preparação do plano recalculou toda a rede. A precisão e as subdivisões da referência do M4.3 se repetiram. [Resultados e propostas do M4.5](especificacoes/usa-p0-markings-m4-continuity-proposal.md#18-m45--desempenho-memória-e-cache). M5 pendente.
+
+## USA P0 · M4.5a–c · Otimização incremental (em revisão)
+
+O arco e a fase agora são reaproveitados quando as entradas coincidem exatamente (M4.5a). O encadeamento usa um índice pelas relações de divisa (M4.5b), e o cache compartilha os dados da geração vigente (M4.5c). O resultado incremental ficou idêntico bit a bit ao calculado do zero, e as malhas e os recortes não mudaram. Na mesma rodada, a edição local nas 31 junções caiu de 33,5 ms para 17,6 ms; na rede grande, de 990 ms para 82 ms. O `Bake` a frio das 31 junções ainda fica 53% acima da versão pelo eixo, acima do limite de 20%. As propostas para o plano de sinalização e para o arco a frio aguardam aprovação. [Registro do M4.5a–c](especificacoes/usa-p0-markings-m4-continuity-proposal.md#19-m45ac--reaproveitamento-incremental-de-arco-e-fase). M5 pendente.
+
+## USA P0 · M4.5d–f · Plano por peça e seções compartilhadas (em revisão)
+
+O `Bake` a frio passou a ter um orçamento próprio, ainda a fixar; o limite de 20% continua valendo para as edições.
+- **O que mudou:** o plano de sinalização reaproveita peças inteiras quando todas as entradas coincidem exatamente; as seções são calculadas uma vez e compartilhadas com a malha; o ponto comum entre intervalos do arco é avaliado uma vez, com o mesmo resultado bit a bit.
+- **Resultados nesta sessão:**
+  - a edição local nas 31 junções caiu de 17,6 ms para 1,68 ms. Ainda é 2,8 vezes o tempo pelo eixo, acima do limite;
+  - o `Bake` a frio ficou em +31%;
+  - na rede grande, a edição local levou 15,6 ms.
+- **Validação:** 25 passos de equivalência bit a bit; malhas e recortes inalterados.
+
+[Registro do M4.5d–f](especificacoes/usa-p0-markings-m4-continuity-proposal.md#20-m45df--plano-de-sinalização-por-peça-seções-compartilhadas-e-ponto-comum-do-arco). M5 pendente.

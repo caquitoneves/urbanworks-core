@@ -17,8 +17,8 @@ namespace Urbanworks.Client
             if(proposal==null)return;
             var layout=proposal.PreviewLayout;
             var draft=new StripBuffers();
-            var surrounding=new StripBuffers(markings);
-            var phases=MarkingChains.Build(layout);
+            var surrounding=new StripBuffers();
+            MarkingArcPlan plan=null;
             foreach(var removed in proposal.RemovedRoads)masked.Add((false,removed.Id));
             foreach(var r in proposal.After)
             {
@@ -34,7 +34,11 @@ namespace Urbanworks.Client
                 foreach(var arm in arms)
                 {
                     var r=arm.Road;
-                    if(masked.Add((false,r.Id)))surrounding.AppendRoad(r,sections[r.ProfileId],layout,false,phases);
+                    if(masked.Add((false,r.Id)))
+                    {
+                        plan??=new MarkingArcPlan(layout,id=>sections[id],markings,arcPlan);
+                        surrounding.AppendRoad(r,sections[r.ProfileId],layout,false,plan.Chains,plan.At((false,r.Id)));
+                    }
                     switch(layout.Status(r.Id,arm.Start))
                     {
                         case CrossingStatus.NotJunction:break;

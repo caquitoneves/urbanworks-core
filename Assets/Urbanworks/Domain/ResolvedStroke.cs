@@ -19,9 +19,6 @@ namespace Urbanworks.Domain
         public IReadOnlyList<Point> Right {get;}
         public IReadOnlyList<double> Heights {get;}
         public IReadOnlyList<double> Coordinates {get;}
-        // Origem de cada amostra no eixo: via e estaca (M4.3, para a referência de convergência).
-        public IReadOnlyList<long> Roads {get;}
-        public IReadOnlyList<double> Stations {get;}
         // Amostra sem direção transversal definida (seção degenerada): não é desenhada.
         public IReadOnlyList<bool> Degenerate {get;}
         // Divisas ligadas pelas cadeias de divisa (M4.1). Relação geométrica entre divisas; não
@@ -29,15 +26,20 @@ namespace Urbanworks.Domain
         public IReadOnlyList<BoundaryRef> Linked {get;}
 
         internal ResolvedStroke(BoundaryRef boundary,int index,StrokeGroup group,List<Point> left,List<Point> right,
-            List<double> heights,List<double> coordinates,List<bool> degenerate,IReadOnlyList<BoundaryRef> linked,
-            List<long> roads,List<double> stations)
+            List<double> heights,List<double> coordinates,List<bool> degenerate,IReadOnlyList<BoundaryRef> linked)
         {
-            Roads=roads.AsReadOnly();Stations=stations.AsReadOnly();
             Boundary=boundary;StrokeIndex=index;Group=group;Spec=group.Strokes[index];
             Left=left.AsReadOnly();Right=right.AsReadOnly();Heights=heights.AsReadOnly();
             Coordinates=coordinates.AsReadOnly();Degenerate=degenerate.AsReadOnly();Linked=linked;
         }
 
+        internal double[] RefinedIntervals {get;set;}
+        // M4.5a: os intervalos vieram da geração anterior (mesma chave exata), sem nova integração.
+        internal bool ArcReused {get;set;}
+        // M4.5d: entrada da memória de arcos, para a peça reaproveitada inteira.
+        internal StrokeArcWork.Key ArcKey {get;set;}
+        internal object ArcEntry {get;set;}
+        internal int TopologicalSample {get;set;}=-1;
         public int Count => Left.Count;
     }
 
@@ -56,7 +58,8 @@ namespace Urbanworks.Domain
         // Traços do grupo na divisa k de uma via, nas amostras first…last de FillSections.
         // coordinate: coordenada longitudinal de uma estaca do eixo (a da cadeia, no M4.2).
         public static IReadOnlyList<ResolvedStroke> OnRoad(Alignment path,RoadSection section,int k,StrokeGroup group,BoundaryRef boundary,
-            IReadOnlyList<(Point left,Point right,double distance)> rows,int first,int last,Func<double,double> coordinate,BoundaryChains chains=null)
+            IReadOnlyList<(Point left,Point right,double distance)> rows,int first,int last,Func<double,double> coordinate,BoundaryChains chains=null,
+            Action<ResolvedStroke,int,long,double> sampleDiagnostic=null,StrokeArcWork arcWork=null)
         {
             long roadId=boundary.Transition?0:boundary.Owner;
             if(path==null)throw new ArgumentNullException(nameof(path));
@@ -77,10 +80,8 @@ namespace Urbanworks.Domain
                 double from=x+extent.From/section.Width,to=x+extent.To/section.Width;
                 var left=new List<Point>();var right=new List<Point>();var heights=new List<double>();
                 var coordinates=new List<double>();var degenerate=new List<bool>();
-                var roads=new List<long>();var stations=new List<double>();
                 for(int i=first;i<=last;i++)
                 {
-                    roads.Add(roadId);stations.Add(rows[i].distance);
                     var origin=rows[i].left;
                     var across=rows[i].right-origin;
                     left.Add(origin+across*from);right.Add(origin+across*to);
@@ -88,7 +89,30 @@ namespace Urbanworks.Domain
                     coordinates.Add(coordinate(rows[i].distance));
                     degenerate.Add(false);
                 }
-                strokes.Add(new ResolvedStroke(boundary,index,group,left,right,heights,coordinates,degenerate,links,roads,stations));
+                var stroke=new ResolvedStroke(boundary,index,group,left,right,heights,coordinates,degenerate,links);
+                if((chains?.Origin(boundary)??0)!=0)
+                {
+                    bool forward=chains.Forward(boundary,true);
+                    double station=forward?rows[first].distance:rows[last].distance;
+                    if(Math.Abs(station-(forward?0:path.Length))<1e-9)
+                        stroke.TopologicalSample=forward?0:stroke.Count-1;
+                }
+                if(arcWork!=null)
+                {
+                    double fraction=(from+to)*.5;
+                    Point Evaluate(double station)
+                    {
+                        var row=JunctionLayout.Section(path,station);
+                        return row.left+(row.right-row.left)*fraction;
+                    }
+                    stroke.RefinedIntervals=arcWork.Prepare(new StrokeArcWork.Key(path,k,index,fraction,null),
+                        stroke.Count,i=>rows[first+i].distance,Evaluate,out bool reused);
+                    stroke.ArcReused=reused;
+                    stroke.ArcKey=arcWork.lastKey;stroke.ArcEntry=arcWork.lastEntry;
+                }
+                if(sampleDiagnostic!=null)
+                    for(int i=first;i<=last;i++)sampleDiagnostic(stroke,i-first,roadId,rows[i].distance);
+                strokes.Add(stroke);
             }
             return strokes;
         }
@@ -97,7 +121,8 @@ namespace Urbanworks.Domain
         // (keyA, keyB; null onde a metade não desenha). O traço é cortado onde o grupo muda;
         // a linha que só existe do lado B começa no nó, onde a do lado A termina.
         public static IReadOnlyList<ResolvedStroke> OnTransition(JunctionPatch patch,int k,StrokeGroup keyA,StrokeGroup keyB,BoundaryRef boundary,
-            Func<JunctionPatch.TransitionRow,double> coordinate,BoundaryChains chains=null)
+            Func<JunctionPatch.TransitionRow,double> coordinate,BoundaryChains chains=null,
+            Action<ResolvedStroke,int,long,double> sampleDiagnostic=null,StrokeArcWork arcWork=null)
         {
             if(patch==null || !patch.IsTransition)throw new ArgumentException("Não é uma transição.",nameof(patch));
             var list=patch.Rows;
@@ -114,7 +139,7 @@ namespace Urbanworks.Domain
                 {
                     for(int index=0;index<current.Strokes.Count;index++)
                     {
-                        var stroke=Run(patch,k,start,i-1,current,index,boundary,coordinate,links);
+                        var stroke=Run(patch,k,start,i-1,current,index,boundary,coordinate,links,sampleDiagnostic,arcWork,node);
                         if(stroke!=null)strokes.Add(stroke);
                     }
                     start=-1;
@@ -125,16 +150,14 @@ namespace Urbanworks.Domain
         }
 
         private static ResolvedStroke Run(JunctionPatch patch,int k,int from,int to,StrokeGroup key,int index,BoundaryRef boundary,
-            Func<JunctionPatch.TransitionRow,double> coordinate,IReadOnlyList<BoundaryRef> links)
+            Func<JunctionPatch.TransitionRow,double> coordinate,IReadOnlyList<BoundaryRef> links,Action<ResolvedStroke,int,long,double> sampleDiagnostic,StrokeArcWork arcWork,int node)
         {
             if(to-from<1)return null;
             var left=new List<Point>();var right=new List<Point>();var heights=new List<double>();
             var coordinates=new List<double>();var degenerate=new List<bool>();
-            var roads=new List<long>();var stations=new List<double>();
             for(int i=from;i<=to;i++)
             {
                 var row=patch.Rows[i];var e=row.Edges;
-                roads.Add(row.RoadId);stations.Add(row.Station);
                 var across=e[e.Length-1]-e[0];
                 double length=across.Length;
                 heights.Add(row.Height);coordinates.Add(coordinate(row));
@@ -143,7 +166,19 @@ namespace Urbanworks.Domain
                 var extent=key.Extent(index,(e[k]-e[k-1]).Length,(e[k+1]-e[k]).Length);
                 left.Add(e[k]+u*extent.From);right.Add(e[k]+u*extent.To);degenerate.Add(false);
             }
-            return new ResolvedStroke(boundary,index,key,left,right,heights,coordinates,degenerate,links,roads,stations);
+            var stroke=new ResolvedStroke(boundary,index,key,left,right,heights,coordinates,degenerate,links);
+            if(node>=from && node<=to)stroke.TopologicalSample=node-from;
+            if(arcWork!=null)
+            {
+                stroke.RefinedIntervals=arcWork.Prepare(new StrokeArcWork.Key(patch,k,index,0,key),
+                    stroke.Count,i=>patch.SignedStation(patch.Rows[from+i]),
+                    station=>patch.StrokeCenterAt(k,key,index,station),out bool reused);
+                stroke.ArcReused=reused;
+                stroke.ArcKey=arcWork.lastKey;stroke.ArcEntry=arcWork.lastEntry;
+            }
+            if(sampleDiagnostic!=null)
+                for(int i=from;i<=to;i++)sampleDiagnostic(stroke,i-from,patch.Rows[i].RoadId,patch.Rows[i].Station);
+            return stroke;
         }
     }
 }

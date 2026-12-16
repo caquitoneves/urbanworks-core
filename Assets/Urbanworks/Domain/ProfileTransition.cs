@@ -33,6 +33,40 @@ namespace Urbanworks.Domain
         public IReadOnlyList<TransitionRow> Rows=>rows;
         public long RoadA {get;private set;}
         public long RoadB {get;private set;}
+        private Arm transitionA,transitionB;
+        private double transitionHalf;
+
+        internal double SignedStation(TransitionRow row)
+        {
+            var arm=row.RoadId==RoadA?transitionA:transitionB;
+            double distance=arm.Start?row.Station:arm.Road.Path.Length-row.Station;
+            return arm==transitionA?-distance:distance;
+        }
+
+        // Avalia a mesma seção usada para gerar as faces, sem incluir novas linhas na malha.
+        internal Point StrokeCenterAt(int boundary,StrokeGroup group,int stroke,double signedStation)
+        {
+            var a=transitionA;var b=transitionB;
+            var arm=signedStation<=0?a:b;
+            var path=arm.Road.Path;
+            double distance=Math.Abs(signedStation);
+            double station=arm.Start?distance:path.Length-distance;
+            double t=path.ParameterAtDistance(station);
+            var axis=path.At(t);
+            var normal=path.TangentAt(t).Left*((arm==a?arm.Start:!arm.Start)?-1:1);
+            double u=.5+signedStation/(2*transitionHalf);
+            double mix=u*u*(3-2*u),before=1-mix;
+            double offset=a.Section.Width*.5*before+b.Section.Width*.5*mix;
+            double Width(int i)
+            {
+                var band=strips[i];
+                return (band.BandA<0?0:a.Bands[band.BandA].width)*before+
+                    (band.BandB<0?0:b.Bands[band.BandB].width)*mix;
+            }
+            for(int i=0;i<boundary;i++)offset-=Width(i);
+            var extent=group.Extent(stroke,Width(boundary-1),Width(boundary));
+            return axis+normal*(offset-(extent.From+extent.To)*.5);
+        }
 
         // Read both mouths in the same direction of travel, without changing
         // the profile index used by picking or the orientation of the road.
@@ -121,6 +155,7 @@ namespace Urbanworks.Domain
             a.Trim=b.Trim=half;
             failure=SpatialDiagnosticKind.InvalidJunction;
             var surface=patch;
+            surface.transitionA=a;surface.transitionB=b;surface.transitionHalf=half;
             var opposite=new List<Point>();
             var previous=new Vertex[strips.Count+1];
             var current=new Vertex[strips.Count+1];

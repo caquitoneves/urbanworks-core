@@ -13,7 +13,15 @@ namespace Urbanworks.Client
         // O cliente não decide aplicação: só desenha o que o resolvedor devolve (M2).
         private readonly IMarkingResolver resolver;
 
-        public StripBuffers(IMarkingResolver resolver=null) => this.resolver=resolver;
+        private MarkingArcPlan.Piece markingPiece;
+        private readonly StrokeArcWork arcWork;
+
+        public StripBuffers(MarkingArcPlan.Piece markingPiece=null,IMarkingResolver resolver=null,StrokeArcWork arcWork=null)
+        {
+            this.markingPiece=markingPiece;
+            this.resolver=resolver;
+            this.arcWork=arcWork;
+        }
 
         private readonly List<Vector3> vertices=new List<Vector3>();
         private readonly List<Vector2> uv=new List<Vector2>();
@@ -37,10 +45,14 @@ namespace Urbanworks.Client
             }
         }
 
-        private readonly List<(Point left,Point right,double distance)> rows=new List<(Point,Point,double)>();
+        // Seções em uso. A malha de uma via usa as seções que o plano já calculou para a mesma via
+        // no mesmo layout (M4.5e); sem elas, calcula na lista própria.
+        private readonly List<(Point left,Point right,double distance)> ownRows=new List<(Point,Point,double)>();
+        private List<(Point left,Point right,double distance)> rows;
 
         public void Append(Alignment path,Band[] bands,bool draft=false,double startTrim=0,double endTrim=0)
         {
+            rows=ownRows;
             JunctionLayout.FillSections(path,startTrim,endTrim,rows);
 
             PaintSection(path,bands,draft,0,rows.Count-1);
@@ -54,18 +66,26 @@ namespace Urbanworks.Client
         private IReadOnlyList<MarkingResult>[] resolved;
         private BoundaryChains links;
 
-        public void AppendRoad(PhysicalRoad road,Band[] bands,JunctionLayout layout,bool draft,MarkingChains chains=null)
+        public void AppendRoad(PhysicalRoad road,Band[] bands,JunctionLayout layout,bool draft,MarkingChains chains=null,MarkingArcPlan.Piece roadPaint=null)
         {
+            var previous=markingPiece;
+            markingPiece=roadPaint??markingPiece;
             along=chains==null?null:(System.Func<double,double>)(s=>chains.Coordinate(road,s));
-            resolved=draft || resolver==null?null:resolver.ResolveRoadMarkings(road,bands);
+            resolved=draft || arcWork==null?null:resolver.ResolveRoadMarkings(road,bands);
             links=chains?.Boundaries;
             try{AppendRoadRows(road,bands,layout,draft);}
-            finally{along=null;resolved=null;links=null;}
+            finally{along=null;resolved=null;links=null;markingPiece=previous;}
         }
 
         private void AppendRoadRows(PhysicalRoad road,Band[] bands,JunctionLayout layout,bool draft)
         {
-            layout.Sections(road,rows);
+            if(arcWork==null && markingPiece?.Rows!=null)rows=markingPiece.Rows;
+            else
+            {
+                rows=ownRows;
+                layout.Sections(road,rows);
+                if(arcWork!=null && markingPiece!=null)markingPiece.Rows=ownRows;
+            }
             int first=0;
             void Cross(Crosswalk walk)
             {
@@ -126,16 +146,23 @@ namespace Urbanworks.Client
                     Ribbon(path,left?end-lip:x,left?end:x+lip,.035f,Tint("Curb"),2);
                 }
                 // Recorte geométrico (boca da junção) continua aqui; a decisão de pintar não.
-                if(prior!=null && !mouth && resolved!=null)
+                if(prior!=null && !mouth && markingPiece!=null)
                 {
-                    foreach(var result in resolved[slice.Index])
+                    var slot=(begin,slice.Index);
+                    if(arcWork==null)
                     {
-                        var group=Drawable(result);
-                        if(group==null)continue;
-                        // M4.2: a geometria de cada traço vem do Domain (ResolvedStroke); aqui só a malha.
-                        foreach(var stroke in StrokeBuilder.OnRoad(path,section,slice.Index,group,result.Target,rows,firstRow,lastRow,
-                            s=>along==null?s:along(s),links))
-                            StrokeRibbon(path,stroke);
+                        foreach(var part in markingPiece.SlicesAt(slot))
+                            StrokeRibbon(part,false,path.Width);
+                    }
+                    else
+                    {
+                        foreach(var result in resolved[slice.Index])
+                        {
+                            var group=Drawable(result);
+                            if(group==null)continue;
+                            markingPiece.Add(slot,StrokeBuilder.OnRoad(path,section,slice.Index,group,result.Target,
+                                rows,begin,finish,s=>along==null?s:along(s),links,arcWork:arcWork));
+                        }
                     }
                 }
                 prior=band;
@@ -166,34 +193,50 @@ namespace Urbanworks.Client
             }
         }
 
-        // Malha de um traço resolvido de via: mesmos vértices, UV, cores e triângulos que o Ribbon.
-        private void StrokeRibbon(Alignment path,ResolvedStroke stroke)
+        // Cada intervalo tem seus UVs próprios, inclusive nos dois lados da emenda.
+        private void StrokeRibbon(StrokePhases.PhaseSlice part,bool transition,double roadWidth=0)
         {
+            var stroke=part.Stroke;
             var pattern=stroke.Spec.Pattern;
-            int style=pattern.Period>0?1:2;
+            bool dashed=pattern.Period>0;
             var tint=StrokeColor(stroke.Spec.ColorToken);
-            for(int i=0;i<stroke.Count;i++)
+            int previous=-1;
+            int from=Math.Min(part.From,part.To),to=Math.Max(part.From,part.To);
+            for(int i=from;i<=to;i++)
             {
+                if(stroke.Degenerate[i])continue;
                 int n=vertices.Count;
-                Add(stroke.Left[i],0);
-                Add(stroke.Right[i],1);
+                double phase=part.PhaseAt(i);
+                float longitudinal=(float)(dashed?phase/pattern.Period:phase);
                 void Add(Point p,float side)
                 {
                     vertices.Add(new Vector3((float)p.X,.035f+(float)stroke.Heights[i],(float)p.Z));
-                    double coordinate=stroke.Coordinates[i];
-                    bool dashed=pattern.Period>0;
-                    uv.Add(new Vector2(side,(float)(dashed?coordinate/pattern.Period:coordinate)));
-                    paint.Add(new Vector2(style,dashed?(float)(pattern.Segment/pattern.Period):(float)path.Width));
+                    uv.Add(new Vector2(side,longitudinal));
+                    paint.Add(new Vector2(dashed?1:2,dashed?(float)(pattern.Segment/pattern.Period):(float)roadWidth));
                     colors.Add(tint);
                 }
-                if(i==0)continue;
-                triangles.Add(n-2); triangles.Add(n); triangles.Add(n-1);
-                triangles.Add(n); triangles.Add(n+1); triangles.Add(n-1);
+                Add(stroke.Left[i],0);
+                Add(stroke.Right[i],1);
+                if(previous>=0)
+                {
+                    if(transition)
+                    {
+                        Upward(previous,n,previous+1);
+                        Upward(n,n+1,previous+1);
+                    }
+                    else
+                    {
+                        triangles.Add(previous);triangles.Add(n);triangles.Add(previous+1);
+                        triangles.Add(n);triangles.Add(n+1);triangles.Add(previous+1);
+                    }
+                }
+                previous=n;
             }
         }
 
         private void Ribbon(Alignment path,double from,double to,float height,Color tint,int style,StrokePattern pattern=default)
         {
+            if(arcWork!=null)return;
             for(int i=firstRow;i<=lastRow;i++)
             {
                 int n=vertices.Count;
