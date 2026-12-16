@@ -148,9 +148,14 @@ namespace Urbanworks.Application
             }
         }
 
+        // Contacts are accepted only within 1e-6 m of both axes (Crossings and Touch), so a
+        // 1 mm margin on the control-point boxes never discards a contact found below.
+        private const double ContactMargin=1e-3;
+
         private static bool NewContact(PhysicalRoad a,PhysicalRoad b,out Point location)
         {
             location=default;
+            if(!a.Path.HullBoxesMeet(b.Path,ContactMargin))return false;
             foreach(var hit in a.Path.Crossings(b.Path))
             {
                 long x=hit.A<1e-8?a.StartId:hit.A>1-1e-8?a.EndId:0;

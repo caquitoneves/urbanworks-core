@@ -205,6 +205,46 @@ static class SpatialChecks
         Check(At(1200,1100).Match==SpatialMatch.Free && At(0,0).Match==SpatialMatch.Node,"recentrar janela");
         AngularSnaps();
         CurveAngles();
+        // Pre-filter of NewContact: the control-point boxes must never reject a pair whose axes
+        // cross or touch under the same tolerances used by NewContact (1e-6 m).
+        {
+            var random=new Random(4521);
+            Point P(double s)=>new Point((random.NextDouble()-.5)*s,(random.NextDouble()-.5)*s);
+            static bool Touches(Alignment source,Alignment target)
+            {
+                foreach(var p in new[]{source.Start,source.End})
+                {
+                    double t=target.Project(p);
+                    if(t>1e-8 && t<1-1e-8 && (target.At(t)-p).Length<1e-6)return true;
+                }
+                return false;
+            }
+            int pairs=0,contacts=0,rejected=0;
+            for(int i=0;i<4000;i++)
+            {
+                var a0=P(400);
+                if(!Alignment.TryCreate(a0,a0+P(160),a0+P(320),8,out var first,out _))continue;
+                Point b0=i%4==0?first.At(.05+.9*random.NextDouble()):i%4==1?a0+P(40):P(1200);
+                if(!Alignment.TryCreate(b0,b0+P(160),b0+P(320),8,out var second,out _))continue;
+                bool contact=first.Crossings(second).Any() || Touches(first,second) || Touches(second,first);
+                bool meet=first.HullBoxesMeet(second,1e-3);
+                Check(!contact || meet,"contact pre-filter must be conservative (pair "+i+")");
+                pairs++; if(contact)contacts++; if(!meet)rejected++;
+            }
+            Check(contacts>0 && rejected>0,"contact pre-filter exercised both ways");
+            // Edge cases with straight axes (control point at the midpoint, degenerate box height).
+            Alignment Line(Point a,Point b){Check(Alignment.TryCreate(a,(a+b)*.5,b,8,out var path,out _),"edge-case axis");return path;}
+            var baseLine=Line(new Point(0,0),new Point(100,0));
+            Check(baseLine.HullBoxesMeet(Line(new Point(0,.0005),new Point(100,.0005)),1e-3),"gap below the margin keeps the pair");
+            Check(!baseLine.HullBoxesMeet(Line(new Point(0,.002),new Point(100,.002)),1e-3),"gap above the margin discards the pair");
+            Check(baseLine.HullBoxesMeet(Line(new Point(100,0),new Point(200,0)),0),"touching boxes meet even with zero margin");
+            Check(!baseLine.HullBoxesMeet(Line(new Point(100.000001,0),new Point(200,0)),0),"separate boxes with zero margin do not meet");
+            var tee=Line(new Point(50,0),new Point(50,80));
+            Check(Touches(tee,baseLine) && baseLine.HullBoxesMeet(tee,1e-3),"T contact (end on the other axis) is kept");
+            var cross=Line(new Point(50,-40),new Point(50,40));
+            Check(baseLine.Crossings(cross).Any() && baseLine.HullBoxesMeet(cross,1e-3),"X crossing is kept");
+            Console.WriteLine($"Contact pre-filter · {pairs} pairs, {contacts} with contact, {rejected} discarded by the box, no contact discarded; edge cases (margin, touching boxes, T, X) verified");
+        }
         Console.WriteLine("Etapa D · interação espacial integrada verificada");
     }
 }

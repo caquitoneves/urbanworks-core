@@ -41,6 +41,20 @@ namespace Urbanworks.Domain
             return t;
         }
 
+        // Conservative pre-filter: a quadratic Bézier lies inside the triangle of its
+        // control points, so when the bounding boxes of the two triangles stay apart by
+        // more than the margin, no point of one curve is within the margin of the other.
+        public bool HullBoxesMeet(Alignment other,double margin)
+        {
+            double minX=Math.Min(Start.X,Math.Min(Control.X,End.X)),maxX=Math.Max(Start.X,Math.Max(Control.X,End.X));
+            double minZ=Math.Min(Start.Z,Math.Min(Control.Z,End.Z)),maxZ=Math.Max(Start.Z,Math.Max(Control.Z,End.Z));
+            double otherMinX=Math.Min(other.Start.X,Math.Min(other.Control.X,other.End.X));
+            double otherMaxX=Math.Max(other.Start.X,Math.Max(other.Control.X,other.End.X));
+            double otherMinZ=Math.Min(other.Start.Z,Math.Min(other.Control.Z,other.End.Z));
+            double otherMaxZ=Math.Max(other.Start.Z,Math.Max(other.Control.Z,other.End.Z));
+            return !(maxX+margin<otherMinX || otherMaxX+margin<minX || maxZ+margin<otherMinZ || otherMaxZ+margin<minZ);
+        }
+
         // Os segmentos geram candidatos. Somente a solução nas duas curvas
         // originais pode definir um nó físico.
         public IEnumerable<(double A,double B)> Crossings(Alignment other)
