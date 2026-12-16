@@ -16,8 +16,6 @@ A base contém um estudo de traçado em plano. Nenhum marco de implementação a
 - [Interface e interação](especificacoes/interface-e-hud.md) · [Artes de referência](hud%20images/) · [Cenários de regressão](planos/registro-de-bugs-editor-viario.md)
 - [Propriedade dos dados](referencias/matriz-de-propriedade-de-dados.md) · [Contratos entre sistemas](referencias/matriz-de-integracao.md)
 
-[Orientação para continuidade](planos/prompt-continuacao.md)
-
 ## Fundamentais: fontes de autoridade
 
 | Documento | Autoridade sobre |
