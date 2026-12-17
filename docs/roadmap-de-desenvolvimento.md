@@ -17,9 +17,9 @@
 |---|---|
 | Documentação | 13 sistemas registrados. O [catálogo](sistemas/00-visao-geral.md) separa documentos mestres de propostas. |
 | Marco 0 | Revalidar os critérios do núcleo nesta implementação. Nenhum aceite, tag ou resultado anterior vale como prova. |
-| Marco 1 | Laboratório viário com edição individual e em grupo e travessias derivadas. Sem aceite de rede ou de quarteirão. |
+| Marco 1 | Fundação Territorial **C2 concluída** em `5513ce5e`. O aceite do quarteirão 3D jogável segue pendente. [Fechamento da C2](propostas/c2-fundacao-territorial/nota-fechamento-c2.md) |
 | Catálogo | [Perfis USA](produto/infraestrutura/00-catalogo-mestre-infraestrutura.md) experimentais. O laboratório usa também as bandas da seção para compor acessos, calçadas e refúgios. |
-| Próxima entrega | Validar em Play os gestos, as transições de curva e as travessias da [Etapa E](plano-operacional-de-desenvolvimento.md#etapa-e). Os marcos e dependências da v1.1 permanecem os mesmos. |
+| Próxima etapa | Checkpoint de planejamento da próxima fatia do Marco 1. As pendências territoriais e o acabamento visual separado estão registrados no [fechamento da C2](propostas/c2-fundacao-territorial/nota-fechamento-c2.md). |
 
 O termo **Passo 12** nas condições de passagem designa a checagem final das capacidades da Fase 1. Para Unity, aplicar o [Plano §9](00-plano-estrategico.md). As pendências de produto e as demais condições continuam válidas.
 

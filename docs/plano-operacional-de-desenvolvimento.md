@@ -670,6 +670,8 @@ A implementação combina arco adaptativo com o corte topológico da fase no men
 
 A numeração U organiza dependências locais. As fases oficiais, os portões de aceite e o recorte de lançamento permanecem no [roadmap](roadmap-de-desenvolvimento.md). O terreno, as parcelas e os contratos de acesso precisam ser considerados já no projeto do eixo. Uma entrega parcial não antecipa o aceite de uma fase.
 
+**C2 concluída · Fundação Territorial.** Aceite formal na árvore `5513ce5e`, com 10 critérios atendidos e 5 atendidos com ressalva. O U08.2 segue condicionado a medição em escala maior. `zoning.json` segue para dados regionais. Perfis assimétricos e apoio em faces de junção ficam para um marco posterior. O replay independente depende de histórico completo de linhagem. O acabamento das âncoras flutuantes e da dica viária fica para commit visual separado. A próxima etapa é o checkpoint de planejamento da próxima fatia do Marco 1. [Fechamento formal da C2](propostas/c2-fundacao-territorial/nota-fechamento-c2.md)
+
 ## 3. Evidência por incremento
 
 Registrar versão, cenário, entrada, resultado esperado, observado, regressões e pendências. Separar verificação de domínio, integração Unity e avaliação visual. Usar os [casos de regressão](planos/registro-de-bugs-editor-viario.md) quando a capacidade correspondente existir. Medir antes de otimizar. Não usar resultados de outra base como evidência.
