@@ -49,13 +49,15 @@ namespace Urbanworks.Application
         public LotChange ReshapeLot(long lotId,LotPolygon boundary,out LotDiagnostic diagnostic)
         {
             if(!Lots.TryGet(lotId,out var old)){diagnostic=new LotDiagnostic(LotRefusal.UnknownLot,lotId);return null;}
+            if(old.Definition.IsLocked){diagnostic=new LotDiagnostic(LotRefusal.LockedLot,lotId);return null;}
             if(Overlaps(boundary,new[]{lotId},out diagnostic))return null;
-            return AssessLots(LotChangeKind.Reshape,new[]{old},new[]{new Lot(lotId,boundary)},Lots.NextLotId,out diagnostic);
+            return AssessLots(LotChangeKind.Reshape,new[]{old},new[]{new Lot(lotId,boundary,old.Definition)},Lots.NextLotId,out diagnostic);
         }
 
         public LotChange MoveLotVertex(long lotId,int vertex,Point to,out LotDiagnostic diagnostic)
         {
             if(!Lots.TryGet(lotId,out var old)){diagnostic=new LotDiagnostic(LotRefusal.UnknownLot,lotId);return null;}
+            if(old.Definition.IsLocked){diagnostic=new LotDiagnostic(LotRefusal.LockedLot,lotId);return null;}
             var ring=new Point[old.Boundary.Count];
             for(int i=0;i<ring.Length;i++)ring[i]=old.Boundary.Vertices[i];
             if(vertex<0 || vertex>=ring.Length)throw new ArgumentOutOfRangeException(nameof(vertex));
@@ -66,13 +68,14 @@ namespace Urbanworks.Application
                 return null;
             }
             if(Overlaps(boundary,new[]{lotId},out diagnostic))return null;
-            return AssessLots(LotChangeKind.Reshape,new[]{old},new[]{new Lot(lotId,boundary)},Lots.NextLotId,
+            return AssessLots(LotChangeKind.Reshape,new[]{old},new[]{new Lot(lotId,boundary,old.Definition)},Lots.NextLotId,
                 out diagnostic,deformed:ring);
         }
 
         public LotChange DeleteLot(long lotId,out LotDiagnostic diagnostic)
         {
             if(!Lots.TryGet(lotId,out var old)){diagnostic=new LotDiagnostic(LotRefusal.UnknownLot,lotId);return null;}
+            if(old.Definition.IsLocked){diagnostic=new LotDiagnostic(LotRefusal.LockedLot,lotId);return null;}
             return AssessLots(LotChangeKind.Delete,new[]{old},Array.Empty<Lot>(),Lots.NextLotId,out diagnostic);
         }
 
@@ -80,6 +83,7 @@ namespace Urbanworks.Application
         public LotChange SplitLot(long lotId,IReadOnlyList<LotPolygon> pieces,out LotDiagnostic diagnostic)
         {
             if(!Lots.TryGet(lotId,out var old)){diagnostic=new LotDiagnostic(LotRefusal.UnknownLot,lotId);return null;}
+            if(old.Definition.IsLocked){diagnostic=new LotDiagnostic(LotRefusal.LockedLot,lotId);return null;}
             if(pieces==null || pieces.Count<2){diagnostic=new LotDiagnostic(LotRefusal.TooFewPieces,lotId);return null;}
             var region=PlanarRegion.Of(old.Boundary);
             var union=PlanarRegion.Empty;
@@ -97,7 +101,7 @@ namespace Urbanworks.Application
             if(PolygonOps.Difference(region,union).Area>tolerance){diagnostic=new LotDiagnostic(LotRefusal.PiecesDoNotMatch,lotId);return null;}
             var added=new Lot[pieces.Count];
             long next=Lots.NextLotId;
-            for(int i=0;i<added.Length;i++)added[i]=new Lot(next++,pieces[i]);
+            for(int i=0;i<added.Length;i++)added[i]=new Lot(next++,pieces[i],old.Definition);
             return AssessLots(LotChangeKind.Split,new[]{old},added,next,out diagnostic);
         }
 
@@ -113,6 +117,9 @@ namespace Urbanworks.Application
             {
                 if(!seen.Add(lotIds[i])){diagnostic=new LotDiagnostic(LotRefusal.DuplicateLot,lotIds[i]);return null;}
                 if(!Lots.TryGet(lotIds[i],out removed[i])){diagnostic=new LotDiagnostic(LotRefusal.UnknownLot,lotIds[i]);return null;}
+                if(removed[i].Definition.IsLocked){diagnostic=new LotDiagnostic(LotRefusal.LockedLot,lotIds[i]);return null;}
+                if(i>0 && !removed[0].Definition.Equals(removed[i].Definition))
+                {diagnostic=new LotDiagnostic(LotRefusal.IncompatibleDefinitions,lotIds[i]);return null;}
                 union=PolygonOps.Union(union,PlanarRegion.Of(removed[i].Boundary));
                 perimeter+=Perimeter(removed[i].Boundary);
             }
@@ -125,7 +132,7 @@ namespace Urbanworks.Application
                 return null;
             }
             if(Overlaps(merged,lotIds,out diagnostic))return null;
-            return AssessLots(LotChangeKind.Merge,removed,new[]{new Lot(Lots.NextLotId,merged)},Lots.NextLotId+1,out diagnostic);
+            return AssessLots(LotChangeKind.Merge,removed,new[]{new Lot(Lots.NextLotId,merged,removed[0].Definition)},Lots.NextLotId+1,out diagnostic);
         }
 
         public bool Commit(LotChange change)

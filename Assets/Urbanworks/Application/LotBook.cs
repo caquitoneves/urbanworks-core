@@ -52,7 +52,7 @@ namespace Urbanworks.Application
         }
     }
 
-    public enum LotChangeKind {Create,Reshape,Delete,Split,Merge,AcceptFrontage}
+    public enum LotChangeKind {Create,Reshape,Delete,Split,Merge,AcceptFrontage,Define,Paint}
 
     // A proposed or committed lot command. Removed and Added hold whole lots, so Undo and Redo
     // restore them exactly without recomputation. Predecessors and successors give the lineage of
@@ -88,7 +88,7 @@ namespace Urbanworks.Application
     }
 
     public enum LotRefusal {None,UnknownLot,InvalidBoundary,Overlap,TooFewPieces,PiecesDoNotMatch,DuplicateLot,
-        RoadIntrusion,InvalidFrontage,StaleFrontage,StaleProposal}
+        RoadIntrusion,InvalidFrontage,StaleFrontage,StaleProposal,LockedLot,InvalidDefinition,IncompatibleDefinitions}
 
     public readonly struct LotDiagnostic
     {

@@ -73,7 +73,7 @@ namespace Urbanworks.Application
             WriteSection(NetworkSection,1,TerritoryHeaderBytes,(ulong)net.Length);
             WriteSection(TerrainSection,1,terrainOffset,9);
             ulong lotsOffset=terrainOffset+9;
-            WriteSection(LotsSection,2,lotsOffset,0);
+            WriteSection(LotsSection,3,lotsOffset,0);
             writer.Write(net);
             if(!(Terrain is FlatTerrain terrain) || Math.Abs(terrain.Height)>10000)
                 throw new InvalidDataException("TERR: terreno fora do formato plano.");
@@ -117,7 +117,7 @@ namespace Urbanworks.Application
             ulong expected=TerritoryHeaderBytes;
             var net=ReadSection(NetworkSection,1,"NETW");
             var ground=ReadSection(TerrainSection,1,"TERR");
-            var lots=ReadSection(LotsSection,2,"LOTS");
+            var lots=ReadSection(LotsSection,3,"LOTS",compatibleVersion:2);
             if(expected!=(ulong)payloadEnd || net.Length<56 || net.Length>MaxFileBytes ||
                 ground.Length!=9 || lots.Length<12)
                 throw new InvalidDataException("Tamanho de seção UWS1 inválido.");
@@ -133,21 +133,21 @@ namespace Urbanworks.Application
             city.Terrain=height==0?FlatTerrain.Zero:new FlatTerrain(height);
             using var lotStream=new MemoryStream(bytes,lots.Offset,lots.Length,false);
             using var lotReader=new BinaryReader(lotStream);
-            city.ReadLots(lotReader);
+            city.ReadLots(lotReader,lots.Version);
             return city;
 
-            (int Offset,int Length) ReadSection(uint id,uint version,string name)
+            (int Offset,int Length,uint Version) ReadSection(uint id,uint version,string name,uint? compatibleVersion=null)
             {
                 if(reader.ReadUInt32()!=id)
                     throw new InvalidDataException($"UWS1: esperada seção {name} na ordem canônica.");
                 uint found=reader.ReadUInt32();
-                if(found!=version)
+                if(found!=version && found!=compatibleVersion)
                     throw new InvalidDataException($"{name}: versão {found} não suportada; esperada versão {version}.");
                 ulong offset=reader.ReadUInt64(), length=reader.ReadUInt64(), limit=(ulong)payloadEnd;
                 if(offset!=expected || offset>limit || length>limit-offset)
                     throw new InvalidDataException($"{name}: deslocamento ou tamanho inválido.");
                 expected=offset+length;
-                return ((int)offset,(int)length);
+                return ((int)offset,(int)length,found);
             }
         }
 
@@ -184,6 +184,18 @@ namespace Urbanworks.Application
                         writer.Write((byte)(span.Ambiguous?1:0));
                     }
                 }
+                var definition=lot.Definition;
+                bool configured=definition.Lifecycle!=LotLifecycle.Unassigned;
+                EnsureCapacity(configured?23:1);
+                writer.Write((byte)definition.Lifecycle);
+                if(configured)
+                {
+                    writer.Write((uint)definition.Type);
+                    writer.Write((byte)definition.Use);
+                    writer.Write(definition.MaxHeight);
+                    writer.Write(definition.MaxCoverage);
+                    writer.Write((byte)definition.Parking);
+                }
             }
 
             void EnsureCapacity(long next)
@@ -193,7 +205,7 @@ namespace Urbanworks.Application
             }
         }
 
-        private void ReadLots(BinaryReader reader)
+        private void ReadLots(BinaryReader reader,uint version)
         {
             long next=reader.ReadInt64();
             uint count=reader.ReadUInt32();
@@ -262,7 +274,8 @@ namespace Urbanworks.Application
                     frontages.Add(new AssessedFrontage(new LotFrontage((int)edge,start,end,road),
                         spans.AsReadOnly(),Array.Empty<FrontageSupport>()));
                 }
-                records.Add((new Lot(id,boundary),frontages.AsReadOnly()));
+                var definition=version==3?ReadDefinition(id):default;
+                records.Add((new Lot(id,boundary,definition),frontages.AsReadOnly()));
             }
             if(reader.BaseStream.Position!=reader.BaseStream.Length)
                 throw new InvalidDataException("LOTS: bytes excedentes.");
@@ -295,6 +308,22 @@ namespace Urbanworks.Application
             {
                 if(length>reader.BaseStream.Length-reader.BaseStream.Position)
                     throw new InvalidDataException("LOTS: contagem excede o tamanho da seção.");
+            }
+
+            LotDefinition ReadDefinition(long id)
+            {
+                RequireBytes(1);
+                var state=(LotLifecycle)reader.ReadByte();
+                if(state==LotLifecycle.Unassigned)return default;
+                RequireBytes(22);
+                var type=(LotType)reader.ReadUInt32();
+                var use=(LotUse)reader.ReadByte();
+                double height=reader.ReadDouble(),coverage=reader.ReadDouble();
+                var parking=(LotParking)reader.ReadByte();
+                if(!CanonicalNumber(height) || !CanonicalNumber(coverage) ||
+                    !LotDefinition.TryCreate(type,state,height,coverage,parking,out var definition) || definition.Use!=use)
+                    throw new InvalidDataException($"LOTS: invalid lot definition for lot {id}.");
+                return definition;
             }
         }
     }

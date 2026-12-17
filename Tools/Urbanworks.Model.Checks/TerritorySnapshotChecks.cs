@@ -81,7 +81,66 @@ static class TerritorySnapshotChecks
         MergeFrontages();
         AtomicWrite();
         LotToolCommands();
+        CompleteEditor();
     }
+
+    static void CompleteEditor()
+    {
+        var catalog=Catalog();
+        var city=new Sketchbook(catalog);
+        var road=Road(city,0,160,0);
+        var pending=city.PreviewLotRow(road,new Point(12,6),15,22,3,out var diagnostic);
+        Check(pending!=null && city.Lots.Count==0 && pending.Added.Count==3 &&
+            pending.Assessments.All(x=>x.After.State==LotAssessmentState.Valid),$"row proposal {diagnostic.Refusal}");
+        Check(city.Commit(pending),"atomic row");
+        Check(city.PreviewLotRow(road,new Point(12,6),15,22,3,out diagnostic)==null &&
+            diagnostic.Refusal==LotRefusal.Overlap,"overlapping row rejected");
+        var initial=city.SaveTerritory();
+        Check(LotDefinition.TryCreate(LotType.Multifamily,LotLifecycle.BuiltLocked,14,.6,LotParking.Side,out var definition),
+            "create definition");
+        Check(city.DefineLot(1,definition,city.Revision-1,out diagnostic)==null &&
+            diagnostic.Refusal==LotRefusal.StaleProposal,"definition revision");
+        Check(city.Commit(city.DefineLot(1,definition,city.Revision,out diagnostic)),"lock build configuration");
+        var snapshot=city.SaveTerritory();
+        var loaded=RoundTrip(city,catalog);
+        Check(loaded.Lots.TryGet(1,out var locked) && locked.Definition.Equals(definition),"locked definition round-trip");
+        Check(loaded.DeleteLot(1,out diagnostic)==null && diagnostic.Refusal==LotRefusal.LockedLot,"locked delete");
+        Check(LotDefinition.TryCreate(LotType.LocalRetail,LotLifecycle.PreConstruction,12,.4,LotParking.Rear,out var commercial),
+            "create commercial definition");
+        Check(loaded.PreviewPaintLots(commercial,null,1,out diagnostic)==null && diagnostic.Refusal==LotRefusal.LockedLot,
+            "locked paint");
+        Check(loaded.PreviewPaintLots(commercial,Rect(10,5,40,29),0,out diagnostic)==null &&
+            diagnostic.Refusal==LotRefusal.LockedLot && loaded.SaveTerritory().SequenceEqual(snapshot),
+            "mixed paint stroke with locked lot is atomic");
+        var paint=loaded.PreviewPaintLots(commercial,Rect(35,5,75,29),0,out diagnostic);
+        Check(paint!=null && paint.Added.Count==3 && loaded.SaveTerritory().SequenceEqual(snapshot),"paint preview with cut");
+        Check(loaded.Commit(paint),"atomic paint");
+        var painted=loaded.SaveTerritory();
+        Check(loaded.Lots.All.Count(x=>x.Definition.Equals(commercial))==2,"one type per painted lot");
+        RoundTrip(loaded,catalog);
+        loaded.Undo();
+        var restored=Change(snapshot,Offset(snapshot,2),LongBytes(loaded.Lots.NextLotId));
+        Check(loaded.SaveTerritory().SequenceEqual(restored),"paint undo restores bytes except monotonic next lot ID");
+        loaded.Redo();
+        Check(loaded.SaveTerritory().SequenceEqual(painted),"paint redo bytes");
+        city.Undo();
+        Check(city.SaveTerritory().SequenceEqual(initial),"definition undo bytes");
+
+        var one=new Sketchbook();
+        Check(one.Commit(one.CreateLot(Rect(10,10,20,20),out _)),"unassigned source");
+        var v3=one.SaveTerritory();
+        var unsignedV2=v3[..^(ChecksumBytesForTest+1)];
+        BinaryPrimitives.WriteUInt32LittleEndian(unsignedV2.AsSpan(64,4),2);
+        long bytes=BinaryPrimitives.ReadInt64LittleEndian(unsignedV2.AsSpan(76,8));
+        BinaryPrimitives.WriteInt64LittleEndian(unsignedV2.AsSpan(76,8),bytes-1);
+        var v2=unsignedV2.Concat(SHA256.HashData(unsignedV2)).ToArray();
+        var migrated=Sketchbook.OpenTerritory(v2);
+        Check(migrated.Lots.All.Single().Definition.Type==LotType.Unassigned &&
+            migrated.SaveTerritory().SequenceEqual(v3),"LOTS v2 migration preserves the unconfigured state");
+        Console.WriteLine("M1.1 · row, locked configuration, v2 migration, v3 round-trip, atomic paint and undo/redo");
+    }
+
+    private const int ChecksumBytesForTest=32;
 
     static void LotToolCommands()
     {

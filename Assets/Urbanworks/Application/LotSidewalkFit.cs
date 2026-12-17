@@ -22,6 +22,11 @@ namespace Urbanworks.Application
                 diagnostic=new LotDiagnostic(LotRefusal.UnknownLot,lotId);
                 return null;
             }
+            if(lot.Definition.IsLocked)
+            {
+                diagnostic=new LotDiagnostic(LotRefusal.LockedLot,lotId);
+                return null;
+            }
             var current=Lots.Assessment(lotId);
             diagnostic=new LotDiagnostic(LotRefusal.InvalidFrontage,lotId,roadId);
             if(edge<0 || edge>=lot.Boundary.Count || current==null)return null;
@@ -52,7 +57,7 @@ namespace Urbanworks.Application
                 return null;
             }
             if(Overlaps(boundary,new[]{lotId},out diagnostic))return null;
-            var next=new Lot(lotId,boundary);
+            var next=new Lot(lotId,boundary,lot.Definition);
             var bindings=new List<AssessedFrontage>();
             foreach(var inherited in RemapFrontages(new[]{lot},next,null,false))
             {
