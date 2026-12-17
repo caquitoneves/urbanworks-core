@@ -16,6 +16,7 @@ namespace Urbanworks.Client
         private LotType activeLotType=LotType.SingleFamily;
         private LotUse lotCatalogFilter;
         private bool lotCatalogOpen,lotDefinitionOpen;
+        private bool lotShowBuilding;
         private VisualElement lotTools,lotCatalog,lotTypeCards,lotDefinitionPanel,lotRowFields;
         private Label lotOperationHint,lotDefinitionSummary;
         private FloatField lotRowFrontage,lotRowDepth;
@@ -218,6 +219,7 @@ namespace Urbanworks.Client
         {
             if(!book.Lots.TryGet(selectedLot,out var lot))return;
             lotDefinitionOpen=true;
+            lotShowBuilding=false;
             lotCatalogOpen=false;
             lotDefinitionRevision=book.Revision;
             var state=lot.Definition;
@@ -247,9 +249,38 @@ namespace Urbanworks.Client
             var header=Text(titleRow,"Define lot");
             header.style.fontSize=18;
             header.style.unityFontStyleAndWeight=FontStyle.Bold;
-            var status=Text(titleRow,locked?"Built / Locked":"Pre-construction");
+            if(locked)
+            {
+                var padlock=new VisualElement{name="lot-parameters-lock",pickingMode=PickingMode.Ignore};
+                padlock.style.width=14;
+                padlock.style.height=14;
+                padlock.style.marginLeft=8;
+                padlock.style.alignSelf=Align.Center;
+                padlock.generateVisualContent+=context=>{
+                    var ink=context.painter2D;
+                    ink.strokeColor=accent;
+                    ink.lineWidth=1.3f;
+                    ink.BeginPath();
+                    ink.MoveTo(new Vector2(4,7));
+                    ink.LineTo(new Vector2(4,5));
+                    ink.BezierCurveTo(new Vector2(4,1),new Vector2(10,1),new Vector2(10,5));
+                    ink.LineTo(new Vector2(10,7));
+                    ink.Stroke();
+                    ink.BeginPath();
+                    ink.MoveTo(new Vector2(2.5f,7));
+                    ink.LineTo(new Vector2(11.5f,7));
+                    ink.LineTo(new Vector2(11.5f,12));
+                    ink.LineTo(new Vector2(2.5f,12));
+                    ink.ClosePath();
+                    ink.Stroke();
+                };
+                titleRow.Add(padlock);
+            }
+            var status=Text(titleRow,locked?"Parameters locked":"Pre-construction · parameters pending");
             status.style.color=accent;
             status.style.marginLeft=12;
+            status.style.whiteSpace=WhiteSpace.Normal;
+            status.style.flexShrink=1;
             Text(lotDefinitionPanel,locked?"Confirmed construction parameters":"Before construction · initial parameters");
             Section("Lot");
             DefinitionRow("Type",LotTypeTitle(activeLotType));
@@ -280,7 +311,7 @@ namespace Urbanworks.Client
             {
                 var note=Text(lotDefinitionPanel,"After confirming, parameters are locked.");
                 note.style.fontSize=11;
-                var confirm=Command(actionsRow,null,"Confirm and build",()=>{
+                var confirm=Command(actionsRow,null,"Confirm parameters",()=>{
                     if(!LotDefinition.TryCreate(activeLotType,LotLifecycle.BuiltLocked,lotMaxHeight,lotMaxCoverage/100.0,lotParking,out var value))
                         return;
                     lotDefinitionOpen=false;
@@ -290,7 +321,16 @@ namespace Urbanworks.Client
                 confirm.style.backgroundColor=accent;
                 confirm.Q<Label>().style.color=new Color(.06f,.12f,.15f);
             }
-            Command(actionsRow,null,locked?"Close":"Cancel",()=>lotDefinitionOpen=false);
+            else
+            {
+                var show=new Toggle("Show building"){name="Show building"};
+                show.RegisterValueChangedCallback(e=>lotShowBuilding=e.newValue);
+                lotDefinitionPanel.Add(show);
+            }
+            Command(actionsRow,null,locked?"Close":"Cancel",()=>{
+                lotShowBuilding=false;
+                lotDefinitionOpen=false;
+            });
 
             void Section(string text)
             {

@@ -23,6 +23,9 @@ namespace Urbanworks.Client
             if(lotProposal!=null)
                 foreach(var lot in lotProposal.Added)
                     Fill(lot,lot.Definition.Type==LotType.Unassigned?new Color(.13f,.83f,.96f,.16f):UseTint(lot,.27f));
+            if(lotDefinitionOpen && lotShowBuilding && book.Lots.TryGet(selectedLot,out var configured) &&
+                configured.Definition.IsLocked && book.Lots.Assessment(selectedLot)?.BuildableRegion is PlanarRegion region)
+                PaintLotBuilding(painter,region,configured.Definition.MaxHeight);
 
             bool IsBeingReplaced(long id)
             {
@@ -47,6 +50,57 @@ namespace Urbanworks.Client
                 var tint=LotTypeColor(lot.Definition.Type);
                 tint.a=opacity;
                 return tint;
+            }
+        }
+
+        private void PaintLotBuilding(Painter2D painter,PlanarRegion region,double height)
+        {
+            // Presentation only: the Core supplies the footprint, including its holes.
+            const float storey=3f, thickness=.2f;
+            int floors=System.Math.Max(1,(int)(height/storey));
+            for(int floor=1;floor<=floors;floor++)
+            {
+                float top=(float)System.Math.Min(height,floor*storey);
+                float bottom=Mathf.Max(0,top-thickness);
+                for(int i=0;i<region.PartCount;i++)
+                {
+                    var part=region[i];
+                    var outer=part.Outer;
+                    for(int j=0;j<outer.Count;j++)
+                    {
+                        var a=outer[j];
+                        var b=outer[(j+1)%outer.Count];
+                        painter.fillColor=new Color(.08f,.60f,.73f,.33f);
+                        painter.BeginPath();
+                        painter.MoveTo(ProjectFloor(a,bottom));
+                        painter.LineTo(ProjectFloor(b,bottom));
+                        painter.LineTo(ProjectFloor(b,top));
+                        painter.LineTo(ProjectFloor(a,top));
+                        painter.ClosePath();
+                        painter.Fill();
+                    }
+                    painter.BeginPath();
+                    Trace(outer);
+                    for(int h=0;h<part.HoleCount;h++)Trace(part.Hole(h));
+                    painter.fillColor=new Color(.13f,.90f,1,.43f);
+                    painter.Fill(FillRule.OddEven);
+                    painter.lineWidth=1.5f;
+                    painter.strokeColor=new Color(.63f,.97f,1,.70f);
+                    painter.Stroke();
+                }
+
+                void Trace(IReadOnlyList<Point> ring)
+                {
+                    painter.MoveTo(ProjectFloor(ring[0],top));
+                    for(int j=1;j<ring.Count;j++)painter.LineTo(ProjectFloor(ring[j],top));
+                    painter.ClosePath();
+                }
+            }
+
+            Vector2 ProjectFloor(Point point,float elevation)
+            {
+                var screen=view.WorldToScreenPoint(new Vector3((float)point.X,GroundAt(point)+elevation,(float)point.Z));
+                return RuntimePanelUtils.ScreenToPanel(lotFill.panel,new Vector2(screen.x,Screen.height-screen.y));
             }
         }
 

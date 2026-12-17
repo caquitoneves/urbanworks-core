@@ -242,11 +242,13 @@ namespace Urbanworks.Client.Tests
             yield return Click("Define lot");
             Assert.That(hud.Q("lot-definition").resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex));
             yield return CaptureAtBothZooms("M11-define-lot");
-            yield return Click("Confirm and build");
+            yield return Click("Confirm parameters");
             Assert.That(Book.Lots.All.First().Definition.IsLocked,Is.True);
             WriteLotFixture("lote-construido",Book);
             yield return Click("Define lot");
             Assert.That(hud.Q("lot-definition").Q<Slider>().enabledSelf,Is.False);
+            Assert.That(hud.Q("lot-parameters-lock"),Is.Not.Null);
+            Assert.That(hud.Q<Toggle>("Show building").value,Is.False);
             yield return CaptureAtBothZooms("M11-locked-lot");
             yield return Click("Close");
 
@@ -284,6 +286,49 @@ namespace Urbanworks.Client.Tests
                 yield return Capture(name+"-wide");
                 Aim(0,11,60);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator M11_ConfirmLotThenLockParameters()
+        {
+            var city=NewCity();
+            AddRoad(city,new Point(-90,0),new Point(100,0));
+            Load(city);
+            Call("BeginLots");
+            Aim(0,12,48);
+            yield return Click("Draw lot");
+            Tap(new Point(-26,6));
+            Tap(new Point(18,6));
+            Tap(new Point(18,30));
+            Tap(new Point(-26,30));
+            yield return Click("Review");
+            var proposal=Get<LotChange>("lotProposal");
+            Assert.That(Book.Lots.Count,Is.Zero);
+            Assert.That(proposal.Assessments[0].After.State,Is.EqualTo(LotAssessmentState.Valid));
+            yield return Capture("Lot-intelligence-A-frontage-area");
+            yield return Click("Confirm lot");
+            var lot=Book.Lots.All.Single();
+            Assert.That(Book.Lots.Assessment(lot.Id),Is.SameAs(proposal.Assessments[0].After));
+            Assert.That(lot.Definition.IsLocked,Is.False);
+            yield return Click("Define lot");
+            var panel=hud.Q("lot-definition");
+            var labels=panel.Query<Label>().ToList();
+            Assert.That(labels.Any(l=>l.text=="Pre-construction · parameters pending"));
+            Assert.That(labels.Any(l=>l.text=="After confirming, parameters are locked."));
+            yield return Capture("Lot-intelligence-A-parameters-pending");
+            var territorial=Book.SaveTerritory();
+            yield return Click("Confirm parameters");
+            Assert.That(Book.Lots.All.Single().Definition.IsLocked,Is.True);
+            Assert.That(Book.Lots.All.Single().Boundary.Vertices,Is.EqualTo(lot.Boundary.Vertices));
+            yield return Click("Define lot");
+            var toggle=panel.Q<Toggle>("Show building");
+            Assert.That(toggle.value,Is.False);
+            yield return Capture("Lot-intelligence-C-building-off");
+            toggle.value=true;
+            Assert.That(Get<bool>("lotShowBuilding"),Is.True);
+            yield return Capture("Lot-intelligence-C-building-on");
+            Book.Undo();
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(territorial));
         }
 
         private void WriteLotFixture(string name,Sketchbook book)
@@ -350,7 +395,7 @@ namespace Urbanworks.Client.Tests
                 Assert.That(planned.Assessments[0].After.State,Is.EqualTo(LotAssessmentState.Valid));
                 Assert.That(planned.Assessments[0].After.ConfirmedFrontageLength,Is.GreaterThan(0));
                 if(i==0)yield return Capture("B-01-previa-triangular");
-                yield return Click("Confirm","Confirmar");
+                yield return Click("Confirm lot");
                 Assert.That(Book.Lots.Assessment(planned.Added[0].Id),Is.SameAs(planned.Assessments[0].After));
             }
             Assert.That(Book.Lots.All.Select(x=>x.Boundary.Count),Is.EqualTo(new[]{3,6,4}));

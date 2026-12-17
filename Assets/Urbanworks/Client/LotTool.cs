@@ -69,6 +69,7 @@ namespace Urbanworks.Client
             lotOperation=LotOperation.None;
             lotMergeSelection.Clear();
             lotDefinitionOpen=false;
+            lotShowBuilding=false;
         }
 
         private Point LotPointer(Vector2 pixel, out long road, out double station)
@@ -389,6 +390,12 @@ namespace Urbanworks.Client
             Visible(createLotButton,!LotBusy);
             Visible(lotRectangleButton,!LotBusy);
             Visible(reviewLotButton,drawingLot && !reviewingLot && lotDraft.Count>=3);
+            var confirmTitle=drawingLot?"Confirm lot":"Confirm";
+            if(confirmLotButton.name!=confirmTitle)
+            {
+                confirmLotButton.name=confirmTitle;
+                confirmLotButton.Q<Label>().text=confirmTitle;
+            }
             Visible(confirmLotButton,reviewingLot && lotProposal!=null);
             Visible(cancelLotButton,LotBusy);
             var current=book.Lots.Assessment(selectedLot);
