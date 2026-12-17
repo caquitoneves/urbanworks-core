@@ -107,11 +107,24 @@ Sem esses elementos, o conjunto e a ordem dos candidatos são os mesmos, e o tra
 
 ## Referência de desempenho do modelo em PlayMode
 
-Nova referência para MoveGroup no A-1057 local, sob Unity 6000.7.0f1, Mono e PlayMode, tirada da validação de V:
-- **Tempo, sessão limpa sem Profiler:** mediana de **18,1446 ms**, Q1–Q3 de **17,7156–18,8255 ms**.
-- **Alocação, sessão com Profiler:** mediana de **2.044.272 bytes por chamada** (GC.Alloc). Nessa sessão, o tempo mediano foi 19,7247 ms.
+A referência oficial vem da verificação pós-integração (§6). Ela comparou a V integrada (8a7e215) com a B+E integrada (e405eaf, congelada em namespaces próprios) na mesma sessão. O protocolo foi o da A4:
+- Unity 6000.7.0f1, Mono e PlayMode;
+- A-1057 local;
+- 80 pares em 8 blocos, alternando ±2 m e invertendo a ordem por bloco;
+- 10 aquecimentos por versão e GC natural;
+- funcional aprovado antes da medição, com equivalência em cada par.
 
-Referência anterior preservada: B+E integrada, mediana de **20,6441 ms**, Q1–Q3 de 20,1261–20,9597 ms e **2.005.000 bytes por chamada**. Essa medição foi feita com Profiler ativo ([decisão da A4](decisao-a4-envelopes.md)). As duas referências não são diretamente comparáveis, porque a de V separa o tempo, medido sem Profiler, da alocação, medida com Profiler. Uma verificação da implementação integrada contra a B+E integrada, no protocolo da A4, foi proposta e aguarda aprovação.
+| Condição | V integrada (referência) | B+E integrada, mesma sessão | Economia pareada |
+|---|---|---:|---:|
+| Sem Profiler (tempo) | **19,2308 ms**, Q1–Q3 18,9145–21,6986 | 21,3201 ms | **+9,73%** (Q1–Q3 7,37–11,36%, 8/8 blocos) |
+| Com Profiler (condição da A4) | **20,7861 ms**, Q1–Q3 20,0831–21,5092 | 22,9396 ms | **+9,48%** (Q1–Q3 8,37–11,15%, 8/8 blocos) |
+| Alocação mediana por chamada (GC.Alloc) | **2.044.144 bytes** | 2.005.000 bytes | +1,95% |
+
+O ganho medido na validação experimental (+10,35%, Q1–Q3 7,78–12,91%) se manteve depois da integração.
+
+**Referência histórica preservada:** B+E integrada, **20,6441 ms**, Q1–Q3 de 20,1261–20,9597 ms e **2.005.000 bytes por chamada**, com Profiler ativo ([decisão da A4](decisao-a4-envelopes.md)).
+
+**Variação entre sessões (fato medido).** A mesma implementação B+E, medida com Profiler, levou 20,6441 ms na sessão da A4 e 22,9396 ms na sessão do §6, cerca de 11% a mais. A alocação foi idêntica nas duas (2.005.000 bytes). Por isso, comparar tempos absolutos entre sessões não é confiável. Só valem as comparações de tempo dentro da mesma sessão, como a economia pareada. A alocação se mostrou estável entre sessões.
 
 A referência do modelo é diferente do tempo de quadro e do FPS do jogo. Ela serve para comparações sob as mesmas condições e não é um limite obrigatório de desempenho.
 
@@ -128,7 +141,7 @@ A referência do modelo é diferente do tempo de quadro e do FPS do jogo. Ela se
 - As fixtures são sintéticas, mais o irregular derivado do A-287. Não há mapas reais.
 - Houve uma única sessão Unity por cenário.
 - B-G e B-T não ganham nada, porque o custo deles está fora de `PatchConflict`.
-- O tempo da implementação integrada não foi medido na Unity. A verificação proposta cobre esse ponto.
+- Os tempos absolutos variaram cerca de 11% entre sessões, para o mesmo código.
 
 Seguem como dívida técnica futura, fora desta frente e da próxima:
 - índice para `PatchRoadBoxTests`;
@@ -152,8 +165,10 @@ As evidências ficam na pasta `experimentos/frente-a5`, ao lado do checkout ofic
 | Unity de G | `runs/unity-20261216T233828249872Z` |
 | Unity de V | `runs/unity-20261216T235316213921Z`, com `sha256-manifest.txt` |
 | Validação pós-integração | `pos-integracao` |
+| Verificação §6 | `relatorio-verificacao-s6.md` e `runs/s6-unity-20261217T002005324157Z`, com `sha256-manifest.txt` |
 
 As tentativas falhas foram preservadas:
 - builds `…231905` e `…232036`;
+- preparação do §6 `s6-unity-20261217T001947027434Z`;
 - oráculos `…232430` e `…232546`;
 - Unity `…233221508648Z`, com `NOTA-tentativa-falha.md`.
