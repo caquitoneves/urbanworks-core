@@ -100,6 +100,14 @@ id, position, connectedRoadIds[], meshCache.
 ### Lote
 id, polygon (vértices em planta), **frontages[]** (cada uma com roadId + [t0, t1] paramétrico), zoneType, buildableArea (lote − recuos, via Clipper2), accessPoints[], status (ok, sem_acesso, desatualizado). Declividade e desnível **calculados** a partir do terreno.
 
+> **Nota de alinhamento · 16/12/2026 (U08.0, [ADR 0010](decisoes/0010-lote-territorial-e-contrato-rua-lote.md)).** Para a C2, prevalece o ADR 0010:
+> - **frentes:** lista ordenada, cada uma com intervalo `[s0, s1]` em metros **na aresta do lote** e `roadId` de apoio, que segue a linhagem da via. Substitui `roadId + [t0, t1]` na via;
+> - **`accessPoints[]`** sai do lote e vai para o Sistema 03;
+> - **`zoneType`** não entra na C2;
+> - **`sem_acesso`** passa a `NoValidFrontage` (sem frente válida), porque a C2 não afirma acesso físico;
+> - **`desatualizado`** corresponde a `Pending`;
+> - **`buildableArea`** é região em planta, podendo ter várias partes e furos.
+
 ### Prédio
 id, lotId, buildingStandard, units[], footprint, parkingSolutionIds[] (estacionamentos que o atendem). **Referência de modelagem:** também `archetype` (id do arquétipo do catálogo regional que o gerou) e `floors`. `units[]` não é uma lista guardada no prédio: é a consulta `UnitStore.OfBuilding(id)`, para as unidades terem uma só fonte.
 

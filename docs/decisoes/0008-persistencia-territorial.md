@@ -2,6 +2,13 @@
 
 **Data:** 2026-12-15 · **Situação:** aceita, **condicionada à revisão do ADR 0002** (ver "Condição")
 
+> **Nota de situação · 16/12/2026.** A condição abaixo foi **satisfeita** pela [revisão do ADR 0002 de 16/12/2026](0002-terreno-real.md#revisão-de-16122026--terreno-natural-greide-de-projeto-e-conexão). Essa revisão confirma os três pontos:
+> - terreno natural em `TERR`;
+> - greide de projeto gravado em `NETW`, nunca recalculado pelo terreno;
+> - legados como `FlatTerrain(0)`.
+>
+> O conteúdo deste ADR não foi alterado e continua sem autorizar implementação. O U08.6 depende de autorização própria. Registro do marco U08.0, coerente com o [índice](README.md) e com o [ADR 0010](0010-lote-territorial-e-contrato-rua-lote.md).
+
 > **Aplicação na Unity.** Vale para a base Unity ([ADR 0006](0006-unity.md)). Registrado na pasta de desenvolvimento a partir da [proposta](../propostas/c2-fundacao-territorial/adr-proposta-persistencia-territorial.md), revisão 6 com ajustes finais, aprovada formalmente pelo responsável em 15/12/2026.
 
 ## Condição

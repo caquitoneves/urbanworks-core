@@ -10,6 +10,15 @@
 > - seção 13 reclassificada.
 > 
 > A versão 1 fica guardada fora do repositório, na pasta de rascunho da sessão.
+>
+> **Alinhamento do U08.0 (16/12/2026).** As decisões estão registradas no [ADR 0010](../../decisoes/0010-lote-territorial-e-contrato-rua-lote.md), no [kickoff](kickoff-c2.md) e na [nota de alinhamento](nota-alinhamento-c2.md). Onde este relatório divergir deles, eles prevalecem:
+> - o estado `SemAcesso` (§4.4) passa a `NoValidFrontage`, com `RequiresOtherSystemAnalysis` quando couber, e os estados ganham identificadores em inglês;
+> - o `Lot` não recebe `accessPoints[]`; acessos são do Sistema 03;
+> - a frente não tem tipo, e `(LotId, edgeIndex, s0)` não é identificador estável;
+> - revalidação não é recriação (regras do ADR 0010 §4);
+> - `BuildableArea` é região em planta com várias partes e furos; o envelope 3D é futuro;
+> - a linhagem persistida de lotes entra por emenda posterior ao ADR 0008;
+> - o ADR 0002 foi revisado (§10.4 resolvida).
 > **Data:** 15/12/2026. **Base investigada:** `C:/dev/urbanworks/desenvolvimento` (cópia da base `9542f5d` com as 18 alterações locais do M4.5) e o remoto `origin/main` (`a002e67`, visão do jogo).
 > **Documentos irmãos:** [proposta de ADR de persistência territorial](adr-proposta-persistencia-territorial.md) · [proposta de ADR de idade, condição e manutenção](adr-proposta-idade-condicao-manutencao.md).
 

@@ -1,6 +1,8 @@
 # 0002 — Globo e terreno real na v1
 
 > **Aplicação na Unity · 13/12/2026.** Consulte o [ADR 0006](0006-unity.md). O registro abaixo conserva a motivação e as decisões originais. Exemplos técnicos e evidências da base anterior têm valor histórico.
+>
+> **Revisão · 16/12/2026.** A seção [Revisão de 16/12/2026](#revisão-de-16122026--terreno-natural-greide-de-projeto-e-conexão) distingue terreno natural, greide de projeto e grandezas derivadas e responde às quatro perguntas pendentes. Ela refina o §1 no ponto do perfil da rua e satisfaz a condição do [ADR 0008](0008-persistencia-territorial.md).
 
 **Data:** 2026-12-11 · **Situação:** aceita
 
@@ -77,3 +79,40 @@ Requisito de produto: atualizar uma fonte de dados não pode mudar em silêncio 
 - O passo 2 da Fase 1 inclui `ITerrain`/`FlatTerrain`. O passo 8 (persistência) inclui `GeoOrigin?` e o terreno no save.
 - A Fase 2 ganha o relevo de teste como critério de aceite.
 - O projeto `Urbanworks.Geo` e seus testes só são criados na Fase 3.5.
+
+## Revisão de 16/12/2026 — terreno natural, greide de projeto e conexão
+
+**Situação:** aprovada pelo responsável no [kickoff da C2](../propostas/c2-fundacao-territorial/kickoff-c2.md) (decisão 7), registrada no marco U08.0. A base é o rascunho da [matriz do Sistema 04](../propostas/sistema-04-mobilidade/04-matriz-dependencias-e-decisoes.md) §5. O texto original acima fica preservado; esta seção prevalece onde houver diferença.
+
+### Conceitos
+
+| Conceito | Definição | Persistido | Quem altera |
+|---|---|---|---|
+| **Terreno natural** | superfície do mundo, `ITerrain.HeightAt(p)` | sim, seção `TERR` (ADR 0008 §4) | só operações de terreno (Fase 3.5+) |
+| **Greide de projeto** | cota de projeto ao longo do eixo de cada elemento linear (via, trilho, caminho) | sim, com o elemento (`VerticalProfile`, na rede) | só comandos do elemento; **nunca** recalculado nem reinterpretado pelo terreno |
+| **Relação vertical** | em nível, elevado ou subterrâneo, comparando greide e terreno | não, é derivada | — |
+| **Conexão entre elementos** | coincidência **em planta e em cota de projeto** no mesmo ponto; cruzar em planta com cotas diferentes não conecta | sim, na topologia | comandos de rede |
+| **Grandezas derivadas** | declividade, corte, aterro, cobertura, altura livre, declividade e desnível do lote | não | — |
+
+**Refinamento do §1:** onde se lê que o perfil da rua é "calculado" a partir do `ITerrain`, passa a valer o seguinte:
+- o terreno **informa** a proposta, sugerindo o greide na criação;
+- o terreno **informa** a validação: cobertura, altura livre, corte e aterro;
+- o greide gravado é dado de projeto do elemento.
+
+A regra "nenhum código do Core assume chão = 0" se mantém para o **terreno natural**. O editor trabalhar num único nível de projeto (cota 0) é escopo atual da interação, não suposição sobre o chão. Ver a resposta (d).
+
+### Respostas às quatro perguntas
+
+| # | Pergunta | Decisão |
+|---|---|---|
+| (a) | O greide na criação segue o terreno ou começa em 0? | **Segue o terreno.** O greide sugerido é a altura do terreno ao longo do traçado e é gravado como projeto. Com `FlatTerrain(0)` o resultado é idêntico ao atual. O detalhe da interação fica na especificação de interface. |
+| (b) | "Em nível" tem tolerância fixa ou por tipo de elemento? | **Por tipo de elemento, com padrão no Core.** O Core define o conceito e um padrão conservador. O catálogo ou o pacote regional pode especificar por tipo (via, trilho, caminho). Valores provisórios ficam marcados como teste. |
+| (c) | Rotatórias fora do nível do terreno ficam fora do EA? | **Sim.** Rotatórias são "em nível" e, quando houver relevo, relativas ao terreno. Rotatória elevada ou rebaixada só com o marco de estruturas. |
+| (d) | O nível de trabalho na interação pertence ao ADR ou a uma especificação de interface? | **A uma especificação de interface**, ligada ao marco de estruturas. Este ADR fixa só a regra de domínio da conexão (planta + cota de projeto). |
+
+### Consequências
+
+- **U07.0** (`ITerrain`/`FlatTerrain`): troca só os usos do **chão natural** em y = 0 (projeção do cursor, sobreposições, malha do chão). A equivalência com `FlatTerrain(0)` é bit a bit.
+- **Fora do U07.0:** encaixe, eixos, guias e rotatória presos à cota 0 (`RoadConnections`, `AlignmentGuides`, `Sketchbook`, `Roundabout`) ficam para a especificação do nível de trabalho e o marco de estruturas.
+- **Arquivos UWR1 a UWR6** abrem como `FlatTerrain(0)` com o greide gravado intocado (ADR 0008 §4).
+- **A condição do ADR 0008** (terreno natural, greide de projeto, comportamento legado) está satisfeita.
