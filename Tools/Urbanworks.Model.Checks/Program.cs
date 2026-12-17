@@ -133,3 +133,4 @@ Require(Math.Abs((clock.Now-paused).TotalMinutes-.25)<1e-9,"Relógio limita salt
 try{clock.SetSpeed(7);throw new Exception("Velocidade inválida aceita");}catch(ArgumentOutOfRangeException){}
 Console.WriteLine("Relógio do HUD: 1×, 3×, pausa, limite por quadro e velocidade inválida recusada");
 SpatialChecks.Run();
+TerrainChecks.Run();

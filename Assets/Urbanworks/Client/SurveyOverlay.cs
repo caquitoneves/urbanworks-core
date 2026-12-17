@@ -349,7 +349,7 @@ namespace Urbanworks.Client
 
         private Vector2 ScreenPoint(Point point)
         {
-            var v=view.WorldToScreenPoint(new Vector3((float)point.X,0,(float)point.Z));
+            var v=view.WorldToScreenPoint(new Vector3((float)point.X,GroundAt(point),(float)point.Z));
             return new Vector2(v.x,Screen.height-v.y);
         }
 
@@ -382,7 +382,7 @@ namespace Urbanworks.Client
 
         private void Marker(Point p,float diameter,Color tint)
         {
-            var world=view.WorldToScreenPoint(new Vector3((float)p.X,0,(float)p.Z));
+            var world=view.WorldToScreenPoint(new Vector3((float)p.X,GroundAt(p),(float)p.Z));
             if(world.z<=0)return;
             var v=new Vector2(world.x,Screen.height-world.y);
             bool small=diameter<=15;

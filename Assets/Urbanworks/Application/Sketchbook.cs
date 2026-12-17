@@ -10,6 +10,8 @@ namespace Urbanworks.Application
     {
         private readonly Dictionary<string,Band[]> profiles;
         public JunctionLayout Layout {get;private set;}
+        // Natural ground of the city. Not persisted yet (TERR section, U08.6): every network opens on FlatTerrain.Zero.
+        public ITerrain Terrain {get;} = FlatTerrain.Zero;
         public Sketchbook(IReadOnlyDictionary<string,Band[]> catalog=null,CrosswalkProfile crossings=null)
         {
             if(catalog!=null)

@@ -25,7 +25,6 @@ namespace Urbanworks.Client
         private Material surface, draftMaterial;
         private Mesh preview, ground;
         private readonly Dictionary<string,Band[]> sections=new Dictionary<string,Band[]>();
-        private readonly Plane plane=new Plane(Vector3.up,Vector3.zero);
         private bool moving, rotated, rotating;
         private Vector2 press,previousPointer;
         private int cameraButton=-1;
@@ -41,9 +40,27 @@ namespace Urbanworks.Client
             view.transform.position=focus-view.transform.forward*distance;
         }
 
+        // Ground queries go through the city's terrain (ADR 0002). Only flat terrain exists in Phase 1;
+        // relief needs a ray-surface intersection and arrives with the first non-flat terrain (U07.1).
+        private ITerrain Terrain=>book?.Terrain??FlatTerrain.Zero;
+        private static FlatTerrain Flat(ITerrain terrain)=>terrain as FlatTerrain??
+            throw new NotSupportedException("Only flat terrain is supported by the client in Phase 1.");
+        private float GroundAt(Point p)=>(float)Terrain.HeightAt(p);
+
+        // Ground surface drawn 10 cm below the terrain, as before, so surfaces at grade stay on top.
+        private void BuildGround()
+        {
+            float y=(float)Flat(Terrain).Height-.1f;
+            ground=new Mesh();
+            ground.vertices=new[]{new Vector3(-5000,y,-5000),new Vector3(-5000,y,5000),
+                new Vector3(5000,y,-5000),new Vector3(5000,y,5000)};
+            ground.triangles=new[]{0,1,2,2,1,3};
+        }
+
         private Point Project(Vector2 pixel)
         {
             var ray=view.ScreenPointToRay(new Vector3(pixel.x,Screen.height-pixel.y,0));
+            var plane=new Plane(Vector3.up,new Vector3(0,(float)Flat(Terrain).Height,0));
             if(!plane.Raycast(ray,out float distance))return new Point(focus.x,focus.z);
             var hit=ray.GetPoint(distance);
             return new Point(hit.x,hit.z);
@@ -72,10 +89,7 @@ namespace Urbanworks.Client
             view.backgroundColor=new Color(.13f,.20f,.21f);
             surface=new Material(Shader.Find("Urbanworks/Landscape"));
             draftMaterial=new Material(surface){renderQueue=3000};
-            ground=new Mesh();
-            ground.vertices=new[]{new Vector3(-5000,-.1f,-5000),new Vector3(-5000,-.1f,5000),
-                new Vector3(5000,-.1f,-5000),new Vector3(5000,-.1f,5000)};
-            ground.triangles=new[]{0,1,2,2,1,3};
+            BuildGround();
             preview=new Mesh {name="Prévia",indexFormat=UnityEngine.Rendering.IndexFormat.UInt32};
             try
             {
