@@ -104,7 +104,12 @@ namespace Urbanworks.Application
             var a=new PhysicalRoad(road.Id,road.ProfileId,first,Passages(first,road.StartId,node,pool,ref next));
             var b=new PhysicalRoad(nextRoad,road.ProfileId,second,Passages(second,node,road.EndId,pool,ref next));
             var rings=circle==null?null:new Dictionary<long,Roundabout>(Layout.Rings){[node]=circle.Located(point)};
-            var change=CheckedChange(new[]{road},new[]{a,b},next,out error,0,out diagnostic,null,rings);
+            var splits=new Dictionary<long,RoadLineage>
+            {
+                {a.Id,new RoadLineage(a,RoadLineageKind.Split,road.Id,0,station)},
+                {b.Id,new RoadLineage(b,RoadLineageKind.Split,road.Id,station,path.Length)}
+            };
+            var change=CheckedChange(new[]{road},new[]{a,b},next,out error,0,out diagnostic,null,rings,splits);
             if(change==null && error=="Espaço insuficiente entre esquinas")
                 error="Ponto muito próximo de uma junção. Divida mais longe da esquina.";
             return change;
@@ -185,9 +190,8 @@ namespace Urbanworks.Application
             pool.AddRange(InteriorOf(tail));
             pool.Add((node,m));
             var result=new PhysicalRoad(keep.Id,keep.ProfileId,merged,Passages(merged,lead.StartId,tail.EndId,pool,ref next));
-            var change=CheckedChange(new[]{keep},new[]{result},next,out error,0,out diagnostic,new[]{drop});
-            if(change!=null)change.Replaced=new Dictionary<long,long>{{drop.Id,keep.Id}};
-            return change;
+            return CheckedChange(new[]{keep},new[]{result},next,out error,0,out diagnostic,new[]{drop},
+                replaced:new Dictionary<long,long>{{drop.Id,keep.Id}});
         }
 
         // Segue as fusões do histórico aplicado: um ID removido aponta para o sobrevivente.

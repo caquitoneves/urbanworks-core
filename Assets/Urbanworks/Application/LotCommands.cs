@@ -16,17 +16,33 @@ namespace Urbanworks.Application
         public LotBook Lots {get;}=new LotBook();
 
         public LotChange CreateLot(LotPolygon boundary,out LotDiagnostic diagnostic)
+            =>CreateLot(boundary,Array.Empty<LotFrontage>(),out diagnostic);
+
+        public LotChange CreateLot(LotPolygon boundary,IReadOnlyList<LotFrontage> frontages,out LotDiagnostic diagnostic)
         {
             var lot=new Lot(Lots.NextLotId,boundary);
             if(Overlaps(lot.Boundary,null,out diagnostic))return null;
-            return new LotChange(this,LotChangeKind.Create,Array.Empty<Lot>(),new[]{lot},Lots.NextLotId+1);
+            var ordered=new List<LotFrontage>(frontages??throw new ArgumentNullException(nameof(frontages)));
+            ordered.Sort((a,b)=>a.EdgeIndex==b.EdgeIndex?a.Start.CompareTo(b.Start):a.EdgeIndex.CompareTo(b.EdgeIndex));
+            for(int i=0;i<ordered.Count;i++)
+            {
+                var f=ordered[i];
+                if(f.EdgeIndex<0 || f.EdgeIndex>=boundary.Count || !Point.IsFinite(f.Start) || !Point.IsFinite(f.End) ||
+                    f.Start<0 || f.End<=f.Start || f.End>boundary.EdgeLength(f.EdgeIndex) || f.RoadId<=0 ||
+                    i>0 && ordered[i-1].EdgeIndex==f.EdgeIndex && ordered[i-1].End>f.Start)
+                {
+                    diagnostic=new LotDiagnostic(LotRefusal.InvalidFrontage,lot.Id,f.RoadId);
+                    return null;
+                }
+            }
+            return AssessLots(LotChangeKind.Create,Array.Empty<Lot>(),new[]{lot},Lots.NextLotId+1,out diagnostic,ordered);
         }
 
         public LotChange ReshapeLot(long lotId,LotPolygon boundary,out LotDiagnostic diagnostic)
         {
             if(!Lots.TryGet(lotId,out var old)){diagnostic=new LotDiagnostic(LotRefusal.UnknownLot,lotId);return null;}
             if(Overlaps(boundary,new[]{lotId},out diagnostic))return null;
-            return new LotChange(this,LotChangeKind.Reshape,new[]{old},new[]{new Lot(lotId,boundary)},Lots.NextLotId);
+            return AssessLots(LotChangeKind.Reshape,new[]{old},new[]{new Lot(lotId,boundary)},Lots.NextLotId,out diagnostic);
         }
 
         public LotChange MoveLotVertex(long lotId,int vertex,Point to,out LotDiagnostic diagnostic)
@@ -41,14 +57,15 @@ namespace Urbanworks.Application
                 diagnostic=new LotDiagnostic(LotRefusal.InvalidBoundary,lotId,0,fault);
                 return null;
             }
-            return ReshapeLot(lotId,boundary,out diagnostic);
+            if(Overlaps(boundary,new[]{lotId},out diagnostic))return null;
+            return AssessLots(LotChangeKind.Reshape,new[]{old},new[]{new Lot(lotId,boundary)},Lots.NextLotId,
+                out diagnostic,deformed:ring);
         }
 
         public LotChange DeleteLot(long lotId,out LotDiagnostic diagnostic)
         {
             if(!Lots.TryGet(lotId,out var old)){diagnostic=new LotDiagnostic(LotRefusal.UnknownLot,lotId);return null;}
-            diagnostic=default;
-            return new LotChange(this,LotChangeKind.Delete,new[]{old},Array.Empty<Lot>(),Lots.NextLotId);
+            return AssessLots(LotChangeKind.Delete,new[]{old},Array.Empty<Lot>(),Lots.NextLotId,out diagnostic);
         }
 
         // The pieces must tile the lot: each inside it, pairwise without overlap and together covering it.
@@ -73,8 +90,7 @@ namespace Urbanworks.Application
             var added=new Lot[pieces.Count];
             long next=Lots.NextLotId;
             for(int i=0;i<added.Length;i++)added[i]=new Lot(next++,pieces[i]);
-            diagnostic=default;
-            return new LotChange(this,LotChangeKind.Split,new[]{old},added,next);
+            return AssessLots(LotChangeKind.Split,new[]{old},added,next,out diagnostic);
         }
 
         // The merged boundary must match the union of the lots it replaces.
@@ -101,13 +117,14 @@ namespace Urbanworks.Application
                 return null;
             }
             if(Overlaps(merged,lotIds,out diagnostic))return null;
-            return new LotChange(this,LotChangeKind.Merge,removed,new[]{new Lot(Lots.NextLotId,merged)},Lots.NextLotId+1);
+            return AssessLots(LotChangeKind.Merge,removed,new[]{new Lot(Lots.NextLotId,merged)},Lots.NextLotId+1,out diagnostic);
         }
 
         public bool Commit(LotChange change)
         {
             if(change==null || change.Owner!=this || change.Version!=Revision)return false;
             Lots.Apply(change,true);
+            Lots.Apply(change.Assessments,true);
             Revision++;
             history.RemoveRange(cursor,history.Count-cursor);
             history.Add(new Entry(null,change));cursor++;

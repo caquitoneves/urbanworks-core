@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using Urbanworks.Domain;
+
+namespace Urbanworks.Application
+{
+    public sealed partial class Sketchbook
+    {
+        private bool EvaluateLots(Change change, IReadOnlyList<PhysicalRoad> plan, out string error,
+            out SpatialDiagnostic? diagnostic)
+        {
+            error = "";
+            diagnostic = null;
+            if (Lots.Count == 0) return true;
+            var ids = Lots.CandidateLookup.Find(change.Delta);
+            if (ids.Count == 0) return true;
+            var evaluator = new LotRevalidator(new LotNetworkGeometry(plan, change.PreviewLayout), change.Delta);
+            var changes = new List<LotAssessmentChange>(ids.Count);
+            foreach (long id in ids)
+            {
+                Lots.TryGet(id, out var lot);
+                var prior = Lots.Assessment(id);
+                var result = evaluator.Evaluate(lot, prior?.Frontages);
+                if (result.State == LotAssessmentState.Invalid)
+                {
+                    diagnostic = new SpatialDiagnostic(SpatialDiagnosticKind.LotIntrusion,
+                        result.IntrusionLocation.GetValueOrDefault(), area: result.IntrusionArea, lotId: id);
+                    error = $"A via invade o lote {id} em {result.IntrusionArea:0.###} m².";
+                    return false;
+                }
+                changes.Add(new LotAssessmentChange(prior, result));
+            }
+            change.LotAssessments = changes.AsReadOnly();
+            return true;
+        }
+
+        public IReadOnlyList<LotAssessment> RebuildLotAssessments()
+        {
+            var result = new List<LotAssessment>(Lots.Count);
+            if (Lots.Count == 0) return result.AsReadOnly();
+            var evaluator = new LotRevalidator(new LotNetworkGeometry(roads, Layout));
+            foreach (var lot in Lots.All)
+                result.Add(evaluator.Evaluate(lot, Lots.Assessment(lot.Id)?.Frontages));
+            return result.AsReadOnly();
+        }
+
+        private LotChange AssessLots(LotChangeKind kind, Lot[] removed, Lot[] added, long next,
+            out LotDiagnostic diagnostic, IReadOnlyList<LotFrontage> references = null,
+            IReadOnlyList<Point> deformed = null)
+        {
+            var results = new SortedDictionary<long, LotAssessmentChange>();
+            diagnostic = default;
+            foreach (var predecessor in removed)
+                results.Add(predecessor.Id, new LotAssessmentChange(Lots.Assessment(predecessor.Id), null));
+            if (added.Length > 0)
+            {
+                var evaluator = new LotRevalidator(new LotNetworkGeometry(roads, Layout));
+                foreach (var lot in added)
+                {
+                    results.TryGetValue(lot.Id, out var prior);
+                    var inherited = references == null ? RemapFrontages(removed, lot, deformed) : null;
+                    var result = evaluator.Evaluate(lot, inherited, references);
+                    if (result.State == LotAssessmentState.Invalid)
+                    {
+                        diagnostic = new LotDiagnostic(LotRefusal.RoadIntrusion, lot.Id,
+                            area: result.IntrusionArea, location: result.IntrusionLocation);
+                        return null;
+                    }
+                    results[lot.Id] = new LotAssessmentChange(prior?.Before, result);
+                }
+            }
+            return new LotChange(this, kind, removed, added, next, new List<LotAssessmentChange>(results.Values).AsReadOnly());
+        }
+
+        // A canonical edge may get a different index or be subdivided by a lot command.
+        // Preserve the portions still lying on the same boundary; never infer a new support
+        // from a nearby road. A removed or displaced boundary ends the reference in the entry.
+        private IReadOnlyList<AssessedFrontage> RemapFrontages(Lot[] predecessors, Lot successor,
+            IReadOnlyList<Point> deformed)
+        {
+            var output = new List<AssessedFrontage>();
+            var vertices = successor.Boundary.Vertices;
+            foreach (var predecessor in predecessors)
+            {
+                var old = Lots.Assessment(predecessor.Id);
+                var oldVertices = predecessor.Boundary.Vertices;
+                foreach (var frontage in old.Frontages)
+                {
+                    var reference = frontage.Reference;
+                    var origin = oldVertices[reference.EdgeIndex];
+                    var end = oldVertices[(reference.EdgeIndex + 1) % oldVertices.Count];
+                    double oldLength = predecessor.Boundary.EdgeLength(reference.EdgeIndex);
+                    var axis = (end - origin) * (1 / oldLength);
+                    var newStart = deformed == null ? origin : deformed[reference.EdgeIndex];
+                    var newEnd = deformed == null ? end : deformed[(reference.EdgeIndex + 1) % oldVertices.Count];
+                    for (int edge = 0; edge < vertices.Count; edge++)
+                    {
+                        var a = vertices[edge];
+                        var b = vertices[(edge + 1) % vertices.Count];
+                        double length = successor.Boundary.EdgeLength(edge);
+                        double Offset(double station)
+                        {
+                            if (deformed == null) return station - (a - origin).Dot(axis);
+                            double mapped = (station / oldLength) * length;
+                            return a.X == newStart.X && a.Z == newStart.Z ? mapped : length - mapped;
+                        }
+                        if (deformed == null)
+                        {
+                            if (!successor.Boundary.IsEdgeCollinear(edge,origin,end) || (b - a).Dot(axis) <= 0) continue;
+                        }
+                        else if (!(Same(a,newStart) && Same(b,newEnd)) && !(Same(a,newEnd) && Same(b,newStart))) continue;
+                        double x=Offset(reference.Start), y=Offset(reference.End);
+                        double start = Math.Max(0, Math.Min(x,y)), stop = Math.Min(length, Math.Max(x,y));
+                        if (start >= stop) continue;
+                        var spans = new List<FrontageSupport>();
+                        foreach (var span in frontage.Lineage)
+                        {
+                            x=Offset(span.Start);y=Offset(span.End);
+                            double lo = Math.Max(start, Math.Min(x,y)), hi = Math.Min(stop, Math.Max(x,y));
+                            if (lo < hi) spans.Add(new FrontageSupport(lo, hi, span.RoadId, ambiguous: span.Ambiguous));
+                        }
+                        spans.Sort((u,v)=>u.Start.CompareTo(v.Start));
+                        output.Add(new AssessedFrontage(new LotFrontage(edge, start, stop, reference.RoadId),
+                            spans.AsReadOnly(), Array.Empty<FrontageSupport>()));
+                    }
+                }
+            }
+            output.Sort((a, b) =>
+            {
+                int edge = a.Reference.EdgeIndex.CompareTo(b.Reference.EdgeIndex);
+                return edge == 0 ? a.Reference.Start.CompareTo(b.Reference.Start) : edge;
+            });
+            return output.AsReadOnly();
+
+            static bool Same(Point a,Point b)=>a.X==b.X && a.Z==b.Z;
+        }
+    }
+}

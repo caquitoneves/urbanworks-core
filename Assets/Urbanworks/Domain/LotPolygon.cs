@@ -39,6 +39,9 @@ namespace Urbanworks.Domain
 
         // Edge i runs from vertex i to vertex (i + 1) mod n; single length formula of ADR 0008 §5.2.
         public double EdgeLength(int i)=>Length(vertices[i],vertices[(i+1)%vertices.Length]);
+        public bool IsEdgeCollinear(int edge,Point a,Point b)=>
+            ExactPredicates.Orientation(a,b,vertices[edge])==0 &&
+            ExactPredicates.Orientation(a,b,vertices[(edge+1)%vertices.Length])==0;
 
         public static bool TryCreate(IReadOnlyList<Point> input,out LotPolygon lot,out LotPolygonFault fault,out int at)
         {

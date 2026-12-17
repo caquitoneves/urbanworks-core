@@ -136,3 +136,5 @@ SpatialChecks.Run();
 TerrainChecks.Run();
 LotPolygonChecks.Run();
 LotBookChecks.Run();
+NetworkDeltaChecks.Run();
+TerritorialChecks.Run();

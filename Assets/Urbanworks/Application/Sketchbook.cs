@@ -39,17 +39,21 @@ namespace Urbanworks.Application
             // Vias retiradas pela operação, com a posição que ocupavam. A fusão registra
             // aqui o ID removido e, em Replaced, o ID que o substitui.
             internal (PhysicalRoad Road,int Index)[] Removed=Array.Empty<(PhysicalRoad,int)>();
-            public IReadOnlyDictionary<long,long> Replaced {get;internal set;}=new Dictionary<long,long>();
+            public IReadOnlyDictionary<long,long> Replaced {get;}
+            public NetworkDelta Delta {get;internal set;}
+            public IReadOnlyList<LotAssessmentChange> LotAssessments {get;internal set;}=Array.Empty<LotAssessmentChange>();
             // Nós que existiam nas vias alteradas e deixam de existir (Desfazer os restaura).
             public IReadOnlyList<long> RetiredNodes {get;internal set;}=Array.Empty<long>();
             public IReadOnlyList<PhysicalRoad> RemovedRoads {get{var list=new PhysicalRoad[Removed.Length];for(int i=0;i<list.Length;i++)list[i]=Removed[i].Road;return list;}}
             internal Change(Sketchbook owner,PhysicalRoad[] before,PhysicalRoad[] after,long next,
-                List<IReadOnlyList<JunctionLayout.Arm>> junctions,JunctionLayout layout)
+                List<IReadOnlyList<JunctionLayout.Arm>> junctions,JunctionLayout layout, Dictionary<long,long> replaced)
             {
                 OldRings=owner.Layout.Rings;NewRings=layout.Rings;
                 Proposed=layout;Rebuilt=layout.Rebuilt;BuildTicks=layout.BuildTicks;
                 Owner=owner;Version=owner.Revision;Before=before;
                 Junctions=junctions.AsReadOnly();After=Array.AsReadOnly(after);NextNode=next;
+                Replaced=new System.Collections.ObjectModel.ReadOnlyDictionary<long,long>(
+                    replaced??new Dictionary<long,long>());
             }
         }
 
@@ -360,6 +364,7 @@ namespace Urbanworks.Application
         {
             if(change==null || change.Owner!=this || change.Version!=Revision)return false;
             Apply(change,true);
+            Lots.Apply(change.LotAssessments,true);
             history.RemoveRange(cursor,history.Count-cursor);
             history.Add(new Entry(change,null));cursor++;
             nextNode=change.NextNode;
@@ -372,16 +377,24 @@ namespace Urbanworks.Application
         {
             if(!CanUndo)return;
             var entry=history[--cursor];
-            if(entry.Lots!=null){Lots.Apply(entry.Lots,false);if(entry.Network==null)Revision++;}
-            if(entry.Network!=null)Apply(entry.Network,false);
+            if(entry.Lots!=null)
+            {
+                Lots.Apply(entry.Lots,false);Lots.Apply(entry.Lots.Assessments,false);
+                if(entry.Network==null)Revision++;
+            }
+            if(entry.Network!=null){Lots.Apply(entry.Network.LotAssessments,false);Apply(entry.Network,false);}
         }
 
         public void Redo()
         {
             if(!CanRedo)return;
             var entry=history[cursor++];
-            if(entry.Network!=null)Apply(entry.Network,true);
-            if(entry.Lots!=null){Lots.Apply(entry.Lots,true);if(entry.Network==null)Revision++;}
+            if(entry.Network!=null){Apply(entry.Network,true);Lots.Apply(entry.Network.LotAssessments,true);}
+            if(entry.Lots!=null)
+            {
+                Lots.Apply(entry.Lots,true);Lots.Apply(entry.Lots.Assessments,true);
+                if(entry.Network==null)Revision++;
+            }
         }
     }
 }

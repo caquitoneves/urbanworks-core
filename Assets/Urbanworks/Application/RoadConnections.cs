@@ -63,6 +63,7 @@ namespace Urbanworks.Application
             var before=new List<PhysicalRoad>();
             var replacements=new List<PhysicalRoad>();
             var additions=new List<PhysicalRoad>();
+            var splits=new Dictionary<long,RoadLineage>();
             long id=nextRoad;
             foreach(var old in roads)
             {
@@ -127,7 +128,7 @@ namespace Urbanworks.Application
             long firstNew=id;
             if(!Pieces(path,profile,0,incoming,out error))return null;
             replacements.AddRange(additions);
-            return CheckedChange(before.ToArray(),replacements.ToArray(),next,out error,firstNew,out diagnostic);
+            return CheckedChange(before.ToArray(),replacements.ToArray(),next,out error,firstNew,out diagnostic,splits:splits);
 
             bool Pieces(Alignment source,string key,long original,List<Cut> cuts,out string reason)
             {
@@ -143,6 +144,9 @@ namespace Urbanworks.Application
                     var ids=Allocate(piece,first.Node,last.Node,ref next);
                     var road=new PhysicalRoad(reuse?original:id++,key,piece,ids);
                     (reuse?replacements:additions).Add(road);
+                    if(original!=0)
+                        splits.Add(road.Id,new RoadLineage(road,RoadLineageKind.Split,original,
+                            source.DistanceAt(first.T),source.DistanceAt(last.T)));
                 }
                 return true;
             }
@@ -180,7 +184,8 @@ namespace Urbanworks.Application
         }
 
         private Change CheckedChange(PhysicalRoad[] before,PhysicalRoad[] after,long next,out string error,long firstNew,out SpatialDiagnostic? diagnostic,
-            PhysicalRoad[] removed=null,IReadOnlyDictionary<long,Roundabout> rings=null)
+            PhysicalRoad[] removed=null,IReadOnlyDictionary<long,Roundabout> rings=null,
+            Dictionary<long,RoadLineage> splits=null,Dictionary<long,long> replaced=null)
         {
             diagnostic=null;
             var plan=new List<PhysicalRoad>(roads);
@@ -208,7 +213,7 @@ namespace Urbanworks.Application
                 foreach(var arm in arms)
                     if(changed.Contains(arm.Road.Id)){junctions.Add(arms);break;}
             }
-            var change=new Change(this,before,after,next,junctions,layout);
+            var change=new Change(this,before,after,next,junctions,layout,replaced);
             var kept=new HashSet<long>();
             foreach(var road in after)foreach(long id in road.NodeIds)kept.Add(id);
             foreach(long id in layout.Rings.Keys)kept.Add(id);
@@ -229,6 +234,9 @@ namespace Urbanworks.Application
                 change.Removed=new (PhysicalRoad,int)[removed.Length];
                 for(int i=0;i<removed.Length;i++)change.Removed[i]=(removed[i],slots[removed[i].Id]);
             }
+            // Frontage contact and geometric sampling margins. U08.5 adds its applicable setbacks.
+            change.Delta=new NetworkDelta(change,Layout,LotNetworkGeometry.Contact+LotNetworkGeometry.SamplingAllowance,splits);
+            if(!EvaluateLots(change,plan,out error,out diagnostic))return null;
             return change;
         }
     }

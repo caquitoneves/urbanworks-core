@@ -11,7 +11,8 @@ namespace Urbanworks.Domain
         ConnectionConflict,
         ProfileDiscontinuity,
         JunctionSpacing,
-        InvalidJunction
+        InvalidJunction,
+        LotIntrusion
     }
 
     public readonly struct SpatialDiagnostic
@@ -19,11 +20,14 @@ namespace Urbanworks.Domain
         public readonly SpatialDiagnosticKind Kind;
         public readonly long NodeId,FirstRoadId,SecondRoadId;
         public readonly Point Location;
+        public double Area {get;}
+        public long LotId {get;}
         public SpatialDiagnostic(SpatialDiagnosticKind kind,Point location,
-            long nodeId=0,long firstRoadId=0,long secondRoadId=0)
+            long nodeId=0,long firstRoadId=0,long secondRoadId=0,double area=0,long lotId=0)
         {
             Kind=kind;Location=location;NodeId=nodeId;
             FirstRoadId=firstRoadId;SecondRoadId=secondRoadId;
+            Area=area;LotId=lotId;
         }
     }
 

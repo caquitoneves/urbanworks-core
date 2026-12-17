@@ -126,7 +126,8 @@ static class LotBookChecks
         var plain=new Sketchbook();
         var mixed=new Sketchbook();
         var roads=new[]{(P(0,-60),P(0,200)),(P(-100,100),P(150,100)),(P(60,-60),P(60,200)),(P(-100,0),P(150,0))};
-        var lots=new[]{Rect(5,5,50,90),Rect(65,5,140,90),Rect(5,105,50,190),Rect(65,105,140,190)};
+        // Keep the interleaving fixture clear of the 12 m rights of way and their corners.
+        var lots=new[]{Rect(15,15,45,85),Rect(75,15,140,85),Rect(15,115,45,190),Rect(75,115,140,190)};
         void Same(string step)
         {
             Check(plain.Save().SequenceEqual(mixed.Save()),"UWR bytes "+step);
@@ -158,7 +159,7 @@ static class LotBookChecks
         // Reopening the network ignores lots (persistence is U08.6) and gives the same bytes.
         Check(Sketchbook.Open(mixed.Save()).Save().SequenceEqual(plain.Save()),"reopened network identical");
         // A pending network proposal becomes stale after a lot command, like after any other edit.
-        Check(Alignment.TryCreate(P(-100,50),P(25,50),P(150,50),12,out var path,out _),"path");
+        Check(Alignment.TryCreate(P(-100,250),P(25,250),P(150,250),12,out var path,out _),"path");
         var pending=mixed.Propose("local-mao-dupla",path,out _);
         Check(pending!=null,"pending network proposal");
         Check(mixed.Commit(mixed.CreateLot(Rect(200,200,220,220),out _)),"lot in between");

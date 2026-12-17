@@ -34,6 +34,11 @@ namespace Urbanworks.Domain
         private readonly Dictionary<(long,bool),Arm> ends=new Dictionary<(long,bool),Arm>();
         public IEnumerable<IReadOnlyList<Arm>> Groups=>groups.Values;
         public double Trim(long road,bool start)=>ends[(road,start)].Trim;
+        public bool HasOuterSidewalk(long road,bool left)
+        {
+            var bands=ends[(road,true)].Bands;
+            return bands[left?0:bands.Length-1].kind=="Sidewalk";
+        }
 
         public static (Point left,Point right,double distance) Section(Alignment path,double distance)
         {
@@ -63,6 +68,8 @@ namespace Urbanworks.Domain
         private readonly Dictionary<long,JunctionPatch> isolated=new Dictionary<long,JunctionPatch>();
         public IReadOnlyDictionary<long,JunctionPatch> Isolated=>isolated;
         public JunctionPatch RingPatch(long id)=>isolated.TryGetValue(id,out var patch)?patch:groups[id][0].Patch;
+        public JunctionPatch PatchAt(long id)=>isolated.TryGetValue(id,out var patch)?patch:
+            groups.TryGetValue(id,out var arms)?arms[0].Patch:null;
 
         public Roundabout CircleAt(long node)=>Rings.TryGetValue(node,out var ring)?ring:null;
         public int Rebuilt {get;private set;}

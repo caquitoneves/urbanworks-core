@@ -72,13 +72,59 @@ namespace Urbanworks.Domain
         public static bool OverlapExceeds(PlanarRegion a,PlanarRegion b,double limit)=>Exceeds(Intersection(a,b).Area,limit);
         public static bool Exceeds(double measured,double limit)=>measured>limit;
 
+        // Intersect with the union of road strips and junction faces. Orient every
+        // cell positively so overlapping cells represent one area in NonZero fill.
+        public static PlanarRegion IntersectSurfaces(LotPolygon lot,IEnumerable<IReadOnlyList<Point>> cells)
+        {
+            var paths=new PathsD();
+            foreach(var cell in cells)
+            {
+                double area=0;
+                var origin=cell[0];
+                for(int i=1;i+1<cell.Count;i++)
+                    area+=(cell[i]-origin).Left.Dot(cell[i+1]-origin);
+                if(area==0)continue;
+                var path=new PathD(cell.Count);
+                foreach(var point in cell)path.Add(new PointD(point.X,point.Z));
+                if(area<0)path.Reverse();
+                paths.Add(path);
+            }
+            return Run(ClipType.Intersection,Paths(PlanarRegion.Of(lot)),paths);
+        }
+
+        // For a boolean result on the 0.1 mm grid, compute the area before converting
+        // back to double. This makes threshold equality independent of map translation.
+        public static double QuantizedArea(PlanarRegion region)
+        {
+            const double scale=10000;
+            decimal twice=0;
+            foreach(var ring in region.Rings())
+            {
+                decimal ox=(decimal)Math.Round(ring[0].X*scale),oz=(decimal)Math.Round(ring[0].Z*scale);
+                for(int i=1;i+1<ring.Length;i++)
+                {
+                    decimal ax=(decimal)Math.Round(ring[i].X*scale)-ox;
+                    decimal az=(decimal)Math.Round(ring[i].Z*scale)-oz;
+                    decimal bx=(decimal)Math.Round(ring[i+1].X*scale)-ox;
+                    decimal bz=(decimal)Math.Round(ring[i+1].Z*scale)-oz;
+                    twice+=ax*bz-az*bx;
+                }
+            }
+            return (double)(twice/200000000m);
+        }
+
         private static PlanarRegion Run(ClipType operation,PlanarRegion a,PlanarRegion b)
         {
             if(a==null)throw new ArgumentNullException(nameof(a));
             if(b==null)throw new ArgumentNullException(nameof(b));
+            return Run(operation,Paths(a),Paths(b));
+        }
+
+        private static PlanarRegion Run(ClipType operation,PathsD subject,PathsD clip)
+        {
             var clipper=new ClipperD(Precision);
-            clipper.AddSubject(Paths(a));
-            clipper.AddClip(Paths(b));
+            clipper.AddSubject(subject);
+            clipper.AddClip(clip);
             var tree=new PolyTreeD();
             clipper.Execute(operation,FillRule.NonZero,tree);
             var parts=new List<PlanarRegion.Part>();

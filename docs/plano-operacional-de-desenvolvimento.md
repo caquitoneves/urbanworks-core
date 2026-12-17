@@ -664,6 +664,8 @@ A implementação combina arco adaptativo com o corte topológico da fase no men
 | U10 · Mobilidade | Medir demanda agregada, oferta, filas, transferências e demanda não atendida. Modelos e calibração seguem abertos. |
 | U11 · Integração | Relacionar acessibilidade, atividade econômica e efeitos sociais respeitando a autoridade dos 13 sistemas e o mínimo jogável do EA. |
 
+**U08.4 · Contrato rua → lote.** O veto de invasão cobre também os comandos de lote que introduzem ou alteram contornos: criar, remodelar, mover vértice, dividir e unir. A mesma regra geométrica vale nos dois sentidos. Estimativa de trabalho revisada para **43–62 h**, incluindo **8–12 h** para integrar o veto aos comandos de lote, tratar a entrada no contrato e testar as fronteiras e o histórico. É uma estimativa de planejamento. A prioridade continua sendo a linhagem de divisão. [Checkpoint de decisões](propostas/c2-fundacao-territorial/nota-decisoes-u08-4.md)
+
 A numeração U organiza dependências locais. As fases oficiais, os portões de aceite e o recorte de lançamento permanecem no [roadmap](roadmap-de-desenvolvimento.md). O terreno, as parcelas e os contratos de acesso precisam ser considerados já no projeto do eixo. Uma entrega parcial não antecipa o aceite de uma fase.
 
 ## 3. Evidência por incremento
