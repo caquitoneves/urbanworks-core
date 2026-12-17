@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Urbanworks.Application;
@@ -9,10 +8,9 @@ namespace Urbanworks.Client
 {
     public sealed partial class SketchView
     {
-        private enum LotOperation { None, Row, Split, Merge, Paint }
+        private enum LotOperation { None, Row }
         private LotOperation lotOperation;
         private Point? lotOperationStart;
-        private readonly List<long> lotMergeSelection=new List<long>();
         private LotType activeLotType=LotType.SingleFamily;
         private LotUse lotCatalogFilter;
         private bool lotCatalogOpen,lotDefinitionOpen;
@@ -46,12 +44,6 @@ namespace Urbanworks.Client
             LotGlyph(bar,null,"Rectangle",()=>StartLotDrawing(true),()=>drawingLot && lotRectangle,
                 ()=>!LotBusy,"Rectangle · Esc to cancel");
             LotGlyph(bar,null,"Row along road",()=>SetLotOperation(LotOperation.Row),()=>lotOperation==LotOperation.Row);
-            LotGlyph(bar,null,"Split",()=>SetLotOperation(LotOperation.Split),()=>lotOperation==LotOperation.Split,()=>selectedLot!=0);
-            LotGlyph(bar,null,"Merge",()=>{
-                if(lotOperation==LotOperation.Merge && lotMergeSelection.Count>=2)
-                    SetLotProposal(book.PreviewLotMerge(lotMergeSelection,out lotDiagnostic));
-                else SetLotOperation(LotOperation.Merge);
-            },()=>lotOperation==LotOperation.Merge);
             LotGlyph(bar,"remove","Delete",()=>{
                 var id=selectedLot;
                 ClearLotDraft();
@@ -60,7 +52,6 @@ namespace Urbanworks.Client
             LotGlyph(bar,"snap","Snap to road edge",()=>magnet=!magnet,()=>magnet);
             LotGlyph(bar,null,"Show setbacks",()=>showLotSetbacks=!showLotSetbacks,()=>showLotSetbacks);
             LotGlyph(bar,"curve","Follow road",()=>followLotRoad=!followLotRoad,()=>followLotRoad);
-            LotGlyph(bar,null,"Paint",()=>SetLotOperation(LotOperation.Paint),()=>lotOperation==LotOperation.Paint);
             LotGlyph(bar,"operations","Define lot",OpenLotDefinition,available:()=>selectedLot!=0 && !LotBusy);
             lotOperationHint=Text(lotTools,"");
             lotRowFields=new VisualElement();
@@ -152,29 +143,11 @@ namespace Urbanworks.Client
                     Trace(9,4,4,4,4,9); Trace(15,4,20,4,20,9);
                     Trace(20,15,20,20,15,20); Trace(9,20,4,20,4,15);
                     break;
-                case "Paint":
-                    Trace(7,4,18,4,18,12,7,12,7,4); Trace(7,8,18,8);
-                    Trace(10,12,10,19,12,21,15,21,16,19,16,12);
-                    break;
-                case "Split":
-                    Trace(8,15,19,4); Trace(16,15,5,4);
-                    Loop(6,18); Loop(18,18);
-                    break;
-                case "Merge":
-                    Trace(3,7,9,7,9,17,3,17,3,7); Trace(15,7,21,7,21,17,15,17,15,7);
-                    Trace(8,12,13,12,11,10); Trace(13,12,11,14);
-                    break;
                 case "Row along road":
                     Trace(3,18,21,18); Trace(4,15,4,9,8,9,8,15);
                     Trace(10,15,10,9,14,9,14,15); Trace(17,14,17,4,20,7);
                     Trace(17,4,14,7);
                     break;
-            }
-            void Loop(float x,float y)
-            {
-                ink.BeginPath();
-                ink.Arc(new Vector2(x,y),2.6f,Angle.Degrees(0),Angle.Degrees(360));
-                ink.Stroke();
             }
             void Trace(params float[] points)
             {
@@ -217,9 +190,6 @@ namespace Urbanworks.Client
             string hint=reviewingLot?"":lotOperation switch
             {
                 LotOperation.Row => "Click the sidewalk where the row should start.",
-                LotOperation.Split => "Drag a cut across the selected lot.",
-                LotOperation.Merge => "Select adjoining lots, then click Merge again.",
-                LotOperation.Paint => "Click a lot or drag a rectangle. Review before applying.",
                 _ => ""
             };
             lotOperationHint.text=hint;
@@ -517,7 +487,6 @@ namespace Urbanworks.Client
             ClearLotDraft();
             lotCatalogOpen=false;
             lotOperation=operation;
-            if(operation==LotOperation.Merge && selectedLot!=0)lotMergeSelection.Add(selectedLot);
         }
 
         private void SetLotProposal(LotChange change)
@@ -535,36 +504,10 @@ namespace Urbanworks.Client
                 return;
             }
             if(ev.type!=EventType.MouseUp || !lotOperationStart.HasValue)return;
-            var start=lotOperationStart.Value;
             lotOperationStart=null;
             if(blocked)return;
-            var end=Project(pixel);
-            var target=book.PickLot(end)?.Id ?? 0;
-            switch(lotOperation)
-            {
-                case LotOperation.Row:
-                    var edge=LotPointer(pixel,out long road,out _);
-                    SetLotProposal(book.PreviewLotRow(road,edge,lotRowFrontage.value,lotRowDepth.value,lotRowCount.value,out lotDiagnostic));
-                    break;
-                case LotOperation.Split:
-                    SetLotProposal(book.PreviewLotCut(selectedLot,start,end,out lotDiagnostic));
-                    break;
-                case LotOperation.Merge:
-                    if(target!=0 && !lotMergeSelection.Remove(target))lotMergeSelection.Add(target);
-                    lotOperationHint.text="Lots selected: "+lotMergeSelection.Count;
-                    break;
-                case LotOperation.Paint:
-                    LotPolygon mask=null;
-                    if((start-end).Length>.10 && !LotPolygon.TryCreate(LotRectangle(start,end),out mask,out var fault,out _))
-                    {
-                        lotDiagnostic=new LotDiagnostic(LotRefusal.InvalidBoundary,fault:fault);
-                        SetLotProposal(null);
-                        break;
-                    }
-                    if(LotDefinition.TryCreate(activeLotType,LotLifecycle.PreConstruction,12,.40,LotParking.Side,out var definition))
-                        SetLotProposal(book.PreviewPaintLots(definition,mask,target,out lotDiagnostic));
-                    break;
-            }
+            var edge=LotPointer(pixel,out long road,out _);
+            SetLotProposal(book.PreviewLotRow(road,edge,lotRowFrontage.value,lotRowDepth.value,lotRowCount.value,out lotDiagnostic));
         }
     }
 }

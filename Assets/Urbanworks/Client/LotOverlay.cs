@@ -122,7 +122,7 @@ namespace Urbanworks.Client
             foreach (var lot in book.Lots.All)
             {
                 bool selectedNow=lotMode && lot.Id==selectedLot;
-                bool highlighted=selectedNow || lotMode && (lot.Id==hoverLot || lotMergeSelection.Contains(lot.Id));
+                bool highlighted=selectedNow || lotMode && lot.Id==hoverLot;
                 DrawLotRing(lot.Boundary.Vertices,selectedNow?LotNeon:highlighted?Cyan:new Color(.41f,.86f,.91f,.42f),
                     highlighted?2.6f:1.15f);
                 if (!lotMode)continue;
@@ -191,12 +191,6 @@ namespace Urbanworks.Client
                         }
                     }
                 }
-            }
-            else if(lotOperationStart is Point start)
-            {
-                var end=Project(WorldCursor());
-                if(lotOperation==LotOperation.Paint)DrawLotRing(LotRectangle(start,end),Cyan,2,true);
-                if(lotOperation==LotOperation.Split)SoftRoadStroke(ScreenPoint(start),ScreenPoint(end),.85f,4);
             }
             else if (vertexDraft!=null)
                 DrawLotRing(vertexDraft,reviewingLot || draftFault!=LotPolygonFault.None?Coral:Cyan,2,true);

@@ -69,7 +69,6 @@ namespace Urbanworks.Client
             lotCurvePreview=null;
             lotOperationStart=null;
             lotOperation=LotOperation.None;
-            lotMergeSelection.Clear();
             lotDefinitionOpen=false;
             lotShowBuilding=false;
             lotDefinitionProposal=null;

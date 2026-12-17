@@ -218,7 +218,7 @@ namespace Urbanworks.Client.Tests
         }
 
         [UnityTest]
-        public IEnumerator M11_CompleteLotConfigurationAndPainting()
+        public IEnumerator M11_CompleteLotConfigurationAndCorePainting()
         {
             var city=NewCity();
             var road=AddRoad(city,new Point(-80,0),new Point(100,0));
@@ -252,17 +252,15 @@ namespace Urbanworks.Client.Tests
             yield return CaptureAtBothZooms("M11-locked-lot");
             yield return Click("Close");
 
-            yield return Click("Paint");
             var saved=Book.SaveTerritory();
-            World(EventType.MouseDown,new Point(-32,5));
-            World(EventType.MouseUp,new Point(-10,40));
+            Assert.That(LotDefinition.TryCreate(LotType.SingleFamily,LotLifecycle.PreConstruction,12,.40,LotParking.Side,out var definition));
+            var paint=Book.PreviewPaintLots(definition,Rectangle(-32,5,-10,40),0,out var paintDiagnostic);
+            Assert.That(paint,Is.Not.Null,paintDiagnostic.Refusal.ToString());
             Assert.That(Book.SaveTerritory(),Is.EqualTo(saved));
-            Assert.That(Get<LotChange>("lotProposal").Added.Count,Is.EqualTo(3));
-            yield return CaptureAtBothZooms("M11-paint-preview");
-            yield return Click("Confirm");
+            Assert.That(paint.Added.Count,Is.EqualTo(3));
+            Assert.That(Book.Commit(paint),Is.True);
             Assert.That(Book.Lots.Count,Is.EqualTo(4));
             WriteLotFixture("lote-pintado",Book);
-            yield return CaptureAtBothZooms("M11-paint-confirmed");
             var painted=Book.SaveTerritory();
             Assert.That(Book.CanUndo,Is.True);
             Book.Undo();
@@ -300,8 +298,8 @@ namespace Urbanworks.Client.Tests
             Assert.That(hud.Q("lot-status").resolvedStyle.display,Is.EqualTo(DisplayStyle.None));
             var toolbar=hud.Q("lot-tools").ElementAt(0);
             Assert.That(toolbar.Children().Select(button=>button.name),Is.EqualTo(new[]{
-                "+","","","","Draw lot","Rectangle","Row along road","Split","Merge","Delete",
-                "Snap to road edge","Show setbacks","Follow road","Paint","Define lot"}));
+                "+","","","","Draw lot","Rectangle","Row along road","Delete",
+                "Snap to road edge","Show setbacks","Follow road","Define lot"}));
             Assert.That(toolbar.Query<Label>().ToList(),Has.All.Matches<Label>(label=>string.IsNullOrEmpty(label.text)));
             yield return Capture("Lot-v5-glyph-toolbar");
             yield return Click("Draw lot");
@@ -463,18 +461,14 @@ namespace Urbanworks.Client.Tests
             Assert.That(Get<IList>("lotAnchors").Count,Is.Zero);
             yield return Capture("Lot-intelligence-risk2-no-eligible-sidewalk");
 
-            yield return Click("Split");
-            World(EventType.MouseDown,new Point(-15.8,5));
-            World(EventType.MouseUp,new Point(-15.8,31));
-            var split=Get<LotChange>("lotProposal");
+            var split=Book.PreviewLotCut(1,new Point(-15.8,5),new Point(-15.8,31),out _);
             Assert.That(split,Is.Not.Null);
             var shortFront=split.Assessments.Select(delta=>delta.After).Single(
                 assessment=>assessment?.State==LotAssessmentState.NoValidFrontage);
             Assert.That(shortFront.ConfirmedFrontageLength,Is.EqualTo(4.2).Within(.001));
             Assert.That((string)Call("DescribeShortFrontage",shortFront),
                 Is.EqualTo("Frontage too short · 4.2 m of 5.0 m required"));
-            yield return Capture("Lot-intelligence-risk3-short-frontage");
-            yield return Click("Confirm");
+            Assert.That(Book.Commit(split),Is.True);
             Assert.That(Book.Lots.Count,Is.EqualTo(2));
             Assert.That(Book.Lots.Assessment(shortFront.LotId).State,Is.EqualTo(LotAssessmentState.NoValidFrontage));
             var bytes=Book.SaveTerritory();
