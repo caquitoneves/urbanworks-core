@@ -11,7 +11,12 @@ namespace Urbanworks.Client
         private static readonly Color RoadDisc = new Color32(34,211,238,255);
         private static readonly Color FrontageDisc = new Color32(255,138,61,255);
         private static readonly Color MarkerWhite = new Color32(244,247,245,255);
-        private Texture2D solidDisc, conflictDisc, discWall, discLight, discRim, snapRim;
+        private const int DiscSegments=48;
+        private static readonly Vector2[] DiscCircle=CreateDiscCircle();
+        private readonly Vector2[] discBase=new Vector2[DiscSegments],discTop=new Vector2[DiscSegments],
+            discSnap=new Vector2[DiscSegments];
+        private readonly List<Point> anchoredFrontagePoints=new List<Point>(4);
+        private Material surveyDiscMaterial;
 
         private void DrawSurveyDiscs()
         {
@@ -22,6 +27,7 @@ namespace Urbanworks.Client
                     DrawSurveyDisc(entry.point,RoadDisc,entry.state,snap:entry.state==LotAnchorState.Hover);
                 return;
             }
+            DrawLockedFrontageDiscs();
             if(!lotGhostVisible && (!magnet || lotAnchors.Count==0))return;
             Point? selectedPoint=null;
             if(selectedLotVertex>=0 && book.Lots.TryGet(selectedLot,out var lot) &&
@@ -29,6 +35,7 @@ namespace Urbanworks.Client
                 selectedPoint=lot.Boundary.Vertices[selectedLotVertex];
             foreach(var entry in lotAnchors)
             {
+                if(HasLockedFrontageDisc(entry.point))continue;
                 var state=reviewingLot && lotDiagnostic.Refusal!=LotRefusal.None?
                     LotAnchorState.Occupied:entry.state;
                 bool snap=lotGhostVisible && lotCursorSnapped && SameMarkerPoint(entry.point,lotCursor);
@@ -37,6 +44,7 @@ namespace Urbanworks.Client
             }
             if(lotGhostVisible && !HasHighlightedLotAnchor)
             {
+                if(HasLockedFrontageDisc(lotCursor))return;
                 foreach(var entry in lotAnchors)
                     if(SameMarkerPoint(entry.point,lotCursor))return;
                 DrawSurveyDisc(lotCursor,lotCursorSnapped?FrontageDisc:RoadDisc,LotAnchorState.Hover,
@@ -45,6 +53,40 @@ namespace Urbanworks.Client
         }
 
         private static bool SameMarkerPoint(Point a,Point b) => (a-b).Length<.001;
+
+        private void DrawLockedFrontageDiscs()
+        {
+            anchoredFrontagePoints.Clear();
+            if(!book.Lots.TryGet(selectedLot,out var lot) || !lot.Definition.IsLocked ||
+                book.Lots.Assessment(selectedLot) is not LotAssessment assessment)return;
+            var vertices=lot.Boundary.Vertices;
+            foreach(var frontage in assessment.Frontages)
+            {
+                int edge=frontage.Reference.EdgeIndex;
+                var start=vertices[edge];
+                var direction=(vertices[(edge+1)%vertices.Count]-start)*(1/lot.Boundary.EdgeLength(edge));
+                foreach(var support in frontage.Supports)
+                {
+                    if(!support.HasContact || support.Ambiguous)continue;
+                    DrawEnd(start+direction*support.Start);
+                    DrawEnd(start+direction*support.End);
+                }
+            }
+
+            void DrawEnd(Point point)
+            {
+                if(HasLockedFrontageDisc(point))return;
+                anchoredFrontagePoints.Add(point);
+                DrawSurveyDisc(point,FrontageDisc,LotAnchorState.Anchored);
+            }
+        }
+
+        private bool HasLockedFrontageDisc(Point point)
+        {
+            foreach(var existing in anchoredFrontagePoints)
+                if(SameMarkerPoint(existing,point))return true;
+            return false;
+        }
 
         private bool HasSurveyFrontageDisc(Point point)
         {
@@ -58,85 +100,167 @@ namespace Urbanworks.Client
             bool selected=false,bool snap=false)
         {
             if(Event.current.type!=EventType.Repaint)return;
-            var projected=view.WorldToScreenPoint(new Vector3((float)point.X,GroundAt(point),(float)point.Z));
-            if(projected.z<=0)return;
-            if(!solidDisc)CreateSurveyTextures();
+            var position=new Vector3((float)point.X,GroundAt(point),(float)point.Z);
+            var ground=view.WorldToScreenPoint(position);
+            if(ground.z<=view.nearClipPlane)return;
             bool conflict=state==LotAnchorState.Occupied;
             bool unavailable=state==LotAnchorState.Short;
             bool active=state==LotAnchorState.Hover;
-            bool emphasized=active || snap || selected;
+            snap &= !conflict && !unavailable;
+            selected &= !conflict && !unavailable;
             if(conflict)color=new Color32(229,72,77,255);
             if(unavailable)color=new Color32(110,118,129,255);
             float scale=Screen.height/1080f;
             float diameter=30f*scale*(snap?1.12f:active?1.08f:1f);
-            float thickness=3.5f*scale;
-            float height=diameter*Mathf.Clamp01(Mathf.Sin(pitch*Mathf.Deg2Rad));
-            height=Mathf.Max(height,diameter*.42f);
-            var top=new Rect(projected.x-diameter*.5f,Screen.height-projected.y-height*.5f-thickness,
-                diameter,height);
-            var old=GUI.color;
-            float opacity=state==LotAnchorState.Anchored && !selected && !snap ? .40f : 1f;
-            Stamp(discWall,new Rect(top.x,top.y+thickness,top.width,top.height),
-                Color.Lerp(color,new Color(.03f,.09f,.10f),.54f),.66f);
-            Stamp(conflict?conflictDisc:solidDisc,top,color,emphasized?.40f:.35f);
-            if(!conflict && !unavailable)
-                Stamp(discLight,top,selected?MarkerWhite:Color.Lerp(color,MarkerWhite,.4f),
-                    selected?.43f:emphasized?.26f:.17f);
-            Stamp(discRim,top,Color.Lerp(color,MarkerWhite,emphasized?.25f:.09f),emphasized?.96f:.76f);
-            if(snap && !conflict && !unavailable)
+            float halfView=view.orthographic?view.orthographicSize:
+                ground.z*Mathf.Tan(view.fieldOfView*.5f*Mathf.Deg2Rad);
+            float pixelsPerMetre=view.pixelHeight/(2*halfView);
+            // The cap bounds the marker footprint at the far edge of the camera range.
+            float radius=Mathf.Min(diameter/(2*pixelsPerMetre),96f);
+            float verticalPixelsPerMetre=pixelsPerMetre*Mathf.Abs(view.transform.up.y);
+            float thickness=Mathf.Min(3.5f*scale/Mathf.Max(verticalPixelsPerMetre,.001f),radius*.55f);
+            if(view.orthographic && verticalPixelsPerMetre<.01f)thickness=0;
+            var roof=position+Vector3.up*thickness;
+            var center=ProjectDiscPoint(roof);
+            for(int i=0;i<DiscSegments;i++)
             {
-                var ring=new Rect(top.center.x-top.width*.8f,top.center.y-top.height*.8f,
-                    top.width*1.6f,top.height*1.6f);
-                Stamp(snapRim,ring,MarkerWhite,.85f);
+                var unit=DiscCircle[i];
+                var offset=new Vector3(unit.x,0,unit.y)*radius;
+                discBase[i]=ProjectDiscPoint(position+offset);
+                discTop[i]=ProjectDiscPoint(roof+offset);
+                if(snap)discSnap[i]=ProjectDiscPoint(roof+offset*1.6f);
             }
-            GUI.color=old;
 
-            void Stamp(Texture2D texture,Rect rect,Color tint,float alpha)
+            if(!surveyDiscMaterial)
             {
-                tint.a=alpha*opacity;
-                GUI.color=tint;
-                GUI.DrawTexture(rect,texture);
-            }
-        }
-
-        private void CreateSurveyTextures()
-        {
-            solidDisc=SurveyTexture("Survey disc face",(x,y,r)=>new Color(1,1,1,Coverage(r)));
-            conflictDisc=SurveyTexture("Survey disc incised X",(x,y,r)=>
-            {
-                float slash=Mathf.Abs(Mathf.Abs(x)-Mathf.Abs(y));
-                float inset=(1-Mathf.InverseLerp(.06f,.16f,slash))*(1-Mathf.InverseLerp(.68f,.76f,r));
-                float shade=1-.80f*inset;
-                return new Color(shade,shade,shade,Coverage(r));
-            });
-            discWall=SurveyTexture("Survey disc wall",(x,y,r)=>new Color(1,1,1,Coverage(r)*Mathf.Clamp01(y*3+.3f)));
-            discLight=SurveyTexture("Survey disc inner light",(x,y,r)=>new Color(1,1,1,Mathf.Exp(-3.8f*r*r)*Coverage(r)));
-            discRim=SurveyTexture("Survey disc semantic rim",(x,y,r)=>new Color(1,1,1,
-                Coverage(r)*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.82f,.93f,r))));
-            snapRim=SurveyTexture("Survey concentric snap",(x,y,r)=>new Color(1,1,1,
-                Coverage(r)*Mathf.InverseLerp(.92f,.97f,r)));
-
-            static float Coverage(float radius) => 1-Mathf.InverseLerp(.95f,1f,radius);
-        }
-
-        private static Texture2D SurveyTexture(string name,System.Func<float,float,float,Color> shade)
-        {
-            const int size=128;
-            var texture=new Texture2D(size,size,TextureFormat.RGBA32,false)
-            {
-                name=name,wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear
-            };
-            var pixels=new Color32[size*size];
-            for(int j=0;j<size;j++)
-                for(int i=0;i<size;i++)
+                surveyDiscMaterial=new Material(Shader.Find("Hidden/Internal-Colored"))
                 {
-                    float x=(2*i+1f)/size-1,y=(2*j+1f)/size-1;
-                    pixels[j*size+i]=shade(x,y,Mathf.Sqrt(x*x+y*y));
+                    hideFlags=HideFlags.HideAndDontSave
+                };
+                surveyDiscMaterial.SetInt("_SrcBlend",(int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                surveyDiscMaterial.SetInt("_DstBlend",(int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                surveyDiscMaterial.SetInt("_Cull",(int)UnityEngine.Rendering.CullMode.Off);
+                surveyDiscMaterial.SetInt("_ZWrite",0);
+                surveyDiscMaterial.SetInt("_ZTest",(int)UnityEngine.Rendering.CompareFunction.Always);
+            }
+            if(!surveyDiscMaterial.SetPass(0))return;
+            float opacity=state==LotAnchorState.Anchored?.40f:1f;
+            var rim=Tint(color,unavailable?.67f:.94f);
+            var edge=Tint(color,.35f);
+            var core=Tint(Color.Lerp(color,MarkerWhite,selected?.60f:active?.17f:unavailable?0f:.09f),
+                selected?.55f:active?.40f:.36f);
+            var wall=Tint(Color.Lerp(color,new Color(.025f,.055f,.07f),.64f),.79f);
+            var lip=Tint(Color.Lerp(color,new Color(.07f,.10f,.12f),.45f),.72f);
+            var white=Tint(MarkerWhite,.85f);
+            float rimWidth=(selected?2f:active?1.55f:1.3f)*scale;
+            GL.PushMatrix();
+            GL.LoadPixelMatrix(0,Screen.width,Screen.height,0);
+            GL.Begin(GL.TRIANGLES);
+            for(int i=0;i<DiscSegments;i++)
+            {
+                int j=(i+1)%DiscSegments;
+                var near=(discTop[i]+discTop[j])*.5f-center;
+                var drop=(discBase[i]+discBase[j]-discTop[i]-discTop[j])*.5f;
+                if(Vector2.Dot(near,drop)>0)
+                {
+                    Vertex(discTop[i],lip);Vertex(discTop[j],lip);Vertex(discBase[j],wall);
+                    Vertex(discTop[i],lip);Vertex(discBase[j],wall);Vertex(discBase[i],wall);
                 }
-            texture.SetPixels32(pixels);
-            texture.Apply(false,true);
-            return texture;
+            }
+            for(int i=0;i<DiscSegments;i++)
+            {
+                int j=(i+1)%DiscSegments;
+                Vertex(center,conflict?edge:core);Vertex(discTop[i],edge);Vertex(discTop[j],edge);
+            }
+            if(conflict)
+            {
+                var inset=Tint(new Color(.17f,.045f,.06f),.58f);
+                var right=view.transform.right;
+                var across=Vector3.Cross(right,Vector3.up);
+                Cut((right+across).normalized,inset);
+                Cut((right-across).normalized,inset);
+            }
+            for(int i=0;i<DiscSegments;i++)
+            {
+                StrokeRing(discTop,i,rimWidth,rim);
+                if(snap)StrokeRing(discSnap,i,1.2f*scale,white);
+            }
+            GL.End();
+            GL.PopMatrix();
+
+            Color Tint(Color rgb,float alpha)
+            {
+                rgb.a=alpha*opacity;
+                return rgb;
+            }
+
+            void Cut(Vector3 direction,Color tint)
+            {
+                var end=direction*(radius*.60f);
+                var halfWidth=Vector3.Cross(direction,Vector3.up)*(scale/pixelsPerMetre);
+                Quad(ProjectDiscPoint(roof-end+halfWidth),ProjectDiscPoint(roof+end+halfWidth),
+                    ProjectDiscPoint(roof+end-halfWidth),ProjectDiscPoint(roof-end-halfWidth),tint);
+            }
         }
+
+        private Vector2 ProjectDiscPoint(Vector3 point)
+        {
+            var pixel=view.WorldToScreenPoint(point);
+            return new Vector2(pixel.x,Screen.height-pixel.y);
+        }
+
+        private static void StrokeRing(Vector2[] ring,int i,float width,Color tint)
+        {
+            int j=(i+1)%DiscSegments;
+            var n0=Normal(i);
+            var n1=Normal(j);
+            var clear=new Color(tint.r,tint.g,tint.b,0);
+            float solid=Mathf.Max(.10f,width*.5f-.28f);
+            const float feather=.56f;
+            Quad(ring[i]+n0*solid,ring[j]+n1*solid,ring[j]-n1*solid,ring[i]-n0*solid,tint);
+            Feather(n0,n1);
+            Feather(-n0,-n1);
+
+            void Feather(Vector2 first,Vector2 last)
+            {
+                var a=ring[i]+first*solid;
+                var b=ring[j]+last*solid;
+                var c=b+last*feather;
+                var d=a+first*feather;
+                Vertex(a,tint);Vertex(b,tint);Vertex(c,clear);
+                Vertex(a,tint);Vertex(c,clear);Vertex(d,clear);
+            }
+
+            Vector2 Normal(int vertex)
+            {
+                var tangent=ring[(vertex+1)%DiscSegments]-ring[(vertex+DiscSegments-1)%DiscSegments];
+                return Vector2.Perpendicular(tangent).normalized;
+            }
+        }
+
+        private static void Quad(Vector2 a,Vector2 b,Vector2 c,Vector2 d,Color tint)
+        {
+            Vertex(a,tint);Vertex(b,tint);Vertex(c,tint);
+            Vertex(a,tint);Vertex(c,tint);Vertex(d,tint);
+        }
+
+        private static void Vertex(Vector2 p,Color tint)
+        {
+            GL.Color(tint);
+            GL.Vertex3(p.x,p.y,0);
+        }
+
+        private static Vector2[] CreateDiscCircle()
+        {
+            var circle=new Vector2[DiscSegments];
+            for(int i=0;i<circle.Length;i++)
+            {
+                float angle=i*(2*Mathf.PI/DiscSegments);
+                circle[i]=new Vector2(Mathf.Cos(angle),Mathf.Sin(angle));
+            }
+            return circle;
+        }
+
 
         private void PaintLotZoneCube(Painter2D painter,Lot lot,PlanarRegion slabs,float slabHeight)
         {
@@ -169,15 +293,19 @@ namespace Urbanworks.Client
             var bottom=worldCenter+new Vector2(0,half);
             var southwest=worldCenter+new Vector2(-half,half*.54f);
             var southeast=worldCenter+new Vector2(half,half*.54f);
-            var fill=color;
-            fill.a=selected?.16f:hovered?.14f:.12f;
-            var edge=selected?Color.Lerp(color,MarkerWhite,.58f):color;
+            var lightFace=Color.Lerp(color,MarkerWhite,.20f);
+            lightFace.a=.16f;
+            var leftFace=color;
+            leftFace.a=.15f;
+            var rightFace=Color.Lerp(color,new Color(.09f,.12f,.15f),.25f);
+            rightFace.a=.13f;
+            var edge=selected?Color.Lerp(color,MarkerWhite,.28f):color;
             edge.a=selected?.92f:hovered?.80f:.60f;
             painter.lineWidth=1.5f*scale;
             painter.strokeColor=edge;
-            Face(north,east,middle,west);
-            Face(west,middle,bottom,southwest);
-            Face(middle,east,southeast,bottom);
+            Face(north,east,middle,west,lightFace);
+            Face(west,middle,bottom,southwest,leftFace);
+            Face(middle,east,southeast,bottom,rightFace);
             if(selected)
             {
                 painter.BeginPath();
@@ -185,16 +313,18 @@ namespace Urbanworks.Client
                 painter.LineTo(east);painter.LineTo(southeast);painter.LineTo(bottom);
                 painter.LineTo(southwest);painter.LineTo(west);
                 painter.ClosePath();
-                painter.strokeColor=new Color(MarkerWhite.r,MarkerWhite.g,MarkerWhite.b,.68f);
+                painter.strokeColor=new Color(MarkerWhite.r,MarkerWhite.g,MarkerWhite.b,.48f);
                 painter.lineWidth=scale;
                 painter.Stroke();
             }
             painter.BeginPath();
-            painter.Arc(worldCenter+new Vector2(0,half*.16f),2f*scale,Angle.Degrees(0),Angle.Degrees(360));
-            painter.fillColor=new Color(MarkerWhite.r,MarkerWhite.g,MarkerWhite.b,.68f);
+            painter.Arc(worldCenter+new Vector2(0,half*.16f),1.5f*scale,Angle.Degrees(0),Angle.Degrees(360));
+            var core=Color.Lerp(color,MarkerWhite,.42f);
+            core.a=.57f;
+            painter.fillColor=core;
             painter.Fill();
 
-            void Face(Vector2 a,Vector2 b,Vector2 c,Vector2 d)
+            void Face(Vector2 a,Vector2 b,Vector2 c,Vector2 d,Color fill)
             {
                 const float cut=.055f;
                 painter.BeginPath();

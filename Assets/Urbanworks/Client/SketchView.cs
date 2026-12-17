@@ -471,8 +471,7 @@ namespace Urbanworks.Client
             Destroy(lotAnchorQuad);Destroy(lotAnchorMaterial);
             if(anchorBloom)Destroy(anchorBloom);
             Destroy(roadStrokeTexture);
-            Destroy(solidDisc);Destroy(conflictDisc);Destroy(discWall);
-            Destroy(discLight);Destroy(discRim);Destroy(snapRim);
+            Destroy(surveyDiscMaterial);
         }
     }
 }
