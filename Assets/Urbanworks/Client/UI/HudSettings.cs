@@ -12,7 +12,6 @@ namespace Urbanworks.Client
     // revisão do último salvamento ou abertura (nenhum indicador visível novo).
     public sealed partial class SketchView
     {
-        private const string LanguageKey="Urbanworks.Language";
         private bool settingsOpen,modalOpen;
         private long savedRevision;
         private float feedbackUntil=-1;
@@ -21,19 +20,7 @@ namespace Urbanworks.Client
 
         private bool Unsaved=>book.Revision!=savedRevision;
 
-        private void LoadLanguage()=>portuguese=PlayerPrefs.GetString(LanguageKey,"en")=="pt";
-
-        private void SetLanguage(bool pt)
-        {
-            if(portuguese==pt)return;
-            portuguese=pt;
-            PlayerPrefs.SetString(LanguageKey,pt?"pt":"en");
-            PlayerPrefs.Save();
-            noteRevision=-1;
-            bool keepMenu=settingsOpen;
-            BuildHud();
-            settingsOpen=keepMenu;
-        }
+        private void LoadLanguage()=>portuguese=false;
 
         private void BuildSettings()
         {
@@ -42,12 +29,7 @@ namespace Urbanworks.Client
             string blocked=L("Finish the current tool first","Encerre a ferramenta atual primeiro");
             Row("save",L("Save city","Salvar cidade"),SaveFromHud,()=>CanTransfer,blocked);
             Row("folder",L("Open city","Abrir cidade"),OpenFromHud,()=>CanTransfer,blocked);
-            var language=Row("language",L("Language","Idioma"),null,null,null);
-            var pick=new VisualElement{pickingMode=PickingMode.Ignore};
-            pick.AddToClassList("row");
-            language.Add(pick);
-            Command(pick,null,"PT",()=>SetLanguage(true),()=>portuguese).focusable=false;
-            Command(pick,null,"EN",()=>SetLanguage(false),()=>!portuguese).focusable=false;
+            Row("language","English (US)",null,null,null);
             var graphics=Row("monitor",L("Graphics","Gráficos"),null,()=>false,null);
             Text(graphics,L("soon","em breve")).AddToClassList("soon");
             Fade(settingsMenu,false);

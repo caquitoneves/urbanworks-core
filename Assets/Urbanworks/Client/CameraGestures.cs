@@ -8,7 +8,7 @@ namespace Urbanworks.Client
         private bool orbitMode;
         private bool preserveToolOnOrbit;
         private bool CameraLeftGesture => !frozen &&
-            (lotPressed || draggedNode!=0 || shapingRoad!=0 || groupDown || ringDrag!=0);
+            (lotPressed || lotOperationStart.HasValue || draggedNode!=0 || shapingRoad!=0 || groupDown || ringDrag!=0);
 
         // A interface decide onde o gesto começa. O movimento continua mesmo
         // ao passar pelo HUD, sem depender de MouseDrag ou Event.delta.

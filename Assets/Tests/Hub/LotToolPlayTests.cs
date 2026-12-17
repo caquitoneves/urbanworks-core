@@ -186,6 +186,19 @@ namespace Urbanworks.Client.Tests
             var curved=drawn.PreviewDrawnLot(shape,snaps,true,out _);
             Assert.That(curved.Added[0].Boundary.Count,Is.GreaterThan(3));
             Assert.That(curved.Assessments[0].After.State,Is.EqualTo(LotAssessmentState.Valid));
+            Assert.That(drawn.Commit(curved),Is.True);
+            WriteLotFixture("curva-follow-road",drawn);
+            if(!string.IsNullOrEmpty(Evidence))
+            {
+                var fitted=Book.SaveTerritory();
+                Load(drawn);
+                SelectLot(drawn.Lots.All.Single().Id);
+                Aim(0,19,53);
+                yield return Capture("M11-follow-road-work");
+                Aim(0,19,142);
+                yield return Capture("M11-follow-road-wide");
+                lab.OpenNetwork(fitted);
+            }
             var mouse=Mouse.current??InputSystem.AddDevice<Mouse>();
             Call("BeginRoadMode",false);
             Aim(0,19,53);
@@ -202,6 +215,83 @@ namespace Urbanworks.Client.Tests
                 InputSystem.QueueDeltaStateEvent(mouse.position,new Vector2(pixel.x,Screen.height-pixel.y));
                 yield return new WaitForSecondsRealtime(.25f);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator M11_CompleteLotConfigurationAndPainting()
+        {
+            var city=NewCity();
+            var road=AddRoad(city,new Point(-80,0),new Point(100,0));
+            Load(city);
+            Call("BeginLots");
+            Aim(0,11,60);
+            yield return Click("+");
+            Assert.That(hud.Q("lot-catalog").Q<Button>().resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex));
+            yield return CaptureAtBothZooms("M11-catalog");
+            yield return Click("+");
+            yield return Click("Row along road");
+            Tap(new Point(-52,6));
+            var row=Get<LotChange>("lotProposal");
+            Assert.That(row,Is.Not.Null);
+            Assert.That(row.Added.Count,Is.EqualTo(3));
+            yield return CaptureAtBothZooms("M11-row-preview");
+            yield return Click("Confirm");
+            Assert.That(Book.Lots.Count,Is.EqualTo(3));
+            WriteLotFixture("row-along-road",Book);
+
+            yield return Click("Define lot");
+            Assert.That(hud.Q("lot-definition").resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex));
+            yield return CaptureAtBothZooms("M11-define-lot");
+            yield return Click("Confirm and build");
+            Assert.That(Book.Lots.All.First().Definition.IsLocked,Is.True);
+            WriteLotFixture("lote-construido",Book);
+            yield return Click("Define lot");
+            Assert.That(hud.Q("lot-definition").Q<Slider>().enabledSelf,Is.False);
+            yield return CaptureAtBothZooms("M11-locked-lot");
+            yield return Click("Close");
+
+            yield return Click("Paint");
+            var saved=Book.SaveTerritory();
+            World(EventType.MouseDown,new Point(-32,5));
+            World(EventType.MouseUp,new Point(-10,40));
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(saved));
+            Assert.That(Get<LotChange>("lotProposal").Added.Count,Is.EqualTo(3));
+            yield return CaptureAtBothZooms("M11-paint-preview");
+            yield return Click("Confirm");
+            Assert.That(Book.Lots.Count,Is.EqualTo(4));
+            WriteLotFixture("lote-pintado",Book);
+            yield return CaptureAtBothZooms("M11-paint-confirmed");
+            var painted=Book.SaveTerritory();
+            Assert.That(Book.CanUndo,Is.True);
+            Book.Undo();
+            var original=Sketchbook.OpenTerritory(saved,Get<Dictionary<string,Band[]>>("sections"));
+            Assert.That(Book.Lots.All.Select(lot=>(lot.Id,lot.Definition)),
+                Is.EqualTo(original.Lots.All.Select(lot=>(lot.Id,lot.Definition))));
+            Assert.That(Book.Lots.NextLotId,Is.GreaterThan(original.Lots.NextLotId));
+            Assert.That(Book.CanRedo,Is.True);
+            Book.Redo();
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(painted));
+            lab.OpenNetwork(painted);
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(painted));
+            Assert.That(Book.Road(road),Is.Not.Null);
+
+            IEnumerator CaptureAtBothZooms(string name)
+            {
+                if(string.IsNullOrEmpty(Evidence))yield break;
+                Aim(0,11,60);
+                yield return Capture(name+"-work");
+                Aim(0,11,142);
+                yield return Capture(name+"-wide");
+                Aim(0,11,60);
+            }
+        }
+
+        private void WriteLotFixture(string name,Sketchbook book)
+        {
+            var directory=Environment.GetEnvironmentVariable("URBANWORKS_M11_FIXTURES");
+            if(string.IsNullOrEmpty(directory))return;
+            Directory.CreateDirectory(directory);
+            File.WriteAllBytes(Path.Combine(directory,name+".uws"),book.SaveTerritory());
         }
 
         [UnitySetUp]

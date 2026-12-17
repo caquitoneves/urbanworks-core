@@ -12,17 +12,42 @@ namespace Urbanworks.Client
 
         private void PaintLotFill(MeshGenerationContext context)
         {
-            var lot=lotProposal!=null?lotProposal.Added[0]:book.Lots.TryGet(selectedLot,out var selectedTerritory)?selectedTerritory:null;
-            if (lot==null || lotFill.panel==null)return;
-            var ring=lot.Boundary.Vertices;
+            if(lotFill.panel==null)return;
             var painter=context.painter2D;
-            painter.fillColor=new Color(.13f,.83f,.96f,.14f);
-            painter.BeginPath();
-            painter.MoveTo(RuntimePanelUtils.ScreenToPanel(lotFill.panel,ScreenPoint(ring[0])));
-            for(int i=1;i<ring.Count;i++)
-                painter.LineTo(RuntimePanelUtils.ScreenToPanel(lotFill.panel,ScreenPoint(ring[i])));
-            painter.ClosePath();
-            painter.Fill();
+            foreach(var lot in book.Lots.All)
+            {
+                if(lotProposal!=null && IsBeingReplaced(lot.Id))continue;
+                if(lot.Id==selectedLot)Fill(lot,new Color(.13f,.83f,.96f,.14f));
+                else if(lot.Definition.Type!=LotType.Unassigned)Fill(lot,UseTint(lot,.14f));
+            }
+            if(lotProposal!=null)
+                foreach(var lot in lotProposal.Added)
+                    Fill(lot,lot.Definition.Type==LotType.Unassigned?new Color(.13f,.83f,.96f,.16f):UseTint(lot,.27f));
+
+            bool IsBeingReplaced(long id)
+            {
+                foreach(var removed in lotProposal.Removed)if(removed.Id==id)return true;
+                return false;
+            }
+
+            void Fill(Lot lot,Color tint)
+            {
+                var ring=lot.Boundary.Vertices;
+                painter.fillColor=tint;
+                painter.BeginPath();
+                painter.MoveTo(RuntimePanelUtils.ScreenToPanel(lotFill.panel,ScreenPoint(ring[0])));
+                for(int i=1;i<ring.Count;i++)
+                    painter.LineTo(RuntimePanelUtils.ScreenToPanel(lotFill.panel,ScreenPoint(ring[i])));
+                painter.ClosePath();
+                painter.Fill();
+            }
+
+            static Color UseTint(Lot lot,float opacity)
+            {
+                var tint=LotTypeColor(lot.Definition.Type);
+                tint.a=opacity;
+                return tint;
+            }
         }
 
         private void DrawTerritory()
@@ -30,7 +55,7 @@ namespace Urbanworks.Client
             foreach (var lot in book.Lots.All)
             {
                 bool selectedNow=lotMode && lot.Id==selectedLot;
-                bool highlighted=selectedNow || lotMode && lot.Id==hoverLot;
+                bool highlighted=selectedNow || lotMode && (lot.Id==hoverLot || lotMergeSelection.Contains(lot.Id));
                 DrawLotRing(lot.Boundary.Vertices,selectedNow?LotNeon:highlighted?Cyan:new Color(.41f,.86f,.91f,.42f),
                     highlighted?2.6f:1.15f);
                 if (!lotMode)continue;
@@ -38,6 +63,7 @@ namespace Urbanworks.Client
                 DrawFrontages(lot,assessment);
                 if (!selectedNow || reviewingLot || vertexDraft!=null)continue;
                 DrawBuildable(assessment);
+                if(lot.Definition.IsLocked)continue;
                 var vertices=lot.Boundary.Vertices;
                 for(int i=0;i<vertices.Count;i++)
                     Marker(vertices[i],i==selectedLotVertex?19:13,i==selectedLotVertex?Cyan:LotNeon);
@@ -65,18 +91,36 @@ namespace Urbanworks.Client
             if (lotDiagnostic.Location is Point location)Marker(location,20,Coral);
             if (lotProposal!=null)
             {
-                var proposed=lotProposal.Added[0];
-                DrawLotRing(proposed.Boundary.Vertices,LotNeon,2.4f,true);
-                DrawFrontages(proposed,lotProposal.Assessments[0].After);
-                DrawBuildable(lotProposal.Assessments[0].After);
-                var ring=proposed.Boundary.Vertices;
-                for(int i=0;i<ring.Count;i++)
+                if(lotProposal.Added.Count==0)
+                    foreach(var removed in lotProposal.Removed)DrawLotRing(removed.Boundary.Vertices,Coral,2.5f,true);
+                foreach(var proposed in lotProposal.Added)
                 {
-                    var a=ScreenPoint(ring[i]);
-                    var b=ScreenPoint(ring[(i+1)%ring.Count]);
-                    if((b-a).sqrMagnitude>=900)
-                        DimensionPill((a+b)*.5f,LotMeters(proposed.Boundary.EdgeLength(i)),new Vector2(0,-20));
+                    DrawLotRing(proposed.Boundary.Vertices,LotNeon,2.4f,true);
+                    foreach(var change in lotProposal.Assessments)
+                        if(change.After?.LotId==proposed.Id)
+                        {
+                            DrawFrontages(proposed,change.After);
+                            DrawBuildable(change.After);
+                            break;
+                        }
+                    if(lotProposal.Added.Count==1)
+                    {
+                        var ring=proposed.Boundary.Vertices;
+                        for(int i=0;i<ring.Count;i++)
+                        {
+                            var a=ScreenPoint(ring[i]);
+                            var b=ScreenPoint(ring[(i+1)%ring.Count]);
+                            if((b-a).sqrMagnitude>=900)
+                                DimensionPill((a+b)*.5f,LotMeters(proposed.Boundary.EdgeLength(i)),new Vector2(0,-20));
+                        }
+                    }
                 }
+            }
+            else if(lotOperationStart is Point start)
+            {
+                var end=Project(WorldCursor());
+                if(lotOperation==LotOperation.Paint)DrawLotRing(LotRectangle(start,end),Cyan,2,true);
+                if(lotOperation==LotOperation.Split)SoftRoadStroke(ScreenPoint(start),ScreenPoint(end),.85f,4);
             }
             else if (vertexDraft!=null)
                 DrawLotRing(vertexDraft,reviewingLot || draftFault!=LotPolygonFault.None?Coral:Cyan,2,true);

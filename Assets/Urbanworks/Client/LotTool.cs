@@ -32,7 +32,7 @@ namespace Urbanworks.Client
         private LotAssessment listedAssessment;
         private long listedRevision;
 
-        private bool LotBusy => drawingLot || lotPressed || reviewingLot;
+        private bool LotBusy => drawingLot || lotPressed || reviewingLot || lotOperationStart.HasValue || lotDefinitionOpen;
 
         private void BeginLots()
         {
@@ -46,6 +46,7 @@ namespace Urbanworks.Client
         {
             ClearLotDraft();
             lotMode = false;
+            lotCatalogOpen=false;
             selectedLot = hoverLot = 0;
         }
 
@@ -64,6 +65,10 @@ namespace Urbanworks.Client
             lotAnchors.Clear();
             lotRectangle=lotGhostVisible=lotCursorSnapped=false;
             lotCurvePreview=null;
+            lotOperationStart=null;
+            lotOperation=LotOperation.None;
+            lotMergeSelection.Clear();
+            lotDefinitionOpen=false;
         }
 
         private Point LotPointer(Vector2 pixel, out long road, out double station)
@@ -130,7 +135,12 @@ namespace Urbanworks.Client
                 CameraGesture(ev, pixel, blocked);
                 return;
             }
-            if (reviewingLot) return;
+            if (reviewingLot || lotDefinitionOpen)return;
+            if(lotOperation!=LotOperation.None)
+            {
+                LotOperationInput(ev,pixel,blocked);
+                return;
+            }
 
             if(ev.type==EventType.Repaint && blocked)lotAnchors.Clear();
             if (ev.type == EventType.Repaint && !blocked)
@@ -179,7 +189,7 @@ namespace Urbanworks.Client
             if (ev.type == EventType.MouseDown && ev.button == 0 && !blocked)
             {
                 lotPressed = true;
-                if (!drawingLot && book.Lots.TryGet(selectedLot, out var lot))
+                if (!drawingLot && book.Lots.TryGet(selectedLot, out var lot) && !lot.Definition.IsLocked)
                 {
                     var vertices = lot.Boundary.Vertices;
                     for (int i=0;i<vertices.Count;i++)
@@ -318,7 +328,7 @@ namespace Urbanworks.Client
                 lotDiagnostic=new LotDiagnostic(LotRefusal.StaleProposal,selectedLot);
                 return;
             }
-            selectedLot=lotProposal.Added[0].Id;
+            selectedLot=lotProposal.Added.Count==0?0:lotProposal.Added[0].Id;
             ClearLotDraft();
         }
 
@@ -365,14 +375,16 @@ namespace Urbanworks.Client
             lotPanel.Add(list);
             lotCandidates=list;
             listedAssessment=null;
+            BuildLotEditorHud();
         }
 
         private void SyncLotHud()
         {
             if (lotPanel==null)return;
+            SyncLotEditorHud();
             Visible(lotPanel,lotMode && !frozen);
-            Visible(lotFill,lotMode && (selectedLot!=0 || lotProposal!=null));
-            if (lotMode && (selectedLot!=0 || lotProposal!=null))lotFill.MarkDirtyRepaint();
+            Visible(lotFill,lotMode && book.Lots.Count!=0 || lotMode && lotProposal!=null);
+            if (lotMode && (book.Lots.Count!=0 || lotProposal!=null))lotFill.MarkDirtyRepaint();
             if (!lotMode || frozen)return;
             Visible(createLotButton,!LotBusy);
             Visible(lotRectangleButton,!LotBusy);
@@ -381,9 +393,14 @@ namespace Urbanworks.Client
             Visible(cancelLotButton,LotBusy);
             var current=book.Lots.Assessment(selectedLot);
             book.Lots.TryGet(selectedLot,out var lot);
-            var pending=lotProposal?.Assessments[0].After;
+            var pending=lotProposal?.Added.Count==1?lotProposal.Assessments[0].After:null;
+            if(pending==null && lotProposal?.Added.Count==1)
+                foreach(var change in lotProposal.Assessments)
+                    if(change.After?.LotId==lotProposal.Added[0].Id)pending=change.After;
             lotTitle.text=reviewingLot?"Lot preview":selectedLot==0?"Lots":"Lot #"+selectedLot;
-            lotDetails.text=reviewingLot?(pending==null?DescribeLotRefusal():DescribeLot(lotProposal.Added[0],pending)):
+            lotDetails.text=reviewingLot?(lotProposal==null?DescribeLotRefusal():pending==null?
+                "Review · "+lotProposal.Removed.Count+" removed / "+lotProposal.Added.Count+" proposed":
+                DescribeLot(lotProposal.Added[0],pending)):
                 drawingLot?(lotRectangle?"Click two opposite corners.":"Click vertices. Click the first vertex or Review to close."):
                 current==null?"Select a lot or draw a new one.":DescribeLot(lot,current)+"\nDrag a vertex to edit.";
             var assessment=LotBusy?null:current;
@@ -440,6 +457,10 @@ namespace Urbanworks.Client
             LotRefusal.StaleFrontage => "Candidate changed. Select it again.",
             LotRefusal.StaleProposal => "The city changed. Review the lot again.",
             LotRefusal.InvalidFrontage => "The edge cannot be fitted to eligible sidewalk frontage.",
+            LotRefusal.LockedLot => "This lot is locked after construction.",
+            LotRefusal.InvalidDefinition => "This lot has no buildable area or the parameters are invalid.",
+            LotRefusal.IncompatibleDefinitions => "These lots have different types or construction parameters.",
+            LotRefusal.PiecesDoNotMatch => "The operation must produce simple lots with matching boundaries.",
             _ => "Invalid polygon: "+lotDiagnostic.Fault
         };
 

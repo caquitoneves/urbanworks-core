@@ -49,12 +49,10 @@ namespace Urbanworks.Client.Tests
             Assert.IsFalse(camera.ClassListContains("open"),"leave");
             yield return Click("settingsOrb");
             Assert.IsTrue(Get("settingsMenu").ClassListContains("shown"),"settings");
-            string lang=Get("PT").ClassListContains("on")?"PT":"EN";
-            yield return Click(lang=="PT"?"EN":"PT");
-            yield return Click(lang);
-            Assert.IsTrue(Get(lang).ClassListContains("on"),"language");
+            Assert.That(Get("setting-language").Q<Label>().text,Is.EqualTo("English (US)"));
+            Assert.That(hud.Q("PT"),Is.Null);
             yield return Click("settingsOrb");
-            Assert.IsFalse(Get("settingsMenu").ClassListContains("shown"),"close after language");
+            Assert.IsFalse(Get("settingsMenu").ClassListContains("shown"),"close settings");
             yield return Click("settingsOrb");
             Assert.IsTrue(Get("settingsMenu").ClassListContains("shown"),"reopen");
             yield return Click("settingsOrb");
