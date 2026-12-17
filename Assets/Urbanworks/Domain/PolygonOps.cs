@@ -92,6 +92,40 @@ namespace Urbanworks.Domain
             return Run(ClipType.Intersection,Paths(PlanarRegion.Of(lot)),paths);
         }
 
+        // Subtract the union of independently generated setback strips and corner sectors.
+        // Use the same grid as the boolean operation to remove duplicate vertices and
+        // orient all exterior paths positively before applying NonZero fill.
+        internal static PlanarRegion DifferenceSurfaces(LotPolygon lot,IEnumerable<IReadOnlyList<Point>> surfaces)
+        {
+            double scale=Math.Pow(10,Precision);
+            var paths=new PathsD();
+            foreach(var surface in surfaces)
+            {
+                var grid=new Path64(surface.Count);
+                foreach(var point in surface)
+                {
+                    var snapped=new Point64(point.X*scale,point.Z*scale);
+                    if(grid.Count==0 || snapped!=grid[grid.Count-1])grid.Add(snapped);
+                }
+                if(grid.Count>1 && grid[0]==grid[grid.Count-1])grid.RemoveAt(grid.Count-1);
+                if(grid.Count<3)continue;
+                decimal twice=0;
+                var origin=grid[0];
+                for(int i=1;i+1<grid.Count;i++)
+                {
+                    var a=grid[i];var b=grid[i+1];
+                    twice+=((decimal)a.X-origin.X)*((decimal)b.Y-origin.Y)-
+                        ((decimal)a.Y-origin.Y)*((decimal)b.X-origin.X);
+                }
+                if(twice==0)continue;
+                if(twice<0)grid.Reverse();
+                var path=new PathD(grid.Count);
+                foreach(var point in grid)path.Add(new PointD(point.X/scale,point.Y/scale));
+                paths.Add(path);
+            }
+            return Run(ClipType.Difference,Paths(PlanarRegion.Of(lot)),paths);
+        }
+
         // For a boolean result on the 0.1 mm grid, compute the area before converting
         // back to double. This makes threshold equality independent of map translation.
         public static double QuantizedArea(PlanarRegion region)

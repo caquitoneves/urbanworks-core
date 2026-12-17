@@ -56,6 +56,24 @@ static class TerritorialChecks
         }
         writer.Write(assessment.RuleVersion);
         writer.Write(assessment.AlgorithmVersion);
+        writer.Write(assessment.Setbacks.Front);
+        writer.Write(assessment.Setbacks.Side);
+        writer.Write(assessment.Setbacks.Back);
+        writer.Write(assessment.EdgeKinds.Count);
+        foreach (var kind in assessment.EdgeKinds) writer.Write((int)kind);
+        var region = assessment.BuildableRegion;
+        writer.Write(region != null);
+        if (region != null)
+        {
+            writer.Write(PolygonOps.QuantizedArea(region));
+            writer.Write(region.PartCount);
+            for (int i = 0; i < region.PartCount; i++)
+            {
+                Ring(region[i].Outer);
+                writer.Write(region[i].HoleCount);
+                for (int j = 0; j < region[i].HoleCount; j++) Ring(region[i].Hole(j));
+            }
+        }
         writer.Write(assessment.Roads.Count);
         foreach (long id in assessment.Roads) writer.Write(id);
         writer.Write(assessment.Junctions.Count);
@@ -71,6 +89,16 @@ static class TerritorialChecks
         foreach (var candidate in assessment.Candidates) Reference(candidate);
         writer.Flush();
         return stream.ToArray();
+
+        void Ring(IReadOnlyList<Point> points)
+        {
+            writer.Write(points.Count);
+            foreach (var point in points)
+            {
+                writer.Write(point.X);
+                writer.Write(point.Z);
+            }
+        }
 
         void Reference(LotFrontage value)
         {
@@ -116,6 +144,8 @@ static class TerritorialChecks
         CornerAndAvenue();
         CompareEdits();
         Console.WriteLine($"U08.4 · {states} lot evaluations byte-identical to full rebuild, including Undo/Redo");
+        Classification();
+        MixedEdits();
     }
 
     static void Frontages(bool reversed)
@@ -132,6 +162,8 @@ static class TerritorialChecks
         var distant = book.Lots.Assessment(2);
         var original = book.Lots.Assessment(1);
         Check(original.State == LotAssessmentState.Valid, "full contact");
+        Check(original.EdgeKinds.SequenceEqual(new[] { LotEdgeKind.Front, LotEdgeKind.Side, LotEdgeKind.Back, LotEdgeKind.Side }),
+            "front, neighbours and back on a single-front lot");
         var cut = book.Split(source, new Point(60, 0), out var error);
         Check(cut != null && cut.LotAssessments.Count == 1 &&
             book.Lots.Assessment(1) == original, $"split preview isolated: {error}");
@@ -150,6 +182,9 @@ static class TerritorialChecks
         Check(lost.State == LotAssessmentState.ValidWithLostFrontages &&
             lost.Frontages.Single().Supports.Any(s => s.RoadId == successor && !s.HasContact),
             "remove a successor with a different ID");
+        Check(lost.EdgeKinds.SequenceEqual(original.EdgeKinds) &&
+            PolygonOps.QuantizedArea(lost.BuildableRegion) == PolygonOps.QuantizedArea(original.BuildableRegion),
+            "a partially supported frontage keeps the full-edge setback");
         Compare(book);
         var removed = cut.After.Single(r => r.Id == successor);
         var replacement = Road(book, removed.Path.Start, removed.Path.End);
@@ -247,9 +282,12 @@ static class TerritorialChecks
             Check(book.Commit(book.CreateLot(Lot(x, 6, x + 29, 42),
                 new[] { new LotFrontage(0, 0, 29, id) }, out var d)), d.Refusal.ToString());
         }
-        var change = book.MoveGroup(new[] { id }, Array.Empty<long>(), new Point(0, -2), out var error, out _);
+        var change = book.MoveGroup(new[] { id }, Array.Empty<long>(), new Point(0, -5), out var error, out _);
         Check(change != null && change.LotAssessments.Count == 3 &&
-            change.LotAssessments.All(x => x.After.State == LotAssessmentState.NoValidFrontage), error);
+            change.LotAssessments.All(x => x.After.State == LotAssessmentState.NoValidFrontage &&
+                x.After.BuildableRegion == null), error);
+        Check(change.Delta.DirtyRegion.Max(x => x.Max.Z) >= 9.525,
+            "dirty region includes the maximum applicable setback");
         Check(book.Commit(change), "avenue move");
         Compare(book);
         // The avenue is now too far for the dirty envelopes to touch the lots, but its
@@ -268,5 +306,131 @@ static class TerritorialChecks
         Compare(book);
         book.Redo();
         Compare(book);
+    }
+
+    static void Classification()
+    {
+        var book = City();
+        var south = Road(book, new Point(20, 0), new Point(100, 0));
+        Check(book.Commit(south), "classification road south");
+        var west = Road(book, new Point(14, 6), new Point(14, 70));
+        Check(book.Commit(west), "classification road west");
+        long southId = south.After[0].Id, westId = west.After[0].Id;
+        var boundary = Lot(20, 6, 40, 26);
+        var corner = book.CreateLot(boundary,
+            [new LotFrontage(0, 0, 20, southId), new LotFrontage(3, 0, 20, westId)], out var diagnostic);
+        Check(book.Commit(corner), diagnostic.Refusal.ToString());
+        var assessment = book.Lots.Assessment(1);
+        Check(assessment.EdgeKinds.SequenceEqual(new[] { LotEdgeKind.Front, LotEdgeKind.Side, LotEdgeKind.Side, LotEdgeKind.Front }) &&
+            PolygonOps.QuantizedArea(assessment.BuildableRegion) == 240.25, "corner lot has no rear edge");
+        var loss = book.RemoveRoad(westId, out var error);
+        Check(book.Commit(loss), error);
+        var single = book.Lots.Assessment(1);
+        Check(single.EdgeKinds.SequenceEqual(new[] { LotEdgeKind.Front, LotEdgeKind.Side, LotEdgeKind.Back, LotEdgeKind.Side }) &&
+            PolygonOps.QuantizedArea(single.BuildableRegion) == 255, "reclassify after losing a second frontage");
+        book.Undo();
+        Check(Bytes(book.Lots.Assessment(1)).SequenceEqual(Bytes(assessment)), "undo restores both fronts and envelope");
+        book.Redo();
+        Check(Bytes(book.Lots.Assessment(1)).SequenceEqual(Bytes(single)), "redo restores one front and envelope");
+        var candidate = book.CreateLot(Lot(50, 6, 70, 26), out _).Assessments.Single().After;
+        Check(candidate.Candidates.Count > 0 && candidate.BuildableRegion == null && candidate.EdgeKinds.Count == 0,
+            "candidate alone cannot generate setbacks or a buildable region");
+        foreach (double length in new[] { 4.9999, 5, 5.0001 })
+        {
+            var result = book.CreateLot(Lot(50, 6, 70, 26),
+                [new LotFrontage(0, 0, length, southId)], out _).Assessments.Single().After;
+            Check((result.BuildableRegion != null) == (length >= 5) &&
+                (result.State == LotAssessmentState.NoValidFrontage) == (length < 5), "exact minimum frontage");
+        }
+        Compare(book);
+    }
+
+    static void MixedEdits()
+    {
+        string[] kinds = ["create", "reshape", "vertex", "split", "merge", "delete", "road", "undo", "redo"];
+        var successes = new int[kinds.Length];
+        int compared = states, steps = 0;
+        for (int seed = 1; seed <= 12; seed++)
+        {
+            var rng = new Random(8500 + seed);
+            var book = City();
+            var road = Road(book, new Point(0, 0), new Point(1020, 0));
+            Check(book.Commit(road), "mixed fixture road");
+            long roadId = road.After[0].Id;
+            for (int j = 0; j < 12; j++)
+                Check(book.Commit(Create(j)), "mixed fixture lot");
+            Compare(book);
+            for (int i = 0; i < 180; i++)
+            {
+                var lots = book.Lots.All.ToArray();
+                var pick = lots.Length == 0 ? null : lots[rng.Next(lots.Length)];
+                var rectangles = lots.Where(l => Rectangle(l, out _, out _)).ToArray();
+                int kind = rng.Next(kinds.Length);
+                long before = book.Revision;
+                LotChange proposal = null;
+                switch (kind)
+                {
+                    case 0: proposal = Create(rng.Next(30)); break;
+                    case 1 when pick != null:
+                        Rectangle(pick, out var a, out var b);
+                        proposal = book.ReshapeLot(pick.Id, Lot(a.X, a.Z, b.X, b.Z + .125), out _);
+                        break;
+                    case 2 when pick != null:
+                        var p = pick.Boundary.Vertices[2];
+                        proposal = book.MoveLotVertex(pick.Id, 2, new Point(p.X - .125, p.Z + .125), out _);
+                        break;
+                    case 3 when rectangles.Length != 0:
+                        var original = rectangles[rng.Next(rectangles.Length)];
+                        Rectangle(original, out var lo, out var hi);
+                        double x = (lo.X + hi.X) / 2;
+                        if (hi.X - lo.X >= 6)
+                            proposal = book.SplitLot(original.Id, [Lot(lo.X, lo.Z, x, hi.Z), Lot(x, lo.Z, hi.X, hi.Z)], out _);
+                        break;
+                    case 4:
+                        var pairs = (from left in rectangles from right in rectangles
+                            let l = left.Boundary.Vertices let r = right.Boundary.Vertices
+                            where l[1].X == r[0].X && l[0].Z == r[0].Z && l[2].Z == r[2].Z
+                            select (left, right)).ToArray();
+                        if (pairs.Length != 0)
+                        {
+                            var (left, right) = pairs[rng.Next(pairs.Length)];
+                            Rectangle(left, out var min, out _);
+                            Rectangle(right, out _, out var max);
+                            proposal = book.MergeLots([left.Id, right.Id], Lot(min.X, min.Z, max.X, max.Z), out _);
+                        }
+                        break;
+                    case 5 when pick != null: proposal = book.DeleteLot(pick.Id, out _); break;
+                    case 6:
+                        var move = book.MoveGroup([roadId], [], new Point(0, rng.Next(2) == 0 ? -.125 : .125), out _, out _);
+                        if (move != null) Check(book.Commit(move), "mixed road edit");
+                        break;
+                    case 7: book.Undo(); break;
+                    case 8: book.Redo(); break;
+                }
+                if (proposal != null) Check(book.Commit(proposal), "mixed lot command");
+                if (book.Revision != before) successes[kind]++;
+                Compare(book);
+                steps++;
+            }
+
+            LotChange Create(int slot)
+            {
+                double x = 5 + 33 * slot;
+                return book.CreateLot(Lot(x, 6.25, x + 25, 30), [new LotFrontage(0, 0, 25, roadId)], out _);
+            }
+        }
+        Check(successes.All(n => n > 0), "mixed gate must apply every type of operation");
+        Console.WriteLine($"U08.5 mixed: {steps} steps, {states - compared} byte-identical lot evaluations; " +
+            string.Join(", ", kinds.Zip(successes, (kind, count) => $"{kind}={count}")));
+
+        static bool Rectangle(Lot lot, out Point min, out Point max)
+        {
+            var ring = lot.Boundary.Vertices;
+            min = new Point(ring.Min(p => p.X), ring.Min(p => p.Z));
+            max = new Point(ring.Max(p => p.X), ring.Max(p => p.Z));
+            return ring.Count == 4 && ring[0].X == min.X && ring[0].Z == min.Z &&
+                ring[1].X == max.X && ring[1].Z == min.Z && ring[2].X == max.X && ring[2].Z == max.Z &&
+                ring[3].X == min.X && ring[3].Z == max.Z;
+        }
     }
 }

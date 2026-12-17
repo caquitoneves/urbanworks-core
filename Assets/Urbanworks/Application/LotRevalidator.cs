@@ -8,12 +8,14 @@ namespace Urbanworks.Application
     {
         private readonly LotNetworkGeometry geometry;
         private readonly NetworkDelta delta;
+        private readonly SetbackRules setbacks;
         private readonly Dictionary<long, List<RoadLineage>> splits = new Dictionary<long, List<RoadLineage>>();
         private readonly Dictionary<long, PhysicalRoad> sources = new Dictionary<long, PhysicalRoad>();
 
-        internal LotRevalidator(LotNetworkGeometry geometry, NetworkDelta delta = null)
+        internal LotRevalidator(LotNetworkGeometry geometry, SetbackRules setbacks, NetworkDelta delta = null)
         {
             this.geometry = geometry;
+            this.setbacks = setbacks;
             this.delta = delta;
             if (delta == null) return;
             foreach (var road in delta.Before) sources.Add(road.Id, road);
@@ -36,6 +38,7 @@ namespace Urbanworks.Application
             var assessed = new List<AssessedFrontage>();
             var candidates = new List<LotFrontage>();
             var vertices = lot.Boundary.Vertices;
+            var fronts = new bool[vertices.Count];
             bool valid = false, lost = false, ambiguous = false;
             if (references != null)
                 foreach (var reference in references)
@@ -77,7 +80,22 @@ namespace Urbanworks.Application
                 lost ? LotAssessmentState.ValidWithLostFrontages : LotAssessmentState.Valid;
             var roadIds = new long[dependencies.Count];
             dependencies.CopyTo(roadIds);
-            return new LotAssessment(lot.Id, state, area, location, assessed, candidates, roadIds, junctions);
+            var edges = Array.Empty<LotEdgeKind>();
+            PlanarRegion buildable = null;
+            if (state == LotAssessmentState.Valid || state == LotAssessmentState.ValidWithLostFrontages)
+            {
+                edges = new LotEdgeKind[fronts.Length];
+                var distances = new double[fronts.Length];
+                for (int i = 0; i < fronts.Length; i++)
+                {
+                    bool adjacent = fronts[(i + fronts.Length - 1) % fronts.Length] || fronts[(i + 1) % fronts.Length];
+                    edges[i] = fronts[i] ? LotEdgeKind.Front : adjacent ? LotEdgeKind.Side : LotEdgeKind.Back;
+                    distances[i] = setbacks.For(edges[i]);
+                }
+                buildable = BuildableArea.Calculate(lot.Boundary, distances, out _);
+            }
+            return new LotAssessment(lot.Id, state, area, location, assessed, candidates, roadIds, junctions,
+                setbacks, edges, buildable);
 
             void Assess(LotFrontage reference, IReadOnlyList<FrontageSupport> prior)
             {
@@ -105,11 +123,13 @@ namespace Urbanworks.Application
                 double contiguousStart = measured[0].Start;
                 foreach (var span in measured)
                 {
-                    if (span.HasContact) valid |= span.End - contiguousStart >= LotNetworkGeometry.MinimumFrontage;
+                    if (span.HasContact) fronts[reference.EdgeIndex] |=
+                        span.End - contiguousStart >= LotNetworkGeometry.MinimumFrontage;
                     else contiguousStart = span.End;
                     lost |= !span.HasContact;
                     ambiguous |= span.Ambiguous;
                 }
+                valid |= fronts[reference.EdgeIndex];
                 assessed.Add(new AssessedFrontage(reference, lineage.AsReadOnly(), measured.AsReadOnly()));
             }
         }

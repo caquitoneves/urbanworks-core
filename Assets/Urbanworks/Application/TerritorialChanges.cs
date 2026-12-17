@@ -14,7 +14,7 @@ namespace Urbanworks.Application
             if (Lots.Count == 0) return true;
             var ids = Lots.CandidateLookup.Find(change.Delta);
             if (ids.Count == 0) return true;
-            var evaluator = new LotRevalidator(new LotNetworkGeometry(plan, change.PreviewLayout), change.Delta);
+            var evaluator = new LotRevalidator(new LotNetworkGeometry(plan, change.PreviewLayout), setbacks, change.Delta);
             var changes = new List<LotAssessmentChange>(ids.Count);
             foreach (long id in ids)
             {
@@ -38,7 +38,7 @@ namespace Urbanworks.Application
         {
             var result = new List<LotAssessment>(Lots.Count);
             if (Lots.Count == 0) return result.AsReadOnly();
-            var evaluator = new LotRevalidator(new LotNetworkGeometry(roads, Layout));
+            var evaluator = new LotRevalidator(new LotNetworkGeometry(roads, Layout), setbacks);
             foreach (var lot in Lots.All)
                 result.Add(evaluator.Evaluate(lot, Lots.Assessment(lot.Id)?.Frontages));
             return result.AsReadOnly();
@@ -54,7 +54,7 @@ namespace Urbanworks.Application
                 results.Add(predecessor.Id, new LotAssessmentChange(Lots.Assessment(predecessor.Id), null));
             if (added.Length > 0)
             {
-                var evaluator = new LotRevalidator(new LotNetworkGeometry(roads, Layout));
+                var evaluator = new LotRevalidator(new LotNetworkGeometry(roads, Layout), setbacks);
                 foreach (var lot in added)
                 {
                     results.TryGetValue(lot.Id, out var prior);

@@ -69,11 +69,17 @@ namespace Urbanworks.Application
         // intentionally not a dependency of an untouched assessment.
         public IReadOnlyList<long> Roads { get; }
         public IReadOnlyList<long> Junctions { get; }
+        public SetbackRules Setbacks { get; }
+        public IReadOnlyList<LotEdgeKind> EdgeKinds { get; }
+        // A null region means no eligible frontage assessment. An empty region
+        // means the area was calculated and the setbacks consume the lot.
+        public PlanarRegion BuildableRegion { get; }
         public int RuleVersion => 1;
-        public int AlgorithmVersion => 1;
+        public int AlgorithmVersion => 2;
 
         internal LotAssessment(long id, LotAssessmentState state, double area, Point? location,
-            List<AssessedFrontage> frontages, List<LotFrontage> candidates, long[] roads, long[] junctions)
+            List<AssessedFrontage> frontages, List<LotFrontage> candidates, long[] roads, long[] junctions,
+            SetbackRules setbacks, LotEdgeKind[] edges, PlanarRegion buildable)
         {
             LotId = id;
             State = state;
@@ -83,6 +89,9 @@ namespace Urbanworks.Application
             Candidates = candidates.AsReadOnly();
             Roads = Array.AsReadOnly(roads);
             Junctions = Array.AsReadOnly(junctions);
+            Setbacks = setbacks;
+            EdgeKinds = Array.AsReadOnly(edges);
+            BuildableRegion = buildable;
         }
     }
 

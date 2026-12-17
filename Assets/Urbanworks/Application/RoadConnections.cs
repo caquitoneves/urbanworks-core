@@ -234,8 +234,8 @@ namespace Urbanworks.Application
                 change.Removed=new (PhysicalRoad,int)[removed.Length];
                 for(int i=0;i<removed.Length;i++)change.Removed[i]=(removed[i],slots[removed[i].Id]);
             }
-            // Frontage contact and geometric sampling margins. U08.5 adds its applicable setbacks.
-            change.Delta=new NetworkDelta(change,Layout,LotNetworkGeometry.Contact+LotNetworkGeometry.SamplingAllowance,splits);
+            double margin=LotNetworkGeometry.Contact+LotNetworkGeometry.SamplingAllowance+setbacks.Maximum;
+            change.Delta=new NetworkDelta(change,Layout,margin,splits);
             if(!EvaluateLots(change,plan,out error,out diagnostic))return null;
             return change;
         }

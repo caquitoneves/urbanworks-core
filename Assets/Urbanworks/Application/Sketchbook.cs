@@ -9,11 +9,19 @@ namespace Urbanworks.Application
     public sealed partial class Sketchbook
     {
         private readonly Dictionary<string,Band[]> profiles;
+        // Temporary U08.5 scenario parameters, from the Strategic Plan §5.2.
+        private readonly SetbackRules setbacks;
         public JunctionLayout Layout {get;private set;}
         // Natural ground of the city. Not persisted yet (TERR section, U08.6): every network opens on FlatTerrain.Zero.
         public ITerrain Terrain {get;} = FlatTerrain.Zero;
         public Sketchbook(IReadOnlyDictionary<string,Band[]> catalog=null,CrosswalkProfile crossings=null)
+            :this(new SetbackRules(3,1.5,2),catalog,crossings)
         {
+        }
+
+        public Sketchbook(SetbackRules setbacks,IReadOnlyDictionary<string,Band[]> catalog=null,CrosswalkProfile crossings=null)
+        {
+            this.setbacks=setbacks;
             if(catalog!=null)
             {
                 profiles=new Dictionary<string,Band[]>();

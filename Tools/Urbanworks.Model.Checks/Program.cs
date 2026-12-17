@@ -138,3 +138,4 @@ LotPolygonChecks.Run();
 LotBookChecks.Run();
 NetworkDeltaChecks.Run();
 TerritorialChecks.Run();
+BuildableAreaChecks.Run();
