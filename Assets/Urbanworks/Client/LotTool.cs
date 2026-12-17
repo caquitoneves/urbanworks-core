@@ -26,6 +26,8 @@ namespace Urbanworks.Client
         private readonly List<Point> lotDraft = new List<Point>();
         private readonly Dictionary<Point, long> lotSnaps = new Dictionary<Point, long>();
         private VisualElement lotPanel, lotCandidates, reviewLotButton, confirmLotButton, cancelLotButton, createLotButton;
+        private VisualElement recalculateLotButton;
+        private VisualElement editLotDraftButton,removeLotDraftPointButton;
         private VisualElement lotRectangleButton;
         private VisualElement lotFill;
         private Label lotTitle, lotDetails;
@@ -70,6 +72,7 @@ namespace Urbanworks.Client
             lotMergeSelection.Clear();
             lotDefinitionOpen=false;
             lotShowBuilding=false;
+            lotDefinitionProposal=null;
         }
 
         private Point LotPointer(Vector2 pixel, out long road, out double station)
@@ -78,9 +81,13 @@ namespace Urbanworks.Client
             road = 0;
             station = 0;
             lotAnchors.Clear();
-            if (!magnet || !book.TrySnapLotVertex(point,PixelRadius(pixel,13),out var snap,out road,out station,out var interval))
+            if (!magnet || !book.TrySnapLotVertex(point,PixelRadius(pixel,13),out var snap,out road,out station,out var interval) ||
+                !interval.Exists)
+            {
+                road=0;
+                station=0;
                 return point;
-            if (!interval.Exists)return snap;
+            }
             int active=-1;
             float nearest=13*13;
             AddAnchor(interval.Start,interval.StartStation);
@@ -115,7 +122,7 @@ namespace Urbanworks.Client
                     if(state==LotAnchorState.Idle)state=LotAnchorState.Hover;
                     if(Event.current?.type==EventType.Repaint)
                         DimensionPill(ScreenPoint(position),state==LotAnchorState.Short?
-                            LotMeters(interval.Length)+" / minimum "+LotMeters(interval.MinimumLength):
+                            ShortFrontage(interval.Length,interval.MinimumLength):
                             state==LotAnchorState.Occupied?"Occupied":LotMeters(at),new Vector2(0,-23));
                 }
                 lotAnchors.Add((position,at,state));
@@ -322,15 +329,40 @@ namespace Urbanworks.Client
 
         private void ConfirmLot()
         {
-            if (lotProposal==null)return;
+            if (lotProposal==null || lotDiagnostic.Refusal!=LotRefusal.None)return;
             if (!book.Commit(lotProposal))
             {
-                lotProposal=null;
                 lotDiagnostic=new LotDiagnostic(LotRefusal.StaleProposal,selectedLot);
                 return;
             }
             selectedLot=lotProposal.Added.Count==0?0:lotProposal.Added[0].Id;
             ClearLotDraft();
+        }
+
+        private void RecalculateDrawnLot()
+        {
+            // The design keeps replay for the original drawing gesture only.
+            // A failed re-evaluation retains the previously displayed outline.
+            var previous=lotProposal;
+            reviewingLot=false;
+            ReviewLot();
+            if(lotProposal==null)lotProposal=previous;
+        }
+
+        private void ResumeLotDraft()
+        {
+            reviewingLot=false;
+            lotProposal=null;
+            lotDiagnostic=default;
+        }
+
+        private void RemoveLastLotDraftPoint()
+        {
+            int last=lotDraft.Count-1;
+            lotSnaps.Remove(lotDraft[last]);
+            lotDraft.RemoveAt(last);
+            lotCurvePreview=null;
+            draftFault=LotPolygonFault.None;
         }
 
         private void BuildLotHud()
@@ -355,6 +387,7 @@ namespace Urbanworks.Client
             lotDetails.style.whiteSpace=WhiteSpace.Normal;
             var controls=new VisualElement();
             controls.AddToClassList("row");
+            controls.style.flexWrap=Wrap.Wrap;
             lotPanel.Add(controls);
             Command(controls,"snap","Snap to road edge",()=>magnet=!magnet,()=>magnet);
             createLotButton=Command(controls,null,"Draw lot",()=>{
@@ -365,6 +398,10 @@ namespace Urbanworks.Client
             });
             reviewLotButton=Command(controls,null,"Review",ReviewLot);
             confirmLotButton=Command(controls,null,"Confirm",ConfirmLot);
+            recalculateLotButton=Command(controls,null,"Recalculate preview",RecalculateDrawnLot);
+            editLotDraftButton=Command(controls,null,"Edit draft",ResumeLotDraft);
+            removeLotDraftPointButton=Command(controls,null,"Remove last point",RemoveLastLotDraftPoint,
+                available:()=>drawingLot && !reviewingLot && lotDraft.Count>0);
             cancelLotButton=Command(controls,null,"Cancel",ClearLotDraft);
             var displayControls=new VisualElement();
             displayControls.AddToClassList("row");
@@ -396,7 +433,10 @@ namespace Urbanworks.Client
                 confirmLotButton.name=confirmTitle;
                 confirmLotButton.Q<Label>().text=confirmTitle;
             }
-            Visible(confirmLotButton,reviewingLot && lotProposal!=null);
+            Visible(confirmLotButton,reviewingLot && lotProposal!=null && lotDiagnostic.Refusal==LotRefusal.None);
+            Visible(recalculateLotButton,drawingLot && reviewingLot && lotDiagnostic.Refusal==LotRefusal.StaleProposal);
+            Visible(editLotDraftButton,drawingLot && reviewingLot && lotDiagnostic.Refusal!=LotRefusal.None);
+            Visible(removeLotDraftPointButton,drawingLot && !reviewingLot && lotDraft.Count>0);
             Visible(cancelLotButton,LotBusy);
             var current=book.Lots.Assessment(selectedLot);
             book.Lots.TryGet(selectedLot,out var lot);
@@ -405,7 +445,7 @@ namespace Urbanworks.Client
                 foreach(var change in lotProposal.Assessments)
                     if(change.After?.LotId==lotProposal.Added[0].Id)pending=change.After;
             lotTitle.text=reviewingLot?"Lot preview":selectedLot==0?"Lots":"Lot #"+selectedLot;
-            lotDetails.text=reviewingLot?(lotProposal==null?DescribeLotRefusal():pending==null?
+            lotDetails.text=reviewingLot?(lotDiagnostic.Refusal!=LotRefusal.None || lotProposal==null?DescribeLotRefusal():pending==null?
                 "Review · "+lotProposal.Removed.Count+" removed / "+lotProposal.Added.Count+" proposed":
                 DescribeLot(lotProposal.Added[0],pending)):
                 drawingLot?(lotRectangle?"Click two opposite corners.":"Click vertices. Click the first vertex or Review to close."):
@@ -446,9 +486,9 @@ namespace Urbanworks.Client
             string state=result.State switch
             {
                 LotAssessmentState.Valid => "Valid frontage",
-                LotAssessmentState.ValidWithLostFrontages => "Partial frontage loss",
+                LotAssessmentState.ValidWithLostFrontages => DescribePartialFrontage(lot,result),
                 LotAssessmentState.Inconclusive => "Inconclusive support",
-                LotAssessmentState.NoValidFrontage => "No valid frontage",
+                LotAssessmentState.NoValidFrontage => DescribeShortFrontage(result) ?? "No valid frontage",
                 _ => "Assessment pending"
             };
             var area=result.BuildableRegion;
@@ -457,14 +497,45 @@ namespace Urbanworks.Client
                 (area==null?"unavailable":area.IsEmpty?"empty after setbacks":LotNumber(area.Area,"#,0")+" m²");
         }
 
+        private static string DescribePartialFrontage(Lot lot,LotAssessment result)
+        {
+            foreach(var frontage in result.Frontages)
+            {
+                double supported=0;
+                bool lost=false;
+                foreach(var support in frontage.Supports)
+                {
+                    if(support.HasContact && !support.Ambiguous)supported+=support.End-support.Start;
+                    else if(!support.Ambiguous)lost=true;
+                }
+                if(lost)
+                    return "Partial frontage loss · "+LotNumber(supported,"0.0")+" m supported of "+
+                        LotNumber(lot.Boundary.EdgeLength(frontage.Reference.EdgeIndex),"0.0")+" m edge";
+            }
+            return "Partial frontage loss";
+        }
+
+        private static string DescribeShortFrontage(LotAssessment result)
+        {
+            // The assessment determines eligibility. These lengths only explain a short measured contact.
+            double minimum=default(LotAnchorInterval).MinimumLength;
+            double length=result.ConfirmedFrontageLength;
+            return result.State==LotAssessmentState.NoValidFrontage && length>0 && length<minimum?
+                ShortFrontage(length,minimum):null;
+        }
+
+        private static string ShortFrontage(double actual,double minimum)=>
+            "Frontage too short · "+LotNumber(actual,"0.0")+" m of "+LotNumber(minimum,"0.0")+" m required";
+
         private string DescribeLotRefusal() => lotDiagnostic.Refusal switch
         {
-            LotRefusal.Overlap => "Overlaps lot #"+lotDiagnostic.OtherLotId,
-            LotRefusal.RoadIntrusion => "Overlaps road: "+LotNumber(lotDiagnostic.Area,"#,0.##")+" m²",
+            LotRefusal.Overlap => lotDiagnostic.OtherLotId==0?"Overlapping lots":
+                "Overlap with lot "+LotNumber(lotDiagnostic.OtherLotId,"0000"),
+            LotRefusal.RoadIntrusion => "Road overlaps lot · "+LotNumber(lotDiagnostic.Area,"#,0.##")+" m²",
             LotRefusal.StaleFrontage => "Candidate changed. Select it again.",
-            LotRefusal.StaleProposal => "The city changed. Review the lot again.",
+            LotRefusal.StaleProposal => "Proposal outdated",
             LotRefusal.InvalidFrontage => "The edge cannot be fitted to eligible sidewalk frontage.",
-            LotRefusal.LockedLot => "This lot is locked after construction.",
+            LotRefusal.LockedLot => "Parameters locked",
             LotRefusal.InvalidDefinition => "This lot has no buildable area or the parameters are invalid.",
             LotRefusal.IncompatibleDefinitions => "These lots have different types or construction parameters.",
             LotRefusal.PiecesDoNotMatch => "The operation must produce simple lots with matching boundaries.",

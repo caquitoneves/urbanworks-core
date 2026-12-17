@@ -24,6 +24,7 @@ namespace Urbanworks.Client
         private float lotMaxHeight,lotMaxCoverage;
         private LotParking lotParking;
         private long lotDefinitionRevision;
+        private LotChange lotDefinitionProposal;
 
         private void BuildLotEditorHud()
         {
@@ -220,6 +221,8 @@ namespace Urbanworks.Client
             if(!book.Lots.TryGet(selectedLot,out var lot))return;
             lotDefinitionOpen=true;
             lotShowBuilding=false;
+            lotDefinitionProposal=null;
+            lotDiagnostic=default;
             lotCatalogOpen=false;
             lotDefinitionRevision=book.Revision;
             var state=lot.Definition;
@@ -306,30 +309,70 @@ namespace Urbanworks.Client
                 Command(chips,null,key.ToString(),()=>lotParking=key,()=>lotParking==key,()=>!locked);
             var actionsRow=new VisualElement();
             actionsRow.AddToClassList("row");
-            lotDefinitionPanel.Add(actionsRow);
             if(!locked)
             {
                 var note=Text(lotDefinitionPanel,"After confirming, parameters are locked.");
                 note.style.fontSize=11;
-                var confirm=Command(actionsRow,null,"Confirm parameters",()=>{
-                    if(!LotDefinition.TryCreate(activeLotType,LotLifecycle.BuiltLocked,lotMaxHeight,lotMaxCoverage/100.0,lotParking,out var value))
-                        return;
-                    lotDefinitionOpen=false;
-                    SetLotProposal(book.DefineLot(lot.Id,value,lotDefinitionRevision,out lotDiagnostic));
-                    if(lotProposal!=null)ConfirmLot();
-                },()=>true);
+                lotDefinitionPanel.Add(actionsRow);
+                var feedback=Text(lotDefinitionPanel,"");
+                feedback.style.whiteSpace=WhiteSpace.Normal;
+                feedback.style.color=new Color(1,.72f,.30f);
+                VisualElement recalculate=null;
+                VisualElement confirm=null;
+                confirm=Command(actionsRow,null,"Confirm parameters",()=>ReviewParameters(false),()=>true,
+                    ()=>lotDiagnostic.Refusal!=LotRefusal.StaleProposal);
                 confirm.style.backgroundColor=accent;
                 confirm.Q<Label>().style.color=new Color(.06f,.12f,.15f);
+                recalculate=Command(actionsRow,null,"Recalculate preview",()=>ReviewParameters(true));
+                recalculate.name="lot-definition-recalculate";
+                Visible(recalculate,false);
+
+                void ReviewParameters(bool refreshRevision)
+                {
+                    if(refreshRevision)lotDefinitionRevision=book.Revision;
+                    if(!LotDefinition.TryCreate(activeLotType,LotLifecycle.BuiltLocked,lotMaxHeight,
+                        lotMaxCoverage/100.0,lotParking,out var value))
+                        lotDiagnostic=new LotDiagnostic(LotRefusal.InvalidDefinition,lot.Id);
+                    else
+                    {
+                        var change=!refreshRevision && lotDefinitionProposal!=null &&
+                            lotDefinitionProposal.Added[0].Definition.Equals(value)?
+                            lotDefinitionProposal:book.DefineLot(lot.Id,value,lotDefinitionRevision,out lotDiagnostic);
+                        if(change!=null)
+                        {
+                            lotDefinitionProposal=change;
+                            lotDiagnostic=default;
+                            if(!refreshRevision)
+                            {
+                                if(book.Commit(change))
+                                {
+                                    ClearLotDraft();
+                                    return;
+                                }
+                                lotDiagnostic=new LotDiagnostic(LotRefusal.StaleProposal,lot.Id);
+                            }
+                        }
+                        else lotDefinitionProposal=null;
+                    }
+                    feedback.text=lotDiagnostic.Refusal==LotRefusal.None?
+                        "Preview recalculated. Review before confirming.":DescribeLotRefusal();
+                    bool outdated=lotDiagnostic.Refusal==LotRefusal.StaleProposal;
+                    Visible(confirm,!outdated);
+                    Visible(recalculate,outdated);
+                }
             }
             else
             {
                 var show=new Toggle("Show building"){name="Show building"};
                 show.RegisterValueChangedCallback(e=>lotShowBuilding=e.newValue);
                 lotDefinitionPanel.Add(show);
+                lotDefinitionPanel.Add(actionsRow);
             }
             Command(actionsRow,null,locked?"Close":"Cancel",()=>{
                 lotShowBuilding=false;
                 lotDefinitionOpen=false;
+                lotDefinitionProposal=null;
+                lotDiagnostic=default;
             });
 
             void Section(string text)

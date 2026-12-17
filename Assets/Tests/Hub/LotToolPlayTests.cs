@@ -323,12 +323,145 @@ namespace Urbanworks.Client.Tests
             yield return Click("Define lot");
             var toggle=panel.Q<Toggle>("Show building");
             Assert.That(toggle.value,Is.False);
+            Get<Camera>("view").orthographic=false;
+            Set("pitch",56f);
+            Call("PositionCamera");
             yield return Capture("Lot-intelligence-C-building-off");
             toggle.value=true;
             Assert.That(Get<bool>("lotShowBuilding"),Is.True);
             yield return Capture("Lot-intelligence-C-building-on");
             Book.Undo();
             Assert.That(Book.SaveTerritory(),Is.EqualTo(territorial));
+        }
+
+        [UnityTest]
+        public IEnumerator M11_ObsoleteDrawingAndParameterReviewPreserveIntent()
+        {
+            var city=NewCity();
+            AddRoad(city,new Point(-90,0),new Point(105,0));
+            Load(city);
+            Call("BeginLots");
+            Aim(0,12,50);
+            yield return Click("Draw lot");
+            // Keep the entire gesture to the right of the lot HUD in the headless viewport.
+            Tap(new Point(0,6));
+            Tap(new Point(43,6));
+            Tap(new Point(43,28));
+            Tap(new Point(0,28));
+            yield return Click("Review");
+            var proposal=Get<LotChange>("lotProposal");
+            var draft=Get<List<Point>>("lotDraft").ToArray();
+            Assert.That(proposal,Is.Not.Null);
+            Assert.That(proposal.Assessments[0].After.State,Is.EqualTo(LotAssessmentState.Valid));
+            AddLot(Book,Rectangle(63,22,82,37));
+            var afterRevision=Book.SaveTerritory();
+            yield return Click("Confirm lot");
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(afterRevision));
+            Assert.That(Get<LotChange>("lotProposal"),Is.SameAs(proposal));
+            Assert.That(Get<List<Point>>("lotDraft"),Is.EqualTo(draft));
+            Assert.That(Get<Label>("lotDetails").text,Is.EqualTo("Proposal outdated"));
+            yield return Capture("Lot-intelligence-risk1-obsolete-drawing");
+            yield return Click("Recalculate preview");
+            Assert.That(Get<LotChange>("lotProposal"),Is.Not.SameAs(proposal));
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(afterRevision));
+            yield return Click("Confirm lot");
+            long configured=Get<long>("selectedLot");
+
+            yield return Click("Define lot");
+            var panel=hud.Q("lot-definition");
+            panel.Q<Slider>().value=17;
+            AddLot(Book,Rectangle(-79,24,-63,41));
+            afterRevision=Book.SaveTerritory();
+            yield return Click("Confirm parameters");
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(afterRevision));
+            Assert.That(Get<bool>("lotDefinitionOpen"),Is.True);
+            Assert.That(panel.Q<Slider>().value,Is.EqualTo(17));
+            Assert.That(panel.Query<Label>().ToList().Any(x=>x.text=="Proposal outdated"));
+            yield return Capture("Lot-intelligence-risk1-obsolete-parameters");
+            yield return Click("lot-definition-recalculate");
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(afterRevision));
+            Assert.That(panel.Query<Label>().ToList().Any(x=>x.text=="Preview recalculated. Review before confirming."),
+                string.Join(" | ",panel.Query<Label>().ToList().Select(x=>x.text)));
+            yield return Click("Confirm parameters");
+            Assert.That(Book.Lots.TryGet(configured,out var locked),Is.True);
+            Assert.That(locked.Definition.IsLocked,Is.True);
+            Assert.That(locked.Definition.MaxHeight,Is.EqualTo(17));
+            Assert.That(Get<bool>("lotDefinitionOpen"),Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator M11_RefusalsRetainDraftAndDefinitionPanel()
+        {
+            var city=NewCity();
+            AddLot(city,Rectangle(-20,10,20,33));
+            Load(city);
+            Call("BeginLots");
+            Aim(0,12,47);
+            yield return Click("Draw lot");
+            Tap(new Point(-31,8));
+            Tap(new Point(3,8));
+            Tap(new Point(3,24));
+            Tap(new Point(-31,24));
+            var before=Book.SaveTerritory();
+            yield return Click("Review");
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(before));
+            Assert.That(Get<List<Point>>("lotDraft"),Has.Count.EqualTo(4));
+            Assert.That(Get<Label>("lotDetails").text,Is.EqualTo("Overlap with lot 0001"));
+            yield return Capture("Lot-intelligence-refusal-overlap");
+            yield return Click("Edit draft");
+            Assert.That(Get<List<Point>>("lotDraft"),Has.Count.EqualTo(4));
+            yield return Click("Remove last point");
+            Assert.That(Get<List<Point>>("lotDraft"),Has.Count.EqualTo(3));
+            yield return Click("Cancel");
+
+            SelectLot(1);
+            yield return Click("Define lot");
+            yield return Click("Confirm parameters");
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(before));
+            Assert.That(Get<bool>("lotDefinitionOpen"),Is.True);
+            Assert.That(hud.Q("lot-definition").Query<Label>().ToList().Any(
+                x=>x.text.Contains("no buildable area",StringComparison.Ordinal)));
+            yield return Capture("Lot-intelligence-refusal-parameters");
+        }
+
+        [UnityTest]
+        public IEnumerator M11_SidewalkEligibilityAndShortSplitKeepC2Rules()
+        {
+            var city=NewCity();
+            AddRoad(city,new Point(-90,-30),new Point(100,-30),"alley",5);
+            var road=AddRoad(city,new Point(-90,0),new Point(100,0));
+            AddLot(city,Rectangle(-20,6,24,29),new LotFrontage(0,0,44,road));
+            Load(city);
+            SelectLot(1);
+            Aim(0,-4,57);
+            var edge=new Point(-12,-27.5);
+            var pixel=(Vector2)Call("ScreenPoint",edge);
+            var mouse=Mouse.current??InputSystem.AddDevice<Mouse>();
+            InputSystem.QueueDeltaStateEvent(mouse.position,new Vector2(pixel.x,Screen.height-pixel.y));
+            yield return null;
+            var args=new object[]{pixel,0L,0d};
+            Assert.That(((Point)Call("LotPointer",args)-edge).Length,Is.LessThan(.01));
+            Assert.That(args[1],Is.EqualTo(0L));
+            Assert.That(Get<IList>("lotAnchors").Count,Is.Zero);
+            yield return Capture("Lot-intelligence-risk2-no-eligible-sidewalk");
+
+            yield return Click("Split");
+            World(EventType.MouseDown,new Point(-15.8,5));
+            World(EventType.MouseUp,new Point(-15.8,31));
+            var split=Get<LotChange>("lotProposal");
+            Assert.That(split,Is.Not.Null);
+            var shortFront=split.Assessments.Select(delta=>delta.After).Single(
+                assessment=>assessment?.State==LotAssessmentState.NoValidFrontage);
+            Assert.That(shortFront.ConfirmedFrontageLength,Is.EqualTo(4.2).Within(.001));
+            Assert.That((string)Call("DescribeShortFrontage",shortFront),
+                Is.EqualTo("Frontage too short · 4.2 m of 5.0 m required"));
+            yield return Capture("Lot-intelligence-risk3-short-frontage");
+            yield return Click("Confirm");
+            Assert.That(Book.Lots.Count,Is.EqualTo(2));
+            Assert.That(Book.Lots.Assessment(shortFront.LotId).State,Is.EqualTo(LotAssessmentState.NoValidFrontage));
+            var bytes=Book.SaveTerritory();
+            Assert.That(Sketchbook.OpenTerritory(bytes,Get<Dictionary<string,Band[]>>("sections")).SaveTerritory(),
+                Is.EqualTo(bytes));
         }
 
         private void WriteLotFixture(string name,Sketchbook book)
