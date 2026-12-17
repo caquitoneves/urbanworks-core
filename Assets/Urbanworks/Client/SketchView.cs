@@ -156,6 +156,7 @@ namespace Urbanworks.Client
             if(!view || profiles==null){ GUI.Box(new Rect(16,16,440,80),message); return; }
             Styles();
             if(Event.current.type!=EventType.Repaint)return;
+            roadAnchorVisuals.Clear();
             BeginPills();
             DrawTerritory();
             var point=WorldCursor();

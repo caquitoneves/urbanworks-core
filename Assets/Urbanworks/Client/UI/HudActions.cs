@@ -95,8 +95,9 @@ namespace Urbanworks.Client
                 warning=LocalMessage(message);
             Fade(notice,!string.IsNullOrEmpty(warning) && !catalogOpen);
             notice.text=warning??"";
-            bool help=(drawing || ringTool) && constructionHintActive && !constructionHintSeen &&
+            bool help=!lotMode && (drawing || ringTool) && constructionHintActive && !constructionHintSeen &&
                 !catalogOpen && !OverHud(pixel) && !orbitMode;
+            hint.style.visibility=help?Visibility.Visible:Visibility.Hidden;
             Fade(hint,help);
             if(help)
             {

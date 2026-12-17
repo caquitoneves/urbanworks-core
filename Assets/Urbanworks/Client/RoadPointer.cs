@@ -45,7 +45,8 @@ namespace Urbanworks.Client
                 var point=road.Position(i);
                 bool near=(ScreenPoint(point)-ScreenPoint(pointer)).sqrMagnitude<14*14;
                 if(near && (drawing || i==0 || i==road.NodeIds.Count-1))continue;
-                Marker(point,near?15:i==0 || i==road.NodeIds.Count-1?17:11,Cyan);
+                if(drawing && activeRim==0)QueueRoadAnchor(point,road.Path,near);
+                else Marker(point,near?15:i==0 || i==road.NodeIds.Count-1?17:11,Cyan);
             }
         }
 
@@ -89,7 +90,10 @@ namespace Urbanworks.Client
             {
                 if(clicks==0 && guideHeld)DrawAlignmentGuide(result,Cyan);
                 Stroke(pixel,ScreenPoint(result),Color.white,1,true);
-                if(clicks==0 && !guideHeld)Marker(result,31,Cyan);
+                bool roadSnap=match==SpatialMatch.Node || match==SpatialMatch.Passage ||
+                    match==SpatialMatch.Axis || match==SpatialMatch.Midpoint || match==SpatialMatch.Intersection;
+                if(activeRim==0 && endpoint && road!=null && roadSnap)QueueRoadAnchor(result,road.Path,true);
+                else if(clicks==0 && !guideHeld)Marker(result,31,Cyan);
                 if(activeSnapPoint.HasValue && (activeRim!=0 || clicks==0 || curve && clicks==1))
                     PointerLabel(ScreenPoint(result),activeSnapLabel);
             }
@@ -133,7 +137,8 @@ namespace Urbanworks.Client
                 var p=arms[0].Origin;
                 var pixel=ScreenPoint(p);
                 if(pixel.x<0 || pixel.x>Screen.width || pixel.y<0 || pixel.y>Screen.height)continue;
-                Marker(p,arms.Count>2?29:20,Cyan);
+                if(drawing && activeRim==0)QueueRoadAnchor(p,arms[0].Road.Path,false);
+                else Marker(p,arms.Count>2?29:20,Cyan);
                 if(arms.Count<3)continue;
                 string shape=arms.Count==3?"T":arms.Count==4?"X":arms.Count+L(" arms"," braços");
                 if(arms.Count<=4)
