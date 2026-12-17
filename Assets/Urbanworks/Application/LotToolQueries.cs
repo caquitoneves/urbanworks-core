@@ -141,10 +141,38 @@ namespace Urbanworks.Application
         public LotChange PreviewDrawnLot(LotPolygon boundary, IReadOnlyDictionary<Point, long> snapped,
             out LotDiagnostic diagnostic)
         {
+            var ring=boundary.Vertices;
+            var expanded=new List<Point>();
+            var anchors=new Dictionary<Point,long>();
+            for(int i=0;i<ring.Count;i++)
+            {
+                var a=ring[i];
+                var b=ring[(i+1)%ring.Count];
+                expanded.Add(a);
+                if(!snapped.TryGetValue(a,out var road))continue;
+                anchors[a]=road;
+                if(!snapped.TryGetValue(b,out var other) || road!=other)continue;
+                var fit=SidewalkChords(road,a,b);
+                if(fit==null || (fit[0]-a).Length>1e-6 || (fit[fit.Count-1]-b).Length>1e-6)continue;
+                for(int j=1;j<fit.Count-1;j++)
+                {
+                    expanded.Add(fit[j]);
+                    anchors[fit[j]]=road;
+                }
+            }
+            if(expanded.Count!=ring.Count)
+            {
+                if(!LotPolygon.TryCreate(expanded,out boundary,out var fault,out _))
+                {
+                    diagnostic=new LotDiagnostic(LotRefusal.InvalidBoundary,fault:fault);
+                    return null;
+                }
+                ring=boundary.Vertices;
+                snapped=anchors;
+            }
             if (Overlaps(boundary, null, out diagnostic)) return null;
             var network = new LotNetworkGeometry(roads, Layout);
             var references = new List<LotFrontage>();
-            var ring = boundary.Vertices;
             for (int edge = 0; edge < ring.Count; edge++)
             {
                 var a = ring[edge];

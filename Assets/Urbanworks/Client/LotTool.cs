@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Urbanworks.Application;
@@ -97,8 +98,8 @@ namespace Urbanworks.Client
                     if(state==LotAnchorState.Idle)state=LotAnchorState.Hover;
                     if(Event.current?.type==EventType.Repaint)
                         DimensionPill(ScreenPoint(position),state==LotAnchorState.Short?
-                            Meters(interval.Length)+" / "+L("minimum ","mínimo ")+Meters(interval.MinimumLength):
-                            state==LotAnchorState.Occupied?L("Occupied","Ocupado"):Meters(at),new Vector2(0,-23));
+                            LotMeters(interval.Length)+" / minimum "+LotMeters(interval.MinimumLength):
+                            state==LotAnchorState.Occupied?"Occupied":LotMeters(at),new Vector2(0,-23));
                 }
                 lotAnchors.Add((position,at,state));
             }
@@ -136,9 +137,9 @@ namespace Urbanworks.Client
                         LotPolygon.TryCreate(open, out _, out draftFault, out _);
                     }
                     if (road != 0 && !HasHighlightedLotAnchor)
-                        DimensionPill(ScreenPoint(lotCursor), Meters(station), new Vector2(0,-20));
+                        DimensionPill(ScreenPoint(lotCursor), LotMeters(station), new Vector2(0,-20));
                     if (lotDraft.Count != 0)
-                        DimensionPill(ScreenPoint(lotCursor), Meters((lotCursor-lotDraft[lotDraft.Count-1]).Length),
+                        DimensionPill(ScreenPoint(lotCursor), LotMeters((lotCursor-lotDraft[lotDraft.Count-1]).Length),
                             new Vector2(0,23));
                 }
                 else
@@ -246,13 +247,13 @@ namespace Urbanworks.Client
             var controls=new VisualElement();
             controls.AddToClassList("row");
             lotPanel.Add(controls);
-            Command(controls,"snap",L("Snap to road edge","Encaixar na borda viária"),()=>magnet=!magnet,()=>magnet);
-            createLotButton=Command(controls,null,L("Draw lot","Desenhar lote"),()=>{
+            Command(controls,"snap","Snap to road edge",()=>magnet=!magnet,()=>magnet);
+            createLotButton=Command(controls,null,"Draw lot",()=>{
                 ClearLotDraft(); selectedLot=0; drawingLot=true;
             });
-            reviewLotButton=Command(controls,null,L("Review","Revisar"),ReviewLot);
-            confirmLotButton=Command(controls,null,L("Confirm","Confirmar"),ConfirmLot);
-            cancelLotButton=Command(controls,null,L("Cancel","Cancelar"),ClearLotDraft);
+            reviewLotButton=Command(controls,null,"Review",ReviewLot);
+            confirmLotButton=Command(controls,null,"Confirm",ConfirmLot);
+            cancelLotButton=Command(controls,null,"Cancel",ClearLotDraft);
             var list=new ScrollView();
             list.style.maxHeight=148;
             lotPanel.Add(list);
@@ -274,59 +275,68 @@ namespace Urbanworks.Client
             var current=book.Lots.Assessment(selectedLot);
             book.Lots.TryGet(selectedLot,out var lot);
             var pending=lotProposal?.Assessments[0].After;
-            lotTitle.text=reviewingLot?L("Lot preview","Prévia do lote"):
-                selectedLot==0?L("Lots","Lotes"):L("Lot #","Lote #")+selectedLot;
+            lotTitle.text=reviewingLot?"Lot preview":selectedLot==0?"Lots":"Lot #"+selectedLot;
             lotDetails.text=reviewingLot?(pending==null?DescribeLotRefusal():DescribeLot(lotProposal.Added[0],pending)):
-                drawingLot?L("Click vertices. Click the first vertex or Review to close.",
-                    "Clique nos vértices. Clique no primeiro ou em Revisar para fechar."):
-                current==null?L("Select a lot or draw a new one.","Selecione um lote ou desenhe um novo."):
-                DescribeLot(lot,current)+
-                L("\nDrag a vertex to edit.","\nArraste um vértice para editar.");
+                drawingLot?"Click vertices. Click the first vertex or Review to close.":
+                current==null?"Select a lot or draw a new one.":DescribeLot(lot,current)+"\nDrag a vertex to edit.";
             var assessment=LotBusy?null:current;
-            Visible(lotCandidates,assessment?.Candidates.Count>0);
             if (ReferenceEquals(listedAssessment,assessment) && listedRevision==book.Revision)return;
             listedAssessment=assessment;
             listedRevision=book.Revision;
             lotCandidates.Clear();
-            if (assessment==null)return;
+            if (assessment==null){Visible(lotCandidates,false);return;}
             long revision=book.Revision;
+            var offered=new HashSet<(int,long)>();
+            foreach(var frontage in assessment.Frontages)
+                foreach(var support in frontage.Supports)
+                {
+                    int edge=frontage.Reference.EdgeIndex;
+                    long road=support.RoadId;
+                    if(support.HasContact || support.Ambiguous || !offered.Add((edge,road)))continue;
+                    Command(lotCandidates,null,"Fit edge "+(edge+1)+" to sidewalk",()=>{
+                        lotProposal=book.PreviewFitLotFrontage(assessment.LotId,edge,road,revision,out lotDiagnostic);
+                        reviewingLot=true;
+                    });
+                }
             foreach (var candidate in assessment.Candidates)
             {
-                string title=L("Accept road #","Aceitar via #")+candidate.RoadId+
-                    " · "+L("edge ","aresta ")+(candidate.EdgeIndex+1)+" · "+Meters(candidate.Start)+"–"+Meters(candidate.End);
+                string title="Accept road #"+candidate.RoadId+
+                    " · edge "+(candidate.EdgeIndex+1)+" · "+LotMeters(candidate.Start)+"–"+LotMeters(candidate.End);
                 Command(lotCandidates,null,title,()=>{
                     lotProposal=book.AcceptLotFrontage(assessment.LotId,candidate,revision,out lotDiagnostic);
                     reviewingLot=true;
                 });
             }
+            Visible(lotCandidates,lotCandidates.contentContainer.childCount>0);
         }
 
         private string DescribeLot(Lot lot,LotAssessment result)
         {
             string state=result.State switch
             {
-                LotAssessmentState.Valid => L("Valid frontage","Frente válida"),
-                LotAssessmentState.ValidWithLostFrontages => L("Partial frontage loss","Perda parcial de frente"),
-                LotAssessmentState.Inconclusive => L("Inconclusive support","Apoio inconclusivo"),
-                LotAssessmentState.NoValidFrontage => L("No valid frontage","Sem frente válida"),
-                _ => L("Assessment pending","Avaliação pendente")
+                LotAssessmentState.Valid => "Valid frontage",
+                LotAssessmentState.ValidWithLostFrontages => "Partial frontage loss",
+                LotAssessmentState.Inconclusive => "Inconclusive support",
+                LotAssessmentState.NoValidFrontage => "No valid frontage",
+                _ => "Assessment pending"
             };
             var area=result.BuildableRegion;
-            return state+"\n"+L("Area: ","Área: ")+Number(lot.Boundary.Area)+" m² · "+
-                L("Frontage: ","Testada: ")+Meters(result.ConfirmedFrontageLength)+"\n"+
-                L("Buildable area: ","Área edificável: ")+
-                (area==null?L("unavailable","indisponível"):area.IsEmpty?
-                    L("empty after setbacks","vazia após recuos"):Number(area.Area)+" m²");
+            return state+"\nArea: "+LotNumber(lot.Boundary.Area,"#,0")+" m² · "+
+                "Frontage: "+LotMeters(result.ConfirmedFrontageLength)+"\nBuildable area: "+
+                (area==null?"unavailable":area.IsEmpty?"empty after setbacks":LotNumber(area.Area,"#,0")+" m²");
         }
 
         private string DescribeLotRefusal() => lotDiagnostic.Refusal switch
         {
-            LotRefusal.Overlap => L("Overlaps lot #","Sobrepõe o lote #")+lotDiagnostic.OtherLotId,
-            LotRefusal.RoadIntrusion => L("Overlaps road: ","Invade a via: ")+lotDiagnostic.Area.ToString("0.##")+" m²",
-            LotRefusal.StaleFrontage => L("Candidate changed. Select it again.","A candidata mudou. Selecione-a novamente."),
-            LotRefusal.StaleProposal => L("The city changed. Review the lot again.","A cidade mudou. Revise o lote novamente."),
-            LotRefusal.InvalidFrontage => L("Candidate has no confirmed contact.","A candidata está sem contato confirmado."),
-            _ => L("Invalid polygon: ","Polígono inválido: ")+lotDiagnostic.Fault
+            LotRefusal.Overlap => "Overlaps lot #"+lotDiagnostic.OtherLotId,
+            LotRefusal.RoadIntrusion => "Overlaps road: "+LotNumber(lotDiagnostic.Area,"#,0.##")+" m²",
+            LotRefusal.StaleFrontage => "Candidate changed. Select it again.",
+            LotRefusal.StaleProposal => "The city changed. Review the lot again.",
+            LotRefusal.InvalidFrontage => "The edge cannot be fitted to eligible sidewalk frontage.",
+            _ => "Invalid polygon: "+lotDiagnostic.Fault
         };
+
+        private static string LotNumber(double value,string format)=>value.ToString(format,CultureInfo.GetCultureInfo("en-US"));
+        private static string LotMeters(double value)=>LotNumber(value,"#,0.#")+" m";
     }
 }

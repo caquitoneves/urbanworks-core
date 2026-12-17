@@ -165,17 +165,26 @@ namespace Urbanworks.Client
 
         private void ProcessWorld(WorldEvent ev,Vector2 mouse)
         {
+            bool blocked=mouse.x<0 || mouse.y<0 || mouse.x>=Screen.width || mouse.y>=Screen.height || OverHud(mouse);
+            bool navigation=ev.type==EventType.ScrollWheel ||
+                ev.type==EventType.MouseDown && (ev.button==2 || ev.button==1 && ev.alt);
+            if(navigation)
+            {
+                if(!CameraLeftGesture)CameraGesture(ev,mouse,blocked);
+                return;
+            }
+            if(cameraButton>=0 && ev.button==0 &&
+                (ev.type==EventType.MouseDown || ev.type==EventType.MouseDrag || ev.type==EventType.MouseUp))return;
             if(frozen)
             {
-                bool reviewPanel=OverHud(mouse);
-                CameraGesture(ev,mouse,reviewPanel);
+                if(ev.type==EventType.MouseDown && ev.button==1 && !blocked)
+                {EndMove();return;}
+                if(ev.type==EventType.KeyDown && ev.keyCode==KeyCode.Escape){EndMove();return;}
                 ReviewMove(ev);
                 return;
             }
-            bool outside=mouse.x<0 || mouse.y<0 || mouse.x>=Screen.width || mouse.y>=Screen.height;
             RefreshSelection();
             if(ev.type==EventType.Repaint)DrawSelection();
-            bool blocked=outside || OverHud(mouse);
             // Clique no mapa recolhe os orbs e continua chegando ao mapa (não é consumido).
             if(ev.type==EventType.MouseDown && !blocked && AnyOrbOpen)CollapseOrbs();
             if(catalogOpen && !blocked && ev.type==EventType.MouseDown)
@@ -223,8 +232,8 @@ namespace Urbanworks.Client
             if(!drawing && HandleEndpoints(ev,blocked))return;
             var p=profiles[profile];
 
-            if(drawing && ev.type==EventType.MouseDown && ev.button==1 && !blocked)
-            {if(clicks==0)StopDrawing();else ResetDraft();ev.Use();return;}
+            if(drawing && clicks>0 && ev.type==EventType.MouseDown && ev.button==1 && !blocked)
+            {ResetDraft();ev.Use();return;}
             if(CameraGesture(ev,mouse,blocked))return;
 
             if(!drawing)return;

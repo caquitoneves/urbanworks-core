@@ -140,8 +140,8 @@ namespace Urbanworks.Client
             if(orbitMode){CameraGesture(ev,mouse,blocked);return;}
             if(!ringTool)return;
             if(ev.type==EventType.KeyDown && ev.keyCode==KeyCode.Return && ringLocked && proposal!=null){EndCircle(true);ev.Use();return;}
-            if(ev.type==EventType.MouseDown && ev.button==1 && !blocked)
-            {if(ringPlaced)CancelCirclePreview();else StopDrawing();ev.Use();return;}
+            if(ringPlaced && ev.type==EventType.MouseDown && ev.button==1 && !blocked)
+            {CancelCirclePreview();ev.Use();return;}
             if(ev.type==EventType.MouseUp && ev.button==0)ringDrag=0;
             if(cameraButton>=0 || ev.type==EventType.ScrollWheel || ev.button!=0)
             {if(CameraGesture(ev,mouse,blocked))return;}

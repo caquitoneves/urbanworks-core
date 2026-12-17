@@ -12,7 +12,7 @@ namespace Urbanworks.Client
             public int button;
             public Vector2 mousePosition,delta;
             public KeyCode keyCode;
-            public bool control,shift;
+            public bool control,shift,alt;
             public void Use()=>type=EventType.Used;
         }
 
@@ -38,6 +38,7 @@ namespace Urbanworks.Client
             }
             var keys=Keyboard.current;
             if(keys==null)return;
+            PanWithKeys(keys);
             Press(keys.escapeKey,KeyCode.Escape);
             Press(keys.deleteKey,KeyCode.Delete);
             Press(keys.enterKey,KeyCode.Return);
@@ -65,7 +66,8 @@ namespace Urbanworks.Client
                 if(button.wasPressedThisFrame)Send(EventType.MouseDown);
                 else if(index==0 && button.isPressed && mouse.delta.ReadValue()!=Vector2.zero)Send(EventType.MouseDrag);
                 if(button.wasReleasedThisFrame)Send(EventType.MouseUp);
-                void Send(EventType type)=>ProcessWorld(new WorldEvent{type=type,button=index,mousePosition=point},point);
+                void Send(EventType type)=>ProcessWorld(new WorldEvent{type=type,button=index,mousePosition=point,
+                    alt=Keyboard.current?.altKey.isPressed==true},point);
             }
         }
     }

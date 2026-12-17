@@ -7,6 +7,7 @@ using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
 using UnityEngine.UIElements.TestFramework;
@@ -24,6 +25,173 @@ namespace Urbanworks.Client.Tests
         private VisualElement hud;
         private Sketchbook Book => Get<Sketchbook>("book");
         private string Evidence => Environment.GetEnvironmentVariable("URBANWORKS_U087_EVIDENCE");
+
+        [UnityTest]
+        public IEnumerator L1_CameraNavigationPreservesLotAndRoadDrafts()
+        {
+            if(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                // The batch player can deliver physical-pointer state inconsistently. Exercise the
+                // same camera gesture API directly here; the graphical run tests input dispatch.
+                Call("BeginLots");
+                Set("drawingLot",true);
+                var draft=Get<List<Point>>("lotDraft");
+                draft.Add(new Point(-70,4));
+                var start=new Vector2(200,200);
+                var finish=start+new Vector2(43,18);
+                var kind=typeof(SketchView).GetNestedType("WorldEvent",BindingFlags.NonPublic);
+                var down=Activator.CreateInstance(kind);
+                kind.GetField("type").SetValue(down,EventType.MouseDown);
+                kind.GetField("button").SetValue(down,1);
+                kind.GetField("alt").SetValue(down,true);
+                float yaw=Get<float>("yaw");
+                Assert.That(Call("CameraGesture",down,start,false),Is.True);
+                Call("UpdateCameraGesture",finish,true,false);
+                Call("UpdateCameraGesture",finish,false,true);
+                Assert.That(Get<float>("yaw"),Is.Not.EqualTo(yaw));
+                Assert.That(Get<Camera>("view").orthographic,Is.False);
+                Assert.That(Get<int>("cameraButton"),Is.EqualTo(-1));
+                Assert.That(Get<bool>("drawingLot"),Is.True);
+                Assert.That(draft,Has.Count.EqualTo(1));
+                yield break;
+            }
+            var mouse=InputSystem.AddDevice<Mouse>();
+            var keyboard=InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                Call("BeginLots");
+                Set("drawingLot",true);
+                var draft=Get<List<Point>>("lotDraft");
+                draft.Add(new Point(-70,4));
+                yield return Gesture(1,true);
+                Assert.That(Get<float>("yaw"),Is.Not.Zero);
+                Assert.That(draft.Count,Is.EqualTo(1));
+                var focus=Get<Vector3>("focus");
+                yield return Gesture(2,false);
+                Assert.That(Get<Vector3>("focus"),Is.Not.EqualTo(focus));
+                yield return Zoom();
+                Assert.That(draft.Count,Is.EqualTo(1));
+                yield return Gesture(1,false);
+                Assert.That(Get<bool>("drawingLot"),Is.False,"Plain RMB cancels a lot draft.");
+                float yaw=Get<float>("yaw");
+                yield return Gesture(1,false);
+                Assert.That(Get<float>("yaw"),Is.Not.EqualTo(yaw),"Plain RMB orbits in idle lot mode.");
+
+                foreach(bool curved in new[]{false,true})
+                {
+                    Call("BeginRoadMode",curved);
+                    Set("clicks",1);
+                    Set("start",new Point(-70,7));
+                    yaw=Get<float>("yaw");
+                    yield return Gesture(1,true);
+                    Assert.That(Get<float>("yaw"),Is.Not.EqualTo(yaw));
+                    yield return Zoom();
+                    Assert.That(Get<int>("clicks"),Is.EqualTo(1));
+                    yield return Gesture(1,false);
+                    Assert.That(Get<int>("clicks"),Is.Zero);
+                }
+
+                Call("BeginCircle");
+                yaw=Get<float>("yaw");
+                yield return Gesture(1,false);
+                Assert.That(Get<float>("yaw"),Is.Not.EqualTo(yaw));
+                yield return Zoom();
+                Assert.That(Get<bool>("ringTool"),Is.True);
+                Call("StopDrawing");
+                Set("multi",true);
+                yield return Zoom();
+                Set("multi",false);
+                yield return Zoom();
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);
+                InputSystem.RemoveDevice(keyboard);
+            }
+
+            IEnumerator Gesture(int button,bool alt)
+            {
+                var origin=new Vector2(Screen.width*.47f,Screen.height*.53f);
+                var end=origin+new Vector2(43,18);
+                InputSystem.QueueStateEvent(keyboard,alt?new KeyboardState(Key.LeftAlt):new KeyboardState());
+                InputSystem.QueueStateEvent(mouse,new MouseState{position=origin});
+                yield return null;
+                InputSystem.QueueStateEvent(mouse,new MouseState{position=origin,buttons=(ushort)(1<<button)});
+                yield return null;
+                InputSystem.QueueStateEvent(mouse,new MouseState{position=end,buttons=(ushort)(1<<button)});
+                yield return null;
+                InputSystem.QueueStateEvent(mouse,new MouseState{position=end});
+                InputSystem.QueueStateEvent(keyboard,new KeyboardState());
+                yield return null;
+                yield return null;
+            }
+
+            IEnumerator Zoom()
+            {
+                var camera=Get<Camera>("view");
+                float size=camera.orthographicSize;
+                InputSystem.QueueStateEvent(mouse,new MouseState
+                    {position=new Vector2(Screen.width*.47f,Screen.height*.53f),scroll=new Vector2(0,1)});
+                yield return null;
+                yield return null;
+                Assert.That(camera.orthographicSize,Is.LessThan(size));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator L1_CurvedSidewalkFitReproducesPartialFrontage()
+        {
+            var city=NewCity();
+            var road=AddRoad(city,new Point(-80,0),new Point(80,0));
+            AddRoad(city,new Point(-80,0),new Point(0,90));
+            AddRoad(city,new Point(0,90),new Point(80,0));
+            var triangle=Polygon(new Point(-43.7,6),new Point(43.7,6),new Point(0,57));
+            AddLot(city,triangle,new LotFrontage(0,0,triangle.EdgeLength(0),road));
+            Assert.That(city.Commit(city.Reshape(road,new Point(0,-1.0311),out var why,out _)),Is.True,why);
+            Load(city);
+            SelectLot(1);
+            Aim(0,19,53);
+            var before=Book.SaveTerritory();
+            var partial=Book.Lots.Assessment(1);
+            Assert.That(partial.State,Is.EqualTo(LotAssessmentState.ValidWithLostFrontages));
+            Assert.That(partial.ConfirmedFrontageLength,Is.EqualTo(68.1).Within(.05));
+            Assert.That(triangle.EdgeLength(0),Is.EqualTo(87.4).Within(.00001));
+            yield return Capture("L1-lot-before-work");
+            Aim(0,19,142);
+            yield return Capture("L1-lot-before-wide");
+            Aim(0,19,53);
+            yield return Click("Fit edge 1 to sidewalk");
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(before));
+            Assert.That(Get<LotChange>("lotProposal").Assessments[0].After.State,Is.EqualTo(LotAssessmentState.Valid));
+            yield return Capture("L1-lot-preview-work");
+            yield return Click("Confirm");
+            var after=Book.Lots.Assessment(1);
+            Assert.That(after.ConfirmedFrontageLength,Is.EqualTo(87.406).Within(.02));
+            Assert.That(after.IntrusionArea,Is.Zero);
+            Assert.That(Book.Lots.All.Single().Boundary.Count,Is.GreaterThan(3));
+            yield return Capture("L1-lot-after-work");
+            Aim(0,19,142);
+            yield return Capture("L1-lot-after-wide");
+            var saved=Book.SaveTerritory();
+            Assert.That(Sketchbook.OpenTerritory(saved,Get<Dictionary<string,Band[]>>("sections")).SaveTerritory(),
+                Is.EqualTo(saved));
+            var mouse=Mouse.current??InputSystem.AddDevice<Mouse>();
+            Call("BeginRoadMode",false);
+            Aim(0,19,53);
+            Point target=Book.Road(road).Path.At(.5);
+            yield return AimAtRoad();
+            yield return Capture("L1-road-after-work");
+            Aim(0,19,142);
+            yield return AimAtRoad();
+            yield return Capture("L1-road-after-wide");
+
+            IEnumerator AimAtRoad()
+            {
+                var pixel=(Vector2)Call("ScreenPoint",target);
+                InputSystem.QueueDeltaStateEvent(mouse.position,new Vector2(pixel.x,Screen.height-pixel.y));
+                yield return new WaitForSecondsRealtime(.25f);
+            }
+        }
 
         [UnitySetUp]
         public IEnumerator OpenLab()
