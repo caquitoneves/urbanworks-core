@@ -46,7 +46,8 @@ namespace Urbanworks.Application
 
         private LotChange AssessLots(LotChangeKind kind, Lot[] removed, Lot[] added, long next,
             out LotDiagnostic diagnostic, IReadOnlyList<LotFrontage> references = null,
-            IReadOnlyList<Point> deformed = null)
+            IReadOnlyList<Point> deformed = null, LotNetworkGeometry network = null,
+            IReadOnlyList<AssessedFrontage> approved = null)
         {
             var results = new SortedDictionary<long, LotAssessmentChange>();
             diagnostic = default;
@@ -54,12 +55,13 @@ namespace Urbanworks.Application
                 results.Add(predecessor.Id, new LotAssessmentChange(Lots.Assessment(predecessor.Id), null));
             if (added.Length > 0)
             {
-                var evaluator = new LotRevalidator(new LotNetworkGeometry(roads, Layout), setbacks);
+                var evaluator = new LotRevalidator(network ?? new LotNetworkGeometry(roads, Layout), setbacks);
                 foreach (var lot in added)
                 {
                     results.TryGetValue(lot.Id, out var prior);
-                    var inherited = references == null ? RemapFrontages(removed, lot, deformed,kind==LotChangeKind.Merge) : null;
-                    var result = evaluator.Evaluate(lot, inherited, references);
+                    var inherited = approved ?? (references == null ?
+                        RemapFrontages(removed, lot, deformed, kind==LotChangeKind.Merge) : null);
+                    var result = evaluator.Evaluate(lot, inherited, references, preserveReferences: approved != null);
                     if (result.State == LotAssessmentState.Invalid)
                     {
                         diagnostic = new LotDiagnostic(LotRefusal.RoadIntrusion, lot.Id,

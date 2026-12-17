@@ -223,12 +223,13 @@ namespace Urbanworks.Client
             Fade(actions,false);Fade(hint,false);Fade(details,false);Fade(notice,false);
             BuildOrbs();
             var categories=Q("categories");
-            Command(categories,"roads",L("Roads","Vias"),()=>{if(drawing || ringTool)StopDrawing();else BeginRoadMode(curve);},()=>!multi);
+            Command(categories,"roads",L("Roads","Vias"),()=>{if(drawing || ringTool)StopDrawing();else BeginRoadMode(curve);},()=>!multi && !lotMode);
             void Future(string icon,string title)=>Command(categories,icon,title+L(" · Coming soon"," · Em breve"),null,null,()=>false);
-            Future("lots",L("Zoning / Lots","Zoneamento / Lotes"));Future("transit",L("Transit","Transporte"));
+            Command(categories,"lots",L("Lots","Lotes"),()=>{if(lotMode)LeaveLots();else BeginLots();},()=>lotMode);
+            Future("transit",L("Transit","Transporte"));
             Future("utilities",L("Utilities","Serviços"));Future("parks",L("Parks / Nature","Parques / Natureza"));
             Command(categories,"multi",L("Multi-select","Seleção múltipla"),()=>{
-                bool enable=!multi;StopDrawing();ClearGroup();ClearSelection();multi=enable;
+                bool enable=!multi;LeaveLots();StopDrawing();ClearGroup();ClearSelection();multi=enable;
             },()=>multi);
             Command(categories,"undo",L("Undo (Ctrl+Z)","Desfazer (Ctrl+Z)"),()=>UndoNetwork(false),null,()=>book.CanUndo);
             Command(categories,"redo",L("Redo (Ctrl+Y)","Refazer (Ctrl+Y)"),()=>UndoNetwork(true),null,()=>book.CanRedo);
@@ -239,6 +240,7 @@ namespace Urbanworks.Client
             Command(Q("aids"),"snap",L("Snap","Encaixe"),()=>{magnet=!magnet;ResetInteraction();ClearGuideState();},()=>magnet);
             BuildCatalog();
             BuildActions();
+            BuildLotHud();
             actions.RemoveFromClassList("motion");
             dock.RemoveFromClassList("motion");
             Q("drawer").RemoveFromClassList("motion");
@@ -273,7 +275,7 @@ namespace Urbanworks.Client
             if(open)
             {
                 Visible(Q("categories"),infra);
-                Visible(Q("tools"),infra && !multi);
+                Visible(Q("tools"),infra && !multi && !lotMode);
                 Visible(Q("radius"),ringTool);
                 Visible(Q("ringActions"),ringTool && ringPlaced && ringLocked && !catalogOpen);
             }
@@ -285,6 +287,7 @@ namespace Urbanworks.Client
             foreach(var fn in refresh)fn();
             SyncCatalog();
             SyncActions();
+            SyncLotHud();
             if(popup.ClassListContains("shown") && (popupSource?.panel==null ||
                 popupSource.pickingMode==PickingMode.Ignore || popupSource.resolvedStyle.display==DisplayStyle.None))
                 Fade(popup,false);

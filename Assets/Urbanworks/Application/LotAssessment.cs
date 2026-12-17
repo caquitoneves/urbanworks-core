@@ -64,6 +64,7 @@ namespace Urbanworks.Application
         public Point? IntrusionLocation { get; }
         public IReadOnlyList<AssessedFrontage> Frontages { get; }
         public IReadOnlyList<LotFrontage> Candidates { get; }
+        public double ConfirmedFrontageLength { get; }
         // These IDs, the reference spans above, the canonical boundary, terrain and
         // the rules/algorithm version form the semantic dependencies. Revision is
         // intentionally not a dependency of an untouched assessment.
@@ -87,6 +88,10 @@ namespace Urbanworks.Application
             IntrusionLocation = location;
             Frontages = frontages.AsReadOnly();
             Candidates = candidates.AsReadOnly();
+            foreach (var frontage in frontages)
+                foreach (var support in frontage.Supports)
+                    if (support.HasContact && !support.Ambiguous)
+                        ConfirmedFrontageLength += support.End - support.Start;
             Roads = Array.AsReadOnly(roads);
             Junctions = Array.AsReadOnly(junctions);
             Setbacks = setbacks;

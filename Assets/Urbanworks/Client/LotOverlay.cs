@@ -1,0 +1,133 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UIElements;
+using Urbanworks.Application;
+using Urbanworks.Domain;
+
+namespace Urbanworks.Client
+{
+    public sealed partial class SketchView
+    {
+        private static Color LotNeon => new Color32(34,230,255,255);
+
+        private void PaintLotFill(MeshGenerationContext context)
+        {
+            var lot=lotProposal!=null?lotProposal.Added[0]:book.Lots.TryGet(selectedLot,out var selectedTerritory)?selectedTerritory:null;
+            if (lot==null || lotFill.panel==null)return;
+            var ring=lot.Boundary.Vertices;
+            var painter=context.painter2D;
+            painter.fillColor=new Color(.13f,.83f,.96f,.14f);
+            painter.BeginPath();
+            painter.MoveTo(RuntimePanelUtils.ScreenToPanel(lotFill.panel,ScreenPoint(ring[0])));
+            for(int i=1;i<ring.Count;i++)
+                painter.LineTo(RuntimePanelUtils.ScreenToPanel(lotFill.panel,ScreenPoint(ring[i])));
+            painter.ClosePath();
+            painter.Fill();
+        }
+
+        private void DrawTerritory()
+        {
+            foreach (var lot in book.Lots.All)
+            {
+                bool selectedNow=lotMode && lot.Id==selectedLot;
+                bool highlighted=selectedNow || lotMode && lot.Id==hoverLot;
+                DrawLotRing(lot.Boundary.Vertices,selectedNow?LotNeon:highlighted?Cyan:new Color(.41f,.86f,.91f,.42f),
+                    highlighted?2.6f:1.15f);
+                if (!lotMode)continue;
+                var assessment=book.Lots.Assessment(lot.Id);
+                DrawFrontages(lot,assessment);
+                if (!selectedNow || reviewingLot || vertexDraft!=null)continue;
+                DrawBuildable(assessment);
+                foreach (var vertex in lot.Boundary.Vertices) Marker(vertex,13,LotNeon);
+            }
+
+            if (proposal!=null && !hideDraft && (!displaced || frozen))
+                foreach(var delta in proposal.LotAssessments)
+                    if (book.Lots.TryGet(delta.LotId,out var affected))
+                    {
+                        DrawLotRing(affected.Boundary.Vertices,Cyan,2,true);
+                        DrawFrontages(affected,delta.After);
+                    }
+            if (diagnostic is SpatialDiagnostic roadFailure && roadFailure.Kind==SpatialDiagnosticKind.LotIntrusion &&
+                book.Lots.TryGet(roadFailure.LotId,out var intruded))
+            {
+                DrawLotRing(intruded.Boundary.Vertices,Coral,3);
+                Marker(roadFailure.Location,20,Coral);
+                DimensionPill(ScreenPoint(roadFailure.Location),L("Lot #","Lote #")+roadFailure.LotId+
+                    " · "+roadFailure.Area.ToString("0.##")+" m²",new Vector2(0,-25));
+            }
+
+            if (!lotMode)return;
+            if (lotDiagnostic.Refusal==LotRefusal.Overlap && book.Lots.TryGet(lotDiagnostic.OtherLotId,out var conflict))
+                DrawLotRing(conflict.Boundary.Vertices,Coral,3.5f);
+            if (lotDiagnostic.Location is Point location)Marker(location,20,Coral);
+            if (lotProposal!=null)
+            {
+                var proposed=lotProposal.Added[0];
+                DrawLotRing(proposed.Boundary.Vertices,LotNeon,2.4f,true);
+                DrawFrontages(proposed,lotProposal.Assessments[0].After);
+                DrawBuildable(lotProposal.Assessments[0].After);
+                var ring=proposed.Boundary.Vertices;
+                for(int i=0;i<ring.Count;i++)
+                {
+                    var a=ScreenPoint(ring[i]);
+                    var b=ScreenPoint(ring[(i+1)%ring.Count]);
+                    if((b-a).sqrMagnitude>=900)
+                        DimensionPill((a+b)*.5f,Meters(proposed.Boundary.EdgeLength(i)),new Vector2(0,-20));
+                }
+            }
+            else if (vertexDraft!=null)
+                DrawLotRing(vertexDraft,reviewingLot || draftFault!=LotPolygonFault.None?Coral:Cyan,2,true);
+            else if (lotDraft.Count>0)
+            {
+                var tint=reviewingLot || lotDraft.Count>2 && draftFault!=LotPolygonFault.None?Coral:Cyan;
+                for (int i=1;i<lotDraft.Count;i++)
+                    Stroke(ScreenPoint(lotDraft[i-1]),ScreenPoint(lotDraft[i]),tint,2);
+                Stroke(ScreenPoint(lotDraft[lotDraft.Count-1]),ScreenPoint(reviewingLot?lotDraft[0]:lotCursor),tint,2,true);
+                Marker(lotDraft[0],18,Cyan);
+            }
+        }
+
+        private void DrawLotRing(IReadOnlyList<Point> ring,Color color,float width,bool dashed=false)
+        {
+            for(int i=0,j=ring.Count-1;i<ring.Count;j=i++)
+                Stroke(ScreenPoint(ring[j]),ScreenPoint(ring[i]),color,width,dashed);
+        }
+
+        private void DrawBuildable(LotAssessment result)
+        {
+            if (result.BuildableRegion==null)return;
+            var region=result.BuildableRegion;
+            var tint=LotNeon;
+            tint.a=.68f;
+            for (int i=0;i<region.PartCount;i++)
+            {
+                DrawLotRing(region[i].Outer,tint,1.8f,true);
+                for (int j=0;j<region[i].HoleCount;j++)DrawLotRing(region[i].Hole(j),tint,1.8f,true);
+            }
+        }
+
+        private void DrawFrontages(Lot lot, LotAssessment assessment)
+        {
+            var vertices=lot.Boundary.Vertices;
+            var amber=new Color(1,.75f,.29f);
+            var violet=new Color(.83f,.59f,1);
+            foreach (var frontage in assessment.Frontages)
+                foreach(var support in frontage.Supports)
+                    DrawSpan(frontage.Reference.EdgeIndex,support.Start,support.End,
+                        support.Ambiguous?violet:support.HasContact?Cyan:Coral,!support.HasContact,0);
+            foreach(var candidate in assessment.Candidates)
+                DrawSpan(candidate.EdgeIndex,candidate.Start,candidate.End,amber,true,5);
+
+            void DrawSpan(int edge,double start,double end,Color color,bool dashed,float inset)
+            {
+                var a=vertices[edge];
+                var d=(vertices[(edge+1)%vertices.Count]-a)*(1/lot.Boundary.EdgeLength(edge));
+                var first=ScreenPoint(a+d*start);
+                var last=ScreenPoint(a+d*end);
+                var side=new Vector2(last.y-first.y,first.x-last.x).normalized*inset;
+                Stroke(first+side,last+side,color,3.4f,dashed);
+            }
+        }
+    }
+}

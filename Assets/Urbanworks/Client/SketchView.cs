@@ -157,6 +157,7 @@ namespace Urbanworks.Client
             Styles();
             if(Event.current.type!=EventType.Repaint)return;
             BeginPills();
+            DrawTerritory();
             var point=WorldCursor();
             ProcessWorld(new WorldEvent{type=EventType.Repaint,mousePosition=point},point);
         }
@@ -196,6 +197,7 @@ namespace Urbanworks.Client
                     if(settingsOpen){settingsOpen=false;ev.Use();return;}
                     if(AnyOrbOpen){CollapseOrbs();ev.Use();return;}
                     if(catalogOpen){catalogOpen=false;ev.Use();return;}
+                    if(lotMode){if(LotBusy)ClearLotDraft();else LeaveLots();return;}
                     if(ringTool){if(ringPlaced)CancelCirclePreview();else StopDrawing();ev.Use();return;}
                     if(drawing){if(clicks==0)StopDrawing();else ResetDraft();ev.Use();return;}
                     if(!selected.IsEmpty){ClearSelection();ev.Use();return;}
@@ -207,6 +209,7 @@ namespace Urbanworks.Client
                     if(ev.keyCode==KeyCode.Alpha3){BeginCircle();ev.Use();return;}
                 }
             }
+            if(lotMode && !orbitMode){LotInput(ev,mouse,blocked);return;}
             if(ringTool){RingInput(ev,mouse,blocked);return;}
             if(displaced && ev.type==EventType.Repaint)CrossingFeedback();
             if(frozen)return;
@@ -298,6 +301,7 @@ namespace Urbanworks.Client
 
         private void BeginRoadMode(bool curved)
         {
+            LeaveLots();
             drawing=true;ringTool=orbitMode=catalogOpen=hideDraft=false;
             curve=curved;
             ClearSelection();ClearGroup();ResetDraft();
@@ -314,11 +318,12 @@ namespace Urbanworks.Client
         {
             bool groupMode=multi;
             ClearGroup();multi=groupMode;ClearSelection();ResetDraft();
+            ClearLotDraft();
             if(redo)book.Redo();else book.Undo();
             Bake();
             if(ringTool)BeginCircle();
         }
-        public bool CanTransfer => !ringTool && profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen && !groupDown;
+        public bool CanTransfer => !ringTool && profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen && !groupDown && !LotBusy;
 
         public void SaveTerritoryFile(string path)
         {
@@ -339,7 +344,7 @@ namespace Urbanworks.Client
                     throw new InvalidDataException("Perfil ausente ou largura incompatível: "+road.ProfileId);
             }
             bool groundChanged=Flat(loaded.Terrain).Height!=Flat(Terrain).Height;
-            ClearGroup();ClearSelection();book=loaded;savedRevision=book.Revision;
+            ClearGroup();ClearSelection();LeaveLots();book=loaded;savedRevision=book.Revision;
             if(groundChanged)
             {
                 if(ground)Destroy(ground);
@@ -437,6 +442,7 @@ namespace Urbanworks.Client
                 if(hideDraft || proposal==null || !masked.Contains(key))Draw(pieces[key].Mesh,1);
             if(!hideDraft && proposal!=null)Draw(approaches,1);
             if(!hideDraft)Draw(preview,drawing && proposal==null && (!curve || clicks==2)?3:2);
+            DrawLotAnchors();
         }
         private MaterialPropertyBlock colors;
         private void Draw(Mesh mesh,float mode)
@@ -451,6 +457,7 @@ namespace Urbanworks.Client
             foreach(var piece in pieces.Values)Destroy(piece.Mesh);
             Destroy(approaches);Destroy(draftMaterial);Destroy(ground);Destroy(preview);Destroy(surface);
             Destroy(panel);Destroy(hover);Destroy(accent);Destroy(node);Destroy(lightDot);Destroy(beamFade);
+            Destroy(lotAnchorQuad);Destroy(lotAnchorMaterial);
         }
     }
 }

@@ -4,7 +4,7 @@
     "references": [
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
-        "Unity.UI.TestFramework.Runtime","Urbanworks.Client"
+        "Unity.UI.TestFramework.Runtime","Unity.InputSystem","Urbanworks.Client","Urbanworks.Application","Urbanworks.Domain"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -80,6 +80,77 @@ static class TerritorySnapshotChecks
         SplitAndAdmission();
         MergeFrontages();
         AtomicWrite();
+        LotToolCommands();
+    }
+
+    static void LotToolCommands()
+    {
+        var catalog=Catalog();
+        var city=new Sketchbook(catalog);
+        long source=Road(city,0,100,0);
+        var boundary=Rect(15,6,85,25);
+        Check(city.TrySnapLotVertex(new Point(15,7),2,out var snapped,out long snapRoad,out double station) &&
+            (snapped-new Point(15,6)).Length<1e-8 && snapRoad==source && Math.Abs(station-15)<1e-6,
+            "U08.7 continuous sidewalk snap in metres");
+        Check(city.TrySnapLotVertex(new Point(15,7),2,out _,out _,out _,out var anchors) &&
+            anchors.LongEnough && (anchors.Start-new Point(0,6)).Length<1e-8 &&
+            (anchors.End-new Point(100,6)).Length<1e-8 && Math.Abs(anchors.Length-100)<1e-6,
+            "U08.7 contact publishes only the two curb extremes, with the applicable minimum");
+        var snaps=new Dictionary<Point,long>{{new Point(15,6),source},{new Point(85,6),source}};
+        var draw=city.PreviewDrawnLot(boundary,snaps,out var diagnostic);
+        Check(draw!=null && city.Lots.Count==0 && draw.Assessments.Single().After.State==LotAssessmentState.Valid,
+            "U08.7 preview draws a valid frontage without mutating the city");
+        Check(city.Commit(draw) && city.PickLot(new Point(40,18))?.Id==1 && city.PickLot(new Point(4,18))==null,
+            "U08.7 commit and hit testing");
+        Check(city.LotAnchorOccupied(new Point(15,6),0) && !city.LotAnchorOccupied(new Point(15,6),1),
+            "U08.7 occupied anchor excludes the lot being edited");
+        Check(city.PreviewDrawnLot(Rect(20,9,40,19),new Dictionary<Point,long>(),out diagnostic)==null &&
+            diagnostic.Refusal==LotRefusal.Overlap && diagnostic.OtherLotId==1,"U08.7 conflicting lot diagnostic");
+
+        Check(city.Commit(city.RemoveRoad(source,out var reason)),reason);
+        long added=Road(city,35,61,0);
+        var found=city.Lots.Assessment(1).Candidates.Single(x=>x.RoadId==added);
+        var before=city.SaveTerritory();
+        Check(city.AcceptLotFrontage(1,found,city.Revision-1,out diagnostic)==null &&
+            diagnostic.Refusal==LotRefusal.StaleFrontage && before.SequenceEqual(city.SaveTerritory()),
+            "U08.7 stale candidate");
+        var accept=city.AcceptLotFrontage(1,found,city.Revision,out diagnostic);
+        Check(accept!=null && before.SequenceEqual(city.SaveTerritory()) && city.Commit(accept),"U08.7 explicit acceptance");
+        var after=city.SaveTerritory();
+        var front=city.Lots.Assessment(1).Frontages.Single();
+        Check(front.Reference.RoadId==source && front.Reference.Start==0 && front.Reference.End==70 &&
+            front.Lineage.Count==3 && front.Lineage[0].RoadId==source && front.Lineage[1].RoadId==added &&
+            front.Lineage[1].Start==found.Start && front.Lineage[1].End==found.End && front.Lineage[2].RoadId==source,
+            "U08.7 replaces only the chosen interval and preserves adjoining bindings");
+        city.Undo();
+        Check(before.SequenceEqual(city.SaveTerritory()),"U08.7 acceptance undo");
+        city.Redo();
+        Check(after.SequenceEqual(city.SaveTerritory()),"U08.7 acceptance redo");
+        RoundTrip(city,catalog);
+
+        int frontage=Offset(before,2)+12+16+16*boundary.Count;
+        var ambiguous=Change(before,frontage+32+24,[1]);
+        var loaded=Sketchbook.OpenTerritory(ambiguous,catalog);
+        var assessment=loaded.Lots.Assessment(1);
+        var unsupported=assessment.Candidates.Single(x=>x.RoadId==source);
+        Check(loaded.AcceptLotFrontage(1,unsupported,loaded.Revision,out diagnostic)==null &&
+            diagnostic.Refusal==LotRefusal.InvalidFrontage,"U08.7 ambiguity candidate with no contact refused");
+        Check(loaded.Commit(loaded.AcceptLotFrontage(1,assessment.Candidates.Single(x=>x.RoadId==added),
+            loaded.Revision,out diagnostic)),"U08.7 explicit resolution inside an ambiguous reference");
+        var layers=loaded.Lots.Assessment(1).Frontages.Single().Lineage;
+        Check(layers[0].Ambiguous && !layers[1].Ambiguous && layers[1].RoadId==added && layers[2].Ambiguous,
+            "U08.7 unresolved sides preserved");
+        RoundTrip(loaded,catalog);
+
+        var emptyReference=new Sketchbook(catalog);
+        long edge=Road(emptyReference,35,61,0);
+        Check(emptyReference.Commit(emptyReference.CreateLot(boundary,out _)),"U08.7 unassigned lot");
+        var newFront=emptyReference.Lots.Assessment(1).Candidates.Single(x=>x.RoadId==edge);
+        Check(emptyReference.Commit(emptyReference.AcceptLotFrontage(1,newFront,emptyReference.Revision,out _)) &&
+            emptyReference.Lots.Assessment(1).Frontages.Single().Reference.Start==newFront.Start,
+            "U08.7 accepted candidate creates a bounded canonical frontage");
+        RoundTrip(emptyReference,catalog);
+        Console.WriteLine("U08.7 lot tool: snap, preview, overlap, stale reference, partial/ambiguous acceptance, undo/redo and byte-identical reopening");
     }
 
     static void MergeFrontages()

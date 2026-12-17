@@ -16,6 +16,7 @@ namespace Urbanworks.Client
         {
             if(!CanSwitch)return;
             category=category==next?Category.None:next;
+            LeaveLots();
             drawing=ringTool=hideDraft=orbitMode=catalogOpen=false;
             ClearGroup();ClearSelection();ResetDraft();
         }

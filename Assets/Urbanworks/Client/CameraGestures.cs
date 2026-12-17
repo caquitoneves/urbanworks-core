@@ -59,7 +59,7 @@ namespace Urbanworks.Client
             var button=cameraButton==0?device.leftButton:cameraButton==1?device.rightButton:device.middleButton;
             if(button.isPressed)return;
             // Clique curto sem arraste seleciona; o mesmo gesto arrastado desloca a câmera.
-            if(cameraButton==0 && moving && !frozen && !drawing && !orbitMode && (mouse-press).sqrMagnitude<16)Select(mouse);
+            if(cameraButton==0 && moving && !frozen && !drawing && !lotMode && !orbitMode && (mouse-press).sqrMagnitude<16)Select(mouse);
             if(cameraButton==1 && !rotated && !frozen && button.wasReleasedThisFrame)
             {
                 if(!drawing && !orbitMode){ClearSelection();ClearGroup();}

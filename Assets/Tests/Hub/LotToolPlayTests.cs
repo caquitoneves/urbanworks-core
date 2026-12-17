@@ -1,0 +1,404 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+using UnityEngine.UIElements.TestFramework;
+using Urbanworks.Application;
+using Urbanworks.Domain;
+using Object = UnityEngine.Object;
+
+namespace Urbanworks.Client.Tests
+{
+    public class LotToolPlayTests : RuntimeUITestFixture
+    {
+        private const string Profile = "local-mao-dupla";
+        private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+        private SketchView lab;
+        private VisualElement hud;
+        private Sketchbook Book => Get<Sketchbook>("book");
+        private string Evidence => Environment.GetEnvironmentVariable("URBANWORKS_U087_EVIDENCE");
+
+        [UnitySetUp]
+        public IEnumerator OpenLab()
+        {
+            lab=Object.FindAnyObjectByType<SketchView>();
+            if(!lab)lab=new GameObject("Lot tests").AddComponent<SketchView>();
+            yield return null;
+            var doc=lab.GetComponentInChildren<UIDocument>();
+            Assert.IsNotNull(doc);
+            SetUIContent(doc);
+            hud=doc.rootVisualElement.Q("hud");
+            Call("EndMove");
+            Call("LeaveLots");
+            Call("StopDrawing");
+            lab.OpenNetwork(NewCity().SaveTerritory());
+            Aim(-72,0,145);
+            yield return new WaitForSecondsRealtime(.4f);
+        }
+
+        [UnityTest]
+        public IEnumerator B01_DrawAndEditThreeShapes()
+        {
+            var city=NewCity();
+            AddRoad(city,new Point(-50,0),new Point(125,0));
+            Load(city);
+            if (!hud.Q("infrastructure").ClassListContains("on")) yield return Click("infrastructure");
+            yield return Click("lots");
+            var shapes=new[]
+            {
+                new[]{new Point(-25,7),new Point(-2,7),new Point(-12,29)},
+                new[]{new Point(6,7),new Point(32,7),new Point(32,18),new Point(19,18),new Point(19,35),new Point(6,35)},
+                new[]{new Point(42,7),new Point(104,7),new Point(104,16),new Point(42,16)}
+            };
+            for(int i=0;i<shapes.Length;i++)
+            {
+                yield return Click("Draw lot","Desenhar lote");
+                if(i==0)
+                {
+                    var pixel=(Vector2)Call("ScreenPoint",new Point(-50,6));
+                    var mouse=Mouse.current??InputSystem.AddDevice<Mouse>();
+                    InputSystem.QueueDeltaStateEvent(mouse.position,new Vector2(pixel.x,Screen.height-pixel.y));
+                    yield return null;
+                    var args=new object[]{pixel,0L,0d};
+                    var snapped=(Point)Call("LotPointer",args);
+                    Assert.That((snapped-new Point(-50,6)).Length,Is.LessThan(.01));
+                    Assert.That(Get<IList>("lotAnchors").Count,Is.EqualTo(2));
+                    yield return Capture("B-01-ancoras-viarias");
+                }
+                foreach(var p in shapes[i]) Tap(p);
+                Assert.That(Get<List<Point>>("lotDraft").Count,Is.EqualTo(shapes[i].Length));
+                Assert.That(Book.Lots.Count,Is.EqualTo(i));
+                yield return Click("Review","Revisar");
+                var planned=Get<LotChange>("lotProposal");
+                Assert.IsNotNull(planned,Get<LotDiagnostic>("lotDiagnostic").Refusal.ToString());
+                Assert.That(planned.Assessments[0].After.State,Is.EqualTo(LotAssessmentState.Valid));
+                Assert.That(planned.Assessments[0].After.ConfirmedFrontageLength,Is.GreaterThan(0));
+                if(i==0)yield return Capture("B-01-previa-triangular");
+                yield return Click("Confirm","Confirmar");
+                Assert.That(Book.Lots.Assessment(planned.Added[0].Id),Is.SameAs(planned.Assessments[0].After));
+            }
+            Assert.That(Book.Lots.All.Select(x=>x.Boundary.Count),Is.EqualTo(new[]{3,6,4}));
+            var triangle=Book.Lots.All.First();
+            var old=triangle.Boundary.Vertices.Single(v=>v.Z>20);
+            Tap(new Point(-13,13));
+            World(EventType.MouseDown,old);
+            World(EventType.MouseDrag,new Point(old.X,old.Z+4));
+            Assert.IsNull(Get<LotChange>("lotProposal"),"drag has no territory proposal");
+            World(EventType.MouseUp,new Point(old.X,old.Z+4));
+            Assert.IsNotNull(Get<LotChange>("lotProposal"));
+            Assert.That(Book.Lots.All.First().Boundary.Vertices.Contains(old),Is.True);
+            yield return Click("Confirm","Confirmar");
+            Assert.That(Book.Lots.All.First().Boundary.Vertices.Contains(old),Is.False);
+            yield return Capture("B-01-tres-lotes-confirmados");
+            var editedVertex=Book.Lots.All.First().Boundary.Vertices.Single(v=>v.Z>20);
+            World(EventType.MouseDown,editedVertex);
+            World(EventType.MouseUp,editedVertex+new Point(0,4));
+            Assert.IsNotNull(Get<LotChange>("lotProposal"));
+            Book.Undo();
+            var revised=Book.SaveTerritory();
+            yield return Click("Confirm","Confirmar");
+            Assert.That(Get<LotDiagnostic>("lotDiagnostic").Refusal,Is.EqualTo(LotRefusal.StaleProposal));
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(revised));
+            Call("ClearLotDraft");
+            Measure();
+        }
+
+        [UnityTest]
+        public IEnumerator B02_CornerRoadSplit()
+        {
+            var city=NewCity();
+            AddRoad(city,new Point(-55,-20),new Point(100,-20));
+            AddRoad(city,new Point(-33,-20),new Point(-33,65));
+            long side=city.FindAxis(new Point(-33,20),.1,false,out _).Id;
+            long bottom=city.FindAxis(new Point(0,-20),.1,false,out _).Id;
+            var boundary=Polygon(new Point(-27,-3),new Point(-16,-14),new Point(48,-14),
+                new Point(48,31),new Point(-27,31));
+            AddLot(city,boundary,new LotFrontage(1,0,64,bottom),new LotFrontage(4,0,34,side));
+            Load(city);
+            var cross=RoadProposal(Book,new Point(14,-55),new Point(14,-20),out var reason,out _);
+            Assert.IsNotNull(cross,reason);
+            var evaluated=cross.LotAssessments.Single(x=>x.LotId==1).After;
+            Assert.That(evaluated.Frontages.Single(x=>x.Reference.EdgeIndex==1).Lineage.Select(x=>x.RoadId).Distinct().Count(),Is.EqualTo(2));
+            Assert.That(evaluated.Frontages.Single(x=>x.Reference.EdgeIndex==4).Supports.Any(s=>s.RoadId==side && s.HasContact),Is.True);
+            ShowRoadProposal(cross);
+            yield return Capture("B-02-cruzamento-previa");
+            Assert.That(Book.Commit(cross),Is.True);
+            Call("EndMove");
+            SelectLot(1);
+            Assert.That(Book.Lots.All.Single().Boundary.Vertices,Is.EqualTo(boundary.Vertices));
+            yield return Capture("B-02-esquina-confirmada");
+        }
+
+        [UnityTest]
+        public IEnumerator B03_AvenueWithThreeLots()
+        {
+            var city=NewCity();
+            const string avenue="avenida-canteiro";
+            double width=Get<Dictionary<string,Band[]>>("sections")[avenue].Sum(x=>x.width);
+            double curb=width/2;
+            long main=AddRoad(city,new Point(-50,0),new Point(110,0),avenue,width);
+            long other=AddRoad(city,new Point(12,38),new Point(52,38));
+            AddLot(city,Rectangle(-28,curb,-3,30),new LotFrontage(0,0,25,main));
+            AddLot(city,Rectangle(18,curb+.4,43,32),new LotFrontage(0,0,25,main),new LotFrontage(2,0,25,other));
+            AddLot(city,Rectangle(59,curb+.43,84,30),new LotFrontage(0,0,25,main));
+            Load(city);
+            SelectLot(3);
+            yield return Capture("B-03-antes");
+            Call("LeaveLots");
+            var before=Book.SaveTerritory();
+            var moved=Book.MoveGroup(new[]{main},Array.Empty<long>(),new Point(0,-.3),out var reason,out _);
+            Assert.IsNotNull(moved,reason);
+            Assert.That(moved.LotAssessments.Select(x=>x.After.State),Is.EqualTo(new[]{
+                LotAssessmentState.Valid,LotAssessmentState.ValidWithLostFrontages,LotAssessmentState.NoValidFrontage}));
+            ShowRoadProposal(moved);
+            yield return Capture("B-03-previa");
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(before));
+            Assert.That(Book.Commit(moved),Is.True);
+            Call("EndMove");
+            SelectLot(3);
+            Assert.That(Book.Lots.Assessment(3).BuildableRegion,Is.Null);
+            yield return Capture("B-03-confirmada");
+            Call("UndoNetwork",false);
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(before));
+        }
+
+        [UnityTest]
+        public IEnumerator B04_IntrusionAndOverlapRefused()
+        {
+            var city=NewCity();
+            AddLot(city,Rectangle(15,4,52,30));
+            Load(city);
+            var before=Book.SaveTerritory();
+            Assert.IsNull(RoadProposal(Book,new Point(-30,13),new Point(83,13),out _,out var intrusion));
+            Assert.That(intrusion?.LotId,Is.EqualTo(1));
+            Assert.That(intrusion?.Area,Is.GreaterThan(.5));
+            Set("diagnostic",intrusion);
+            yield return Capture("B-04-veto-viario");
+            Call("BeginLots");
+            yield return Click("Draw lot","Desenhar lote");
+            foreach(var p in new[]{new Point(35,12),new Point(68,12),new Point(68,32),new Point(35,32)})Tap(p);
+            Assert.That(Get<List<Point>>("lotDraft").Count,Is.EqualTo(4));
+            yield return Click("Review","Revisar");
+            Assert.That(Get<LotDiagnostic>("lotDiagnostic").OtherLotId,Is.EqualTo(1));
+            yield return Capture("B-04-lote-conflitante");
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(before));
+        }
+
+        [UnityTest]
+        public IEnumerator B05_B06_B07_FrontageHistoryAndReopening()
+        {
+            var city=NewCity();
+            long road=AddRoad(city,new Point(-15,0),new Point(104,0));
+            AddLot(city,Rectangle(15,6,85,25),new LotFrontage(0,0,70,road));
+            Load(city);
+            var lost=Book.RemoveRoad(road,out var reason);
+            Assert.That(Book.Commit(lost),Is.True,reason);
+            Call("Bake");
+            SelectLot(1);
+            Assert.That(Book.Lots.Assessment(1).State,Is.EqualTo(LotAssessmentState.NoValidFrontage));
+            yield return Capture("B-05-perdida");
+            long replacement=AddRoad(Book,new Point(34,0),new Point(63,0));
+            Call("Bake");
+            var withCandidate=Book.SaveTerritory();
+            var candidate=Book.Lots.Assessment(1).Candidates.Single();
+            Assert.That(candidate.RoadId,Is.EqualTo(replacement));
+            Assert.That(Book.Lots.Assessment(1).Frontages.Single().Lineage.Single().RoadId,Is.EqualTo(road));
+            yield return Capture("B-05-candidata");
+            yield return Click("Accept road #"+replacement+" · edge 1 · "+Metres(candidate.Start)+"–"+Metres(candidate.End),
+                "Aceitar via #"+replacement+" · aresta 1 · "+Metres(candidate.Start)+"–"+Metres(candidate.End));
+            Assert.IsNotNull(Get<LotChange>("lotProposal"));
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(withCandidate));
+            yield return Click("Confirm","Confirmar");
+            var accepted=Book.SaveTerritory();
+            var vertex=Book.Lots.All.Single().Boundary.Vertices[2];
+            World(EventType.MouseDown,vertex);
+            World(EventType.MouseUp,vertex+new Point(0,5));
+            Assert.IsNotNull(Get<LotChange>("lotProposal"));
+            yield return Click("Confirm","Confirmar");
+            var edited=Book.SaveTerritory();
+            Call("UndoNetwork",false);
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(accepted));
+            Call("UndoNetwork",false);
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(withCandidate));
+            Call("UndoNetwork",false);
+            // The ID allocator is monotonic across Undo of road creation.
+            Assert.That(Book.Count,Is.Zero);
+            Assert.That(Book.Lots.Assessment(1).State,Is.EqualTo(LotAssessmentState.NoValidFrontage));
+            Call("UndoNetwork",true);
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(withCandidate));
+            Call("UndoNetwork",true);
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(accepted));
+            SelectLot(1);
+            yield return Capture("B-05-aceita-B-06-restaurada");
+            Call("UndoNetwork",true);
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(edited));
+            long ambiguous=AddAmbiguousLot(Book);
+            edited=Book.SaveTerritory();
+            var canonical=Book.Lots.Assessment(1).Frontages.Single().Lineage.ToArray();
+            if (!string.IsNullOrEmpty(Evidence))
+            {
+                var path=Path.Combine(Evidence,"B-07-territorio.uws");
+                lab.SaveTerritoryFile(path);
+                Assert.That(File.ReadAllBytes(path),Is.EqualTo(edited));
+                lab.OpenNetwork(File.ReadAllBytes(path));
+            }
+            else lab.OpenNetwork(edited);
+            Assert.That(Book.SaveTerritory(),Is.EqualTo(edited));
+            Assert.That(Book.Lots.Assessment(1).Frontages.Single().Lineage.ToArray(),Is.EqualTo(canonical));
+            Assert.That(Book.Lots.Assessment(ambiguous).Frontages.Single().Lineage.Count(x=>x.Ambiguous),Is.EqualTo(2));
+            SelectLot(ambiguous);
+            yield return Capture("B-07-reaberta");
+        }
+
+        private static long AddAmbiguousLot(Sketchbook book)
+        {
+            long via=AddRoad(book,new Point(0,-43),new Point(95,-43));
+            var original=Rectangle(30,-37,50,-20);
+            long lot=book.Lots.NextLotId;
+            AddLot(book,original,new LotFrontage(0,0,20,via));
+            var split=book.SplitLot(lot,new[]{Rectangle(30,-37,39.9996,-20),Rectangle(40.0004,-37,50,-20)},out _);
+            Assert.That(book.Commit(split),Is.True);
+            Assert.That(book.Commit(book.Split(via,new Point(40,-43),out _)),Is.True);
+            var union=book.MergeLots(split.Added.Select(x=>x.Id).ToArray(),original,out _);
+            Assert.That(book.Commit(union),Is.True);
+            return union.Added[0].Id;
+        }
+
+        private void Measure()
+        {
+            if(string.IsNullOrEmpty(Evidence))return;
+            var valid=Rectangle(42,-15,92,-6);
+            var occupied=Rectangle(-20,8,-8,15);
+            var city=Book;
+            var road=city[0].Id;
+            var snaps=new Dictionary<Point,long>{{new Point(42,-6),road},{new Point(92,-6),road}};
+            var before=city.SaveTerritory();
+            Directory.CreateDirectory(Evidence);
+            using var output=new StreamWriter(Path.Combine(Evidence,"previa.csv"));
+            output.WriteLine("scenario,sample,ticks,ticks_per_second,allocated_bytes,initial_lots");
+            Sample("valid",city,valid,snaps,false);
+            Sample("overlap",city,occupied,new Dictionary<Point,long>(),true);
+            Assert.That(city.SaveTerritory(),Is.EqualTo(before),"measurement discards every proposal");
+
+            void Sample(string name,Sketchbook book,LotPolygon lot,Dictionary<Point,long> marks,bool refused)
+            {
+                for(int i=-10;i<80;i++)
+                {
+                    long allocated=GC.GetAllocatedBytesForCurrentThread();
+                    long begin=System.Diagnostics.Stopwatch.GetTimestamp();
+                    var change=book.PreviewDrawnLot(lot,marks,out var diagnostic);
+                    long ticks=System.Diagnostics.Stopwatch.GetTimestamp()-begin;
+                    allocated=GC.GetAllocatedBytesForCurrentThread()-allocated;
+                    Assert.That(change==null,Is.EqualTo(refused));
+                    if(refused)Assert.That(diagnostic.Refusal,Is.EqualTo(LotRefusal.Overlap));
+                    if(i>=0)output.WriteLine($"{name},{i+1},{ticks},{System.Diagnostics.Stopwatch.Frequency},{allocated},{book.Lots.Count}");
+                }
+            }
+        }
+
+        private IEnumerator Capture(string name)
+        {
+            yield return new WaitForSecondsRealtime(.16f);
+            if(string.IsNullOrEmpty(Evidence))yield break;
+            Directory.CreateDirectory(Evidence);
+            var path=Path.Combine(Evidence,name+".png");
+            // The evidence project enables Unity's built-in capture module. The
+            // regular PlayMode suite does not require it.
+            var capture=Type.GetType("UnityEngine.ScreenCapture, UnityEngine.ScreenCaptureModule");
+            Assert.IsNotNull(capture,"Enable the built-in Screen Capture module in the evidence project.");
+            capture.GetMethod("CaptureScreenshot",new[]{typeof(string),typeof(int)}).Invoke(null,new object[]{path,1});
+            float limit=Time.realtimeSinceStartup+4;
+            while(!File.Exists(path) && Time.realtimeSinceStartup<limit)yield return null;
+            Assert.That(File.Exists(path),Is.True,"Play capture "+name);
+        }
+
+        private IEnumerator Click(string english,string portuguese=null)
+        {
+            yield return new WaitForSecondsRealtime(.12f);
+            var pointer=(RuntimePanelSimulator)simulate;
+            for(int i=0;i<18;i++)pointer.FrameUpdate(.02);
+            var button=hud.Q(english) ?? (portuguese==null?null:hud.Q(portuguese));
+            Assert.IsNotNull(button,english);
+            var hit=hud.panel.Pick(button.worldBound.center);
+            Assert.That(hit==button || hit!=null && button.Contains(hit),Is.True,english+" hit "+hit?.name);
+            pointer.Click(button);
+            yield return new WaitForSecondsRealtime(.22f);
+            pointer.FrameUpdate();
+        }
+
+        private string Metres(double value)=>(string)Call("Meters",value);
+        private void Aim(float x,float z,float size)
+        {
+            var camera=Get<Camera>("view");
+            camera.orthographic=true;
+            camera.orthographicSize=size;
+            Set("focus",new Vector3(x,0,z));
+            Set("yaw",0f);
+            Call("PositionCamera");
+        }
+        private void SelectLot(long id)
+        {
+            Call("BeginLots");
+            Set("selectedLot",id);
+        }
+        private void ShowRoadProposal(Sketchbook.Change change)
+        {
+            Set("proposal",change);
+            Set("frozen",true);
+            Call("RenderProposal");
+        }
+        private void Load(Sketchbook city)=>lab.OpenNetwork(city.SaveTerritory());
+        private Sketchbook NewCity()=>new Sketchbook(Get<Dictionary<string,Band[]>>("sections"));
+        private void Tap(Point point)
+        {
+            World(EventType.MouseDown,point);
+            World(EventType.MouseUp,point);
+        }
+        private void World(EventType type,Point point)
+        {
+            var pixel=(Vector2)Call("ScreenPoint",point);
+            var kind=typeof(SketchView).GetNestedType("WorldEvent",BindingFlags.NonPublic);
+            var evt=Activator.CreateInstance(kind);
+            kind.GetField("type").SetValue(evt,type);
+            kind.GetField("mousePosition").SetValue(evt,pixel);
+            Set("consumedFrame",-1);
+            Call("ProcessWorld",evt,pixel);
+        }
+        private T Get<T>(string name)=>(T)typeof(SketchView).GetField(name,Private).GetValue(lab);
+        private void Set(string name,object value)=>typeof(SketchView).GetField(name,Private).SetValue(lab,value);
+        private object Call(string name,params object[] args)=>
+            typeof(SketchView).GetMethod(name,Private|BindingFlags.Static).Invoke(lab,args);
+
+        private static Sketchbook.Change RoadProposal(Sketchbook book,Point a,Point b,out string why,
+            out SpatialDiagnostic? diagnostic,string profile=Profile,double width=12)
+        {
+            Assert.That(Alignment.TryCreate(a,(a+b)*.5,b,width,out var axis,out why),Is.True,why);
+            return book.Propose(profile,axis,out why,out diagnostic);
+        }
+        private static long AddRoad(Sketchbook book,Point a,Point b,string profile=Profile,double width=12)
+        {
+            var proposal=RoadProposal(book,a,b,out var why,out _,profile,width);
+            Assert.That(book.Commit(proposal),Is.True,why);
+            return proposal.After[0].Id;
+        }
+        private static LotPolygon Polygon(params Point[] points)
+        {
+            Assert.That(LotPolygon.TryCreate(points,out var lot,out var fault,out _),Is.True,fault.ToString());
+            return lot;
+        }
+        private static LotPolygon Rectangle(double x,double z,double right,double top)=>
+            Polygon(new Point(x,z),new Point(right,z),new Point(right,top),new Point(x,top));
+        private static void AddLot(Sketchbook book,LotPolygon polygon,params LotFrontage[] frontages)
+        {
+            var change=book.CreateLot(polygon,frontages,out var diagnostic);
+            Assert.That(book.Commit(change),Is.True,diagnostic.Refusal+" "+diagnostic.Area);
+        }
+    }
+}

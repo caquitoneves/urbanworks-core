@@ -83,15 +83,17 @@ namespace Urbanworks.Application
         }
 
         internal List<(double Start, double End)> ContactIntervals(long roadId, Point origin, Point direction,
-            double start, double end)
+            double start, double end, bool? side = null, int segment = 0)
         {
             var intervals = new List<(double Start, double End)>();
             if (!roads.TryGetValue(roadId, out var road)) return intervals;
             var rows = Sections(road);
-            if (layout.HasOuterSidewalk(roadId, true))
-                for (int i = 1; i < rows.Count; i++) Add(rows[i - 1].left, rows[i].left);
-            if (layout.HasOuterSidewalk(roadId, false))
-                for (int i = 1; i < rows.Count; i++) Add(rows[i - 1].right, rows[i].right);
+            int first=segment==0?1:segment;
+            int limit=segment==0?rows.Count:segment+1;
+            if (side!=false && layout.HasOuterSidewalk(roadId, true))
+                for (int i = first; i < limit; i++) Add(rows[i - 1].left, rows[i].left);
+            if (side!=true && layout.HasOuterSidewalk(roadId, false))
+                for (int i = first; i < limit; i++) Add(rows[i - 1].right, rows[i].right);
             intervals.Sort((a, b) => a.Start.CompareTo(b.Start));
             int count = 0;
             for (int i = 0; i < intervals.Count; i++)

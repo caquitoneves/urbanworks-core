@@ -251,6 +251,8 @@ O jogador escolhe **como e onde** estacionar (Modelo de Produto, seção 6.4). M
 - Uma rua nova ou movida **não pode passar por cima de um lote**: recusa com a área em conflito. Abrir espaço no lote exige intervenção explícita (fase futura).
 - O desfazer de cada comando restaura rua e lotes exatamente.
 
+> **Nota de alinhamento · 17/12/2026 (U08.7).** O aceite da C2 nesta seção demonstra a **frente territorial**, com seu trecho e diagnóstico, conforme o [ADR 0010, §§3–4](decisoes/0010-lote-territorial-e-contrato-rua-lote.md) e as [decisões do U08.7](propostas/c2-fundacao-territorial/nota-decisoes-u08-7.md#3-edição-não-destrutiva-e-área-edificável). O Sistema 03 continua responsável pelos acessos físicos de veículos e pedestres. A edição viária preserva o contorno do lote, e o cliente exibe a área edificável calculada pelo Core. Quando o lote perde a última frente válida, a área fica indisponível para novas construções, conforme a [decisão do U08.5, §1](propostas/c2-fundacao-territorial/nota-decisoes-u08-5.md#1-classificação-por-aresta). Esse estado é distinto de uma área calculada que ficou vazia pelos recuos. Nada se demole sozinho. Perder acesso não destrói nem invalida uma ocupação existente, quando ela estiver representada no jogo. [Sistema 03, §11](sistemas/03-lot-layout-e-implantacao.md#11-relação-com-acesso-e-mobilidade)
+
 ### 5.6 Simulação econômica agregada (Fase 3, obrigatória no lançamento)
 - Demanda por zona, ocupação, crescimento, atividade econômica simplificada.
 - Receitas e repasses previstos pelo perfil ativo, despesas municipais, caixa e orçamento. O modelo americano (pacote ativo) está na seção 4.

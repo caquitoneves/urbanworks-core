@@ -43,6 +43,20 @@ namespace Urbanworks.Domain
             ExactPredicates.Orientation(a,b,vertices[edge])==0 &&
             ExactPredicates.Orientation(a,b,vertices[(edge+1)%vertices.Length])==0;
 
+        public bool Contains(Point point)
+        {
+            bool inside = false;
+            for (int i = 0, j = vertices.Length - 1; i < vertices.Length; j = i++)
+            {
+                var a = vertices[j];
+                var b = vertices[i];
+                int side = ExactPredicates.Orientation(a, b, point);
+                if (side == 0 && (point-a).Dot(point-b) <= 0) return true;
+                if ((a.Z > point.Z) != (b.Z > point.Z) && (side > 0) == (b.Z > a.Z)) inside = !inside;
+            }
+            return inside;
+        }
+
         public static bool TryCreate(IReadOnlyList<Point> input,out LotPolygon lot,out LotPolygonFault fault,out int at)
         {
             lot=null;at=-1;
