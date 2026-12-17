@@ -15,8 +15,8 @@ namespace Urbanworks.Editor
         private static void HudHooks()
         {
             NetworkFile.PickPath=saving=>saving?
-                EditorUtility.SaveFilePanel("Salvar rede",UnityEngine.Application.persistentDataPath,"Urbanworks","uwr"):
-                EditorUtility.OpenFilePanel("Abrir rede",UnityEngine.Application.persistentDataPath,"uwr");
+                EditorUtility.SaveFilePanel("Salvar cidade",UnityEngine.Application.persistentDataPath,"Urbanworks","uws"):
+                EditorUtility.OpenFilePanel("Abrir cidade ou rede legada",UnityEngine.Application.persistentDataPath,"");
         }
 
         [MenuItem("Urbanworks/Rede/Salvar...")]
@@ -34,16 +34,16 @@ namespace Urbanworks.Editor
                 return;
             }
             string directory=UnityEngine.Application.persistentDataPath;
-            var path=saving ? EditorUtility.SaveFilePanel("Salvar rede",directory,"Urbanworks","uwr")
-                            : EditorUtility.OpenFilePanel("Abrir rede",directory,"uwr");
+            var path=saving ? EditorUtility.SaveFilePanel("Salvar cidade",directory,"Urbanworks","uws")
+                            : EditorUtility.OpenFilePanel("Abrir cidade ou rede legada",directory,"");
             if(string.IsNullOrEmpty(path))return;
             try
             {
-                if(saving)NetworkFile.WriteAtomic(path,view.SaveNetwork());
+                if(saving)view.SaveTerritoryFile(path);
                 else
                 {
                     var bytes=NetworkFile.ReadChecked(path);
-                    if(!EditorUtility.DisplayDialog("Abrir rede","Substituir a rede da sessão e seu histórico?","Abrir","Cancelar"))return;
+                    if(!EditorUtility.DisplayDialog("Abrir cidade","Substituir a cidade da sessão e seu histórico?","Abrir","Cancelar"))return;
                     view.OpenNetwork(bytes);
                 }
             }

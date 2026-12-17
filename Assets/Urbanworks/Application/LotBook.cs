@@ -21,6 +21,12 @@ namespace Urbanworks.Application
         public IEnumerable<Lot> All=>lots.Values;
         public LotAssessment Assessment(long lotId)=>assessments.TryGetValue(lotId,out var value)?value:null;
 
+        internal void Restore(Lot lot,LotAssessment assessment)
+        {
+            lots.Add(lot.Id,lot);
+            Apply(new[]{new LotAssessmentChange(null,assessment)},true);
+        }
+
         internal void Apply(IReadOnlyList<LotAssessmentChange> changes,bool forward)
         {
             foreach(var change in changes)

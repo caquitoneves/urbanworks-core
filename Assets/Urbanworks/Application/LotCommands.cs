@@ -28,7 +28,15 @@ namespace Urbanworks.Application
             {
                 var f=ordered[i];
                 if(f.EdgeIndex<0 || f.EdgeIndex>=boundary.Count || !Point.IsFinite(f.Start) || !Point.IsFinite(f.End) ||
-                    f.Start<0 || f.End<=f.Start || f.End>boundary.EdgeLength(f.EdgeIndex) || f.RoadId<=0 ||
+                    f.Start<0 || f.RoadId<=0 || f.RoadId>=nextRoad)
+                {
+                    diagnostic=new LotDiagnostic(LotRefusal.InvalidFrontage,lot.Id,f.RoadId);
+                    return null;
+                }
+                double length=boundary.EdgeLength(f.EdgeIndex);
+                if(f.End>length && f.End-length<=1e-9)
+                    ordered[i]=f=new LotFrontage(f.EdgeIndex,f.Start,length,f.RoadId);
+                if(f.End<=f.Start || f.End>length ||
                     i>0 && ordered[i-1].EdgeIndex==f.EdgeIndex && ordered[i-1].End>f.Start)
                 {
                     diagnostic=new LotDiagnostic(LotRefusal.InvalidFrontage,lot.Id,f.RoadId);

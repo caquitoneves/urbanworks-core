@@ -15,7 +15,7 @@ static class TerritorialChecks
         if (!condition) throw new InvalidOperationException("U08.4 · " + message);
     }
 
-    static Sketchbook City() => new Sketchbook(new Dictionary<string, Band[]>
+    static Dictionary<string,Band[]> Catalog() => new Dictionary<string, Band[]>
     {
         { Profile, new[]
             {
@@ -24,7 +24,9 @@ static class TerritorialChecks
                 new Band { kind = "Sidewalk", width = 2 }
             }
         }
-    });
+    };
+
+    static Sketchbook City() => new Sketchbook(Catalog());
 
     static LotPolygon Lot(double x, double z, double right, double back)
     {
@@ -41,7 +43,7 @@ static class TerritorialChecks
         return change;
     }
 
-    static byte[] Bytes(LotAssessment assessment)
+    internal static byte[] Bytes(LotAssessment assessment)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
@@ -349,7 +351,7 @@ static class TerritorialChecks
     {
         string[] kinds = ["create", "reshape", "vertex", "split", "merge", "delete", "road", "undo", "redo"];
         var successes = new int[kinds.Length];
-        int compared = states, steps = 0;
+        int compared = states, steps = 0, reopened = 0, equalAfterOpen = 0;
         for (int seed = 1; seed <= 12; seed++)
         {
             var rng = new Random(8500 + seed);
@@ -410,6 +412,13 @@ static class TerritorialChecks
                 if (proposal != null) Check(book.Commit(proposal), "mixed lot command");
                 if (book.Revision != before) successes[kind]++;
                 Compare(book);
+                if((i+1)%19==0)
+                {
+                    book=TerritorySnapshotChecks.RoundTrip(book,Catalog());
+                    reopened++;
+                    equalAfterOpen+=book.Lots.Count;
+                    Compare(book);
+                }
                 steps++;
             }
 
@@ -420,7 +429,8 @@ static class TerritorialChecks
             }
         }
         Check(successes.All(n => n > 0), "mixed gate must apply every type of operation");
-        Console.WriteLine($"U08.5 mixed: {steps} steps, {states - compared} byte-identical lot evaluations; " +
+        Console.WriteLine($"U08.6 mixed: {steps} steps, {states - compared} byte-identical lot evaluations; " +
+            $"{reopened} reopenings, {equalAfterOpen} unchanged evaluations across reopening; " +
             string.Join(", ", kinds.Zip(successes, (kind, count) => $"{kind}={count}")));
 
         static bool Rectangle(Lot lot, out Point min, out Point max)

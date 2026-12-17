@@ -320,18 +320,17 @@ namespace Urbanworks.Client
         }
         public bool CanTransfer => !ringTool && profiles!=null && draggedNode==0 && shapingRoad==0 && !drawing && !frozen && !groupDown;
 
-        public byte[] SaveNetwork()
+        public void SaveTerritoryFile(string path)
         {
             if(!CanTransfer)throw new InvalidOperationException("Encerre a ferramenta primeiro.");
-            var bytes=book.Save();
+            book.WriteTerritory(path);
             savedRevision=book.Revision;
-            return bytes;
         }
 
         public void OpenNetwork(byte[] bytes)
         {
             if(!CanTransfer)throw new InvalidOperationException("Encerre a ferramenta primeiro.");
-            var loaded=Sketchbook.Open(bytes,sections);
+            var loaded=Sketchbook.OpenTerritory(bytes,sections);
             for(int i=0;i<loaded.Count;i++)
             {
                 var road=loaded[i];
@@ -339,7 +338,13 @@ namespace Urbanworks.Client
                 if(preset==null || Math.Abs(preset.width-road.Path.Width)>1e-6)
                     throw new InvalidDataException("Perfil ausente ou largura incompatível: "+road.ProfileId);
             }
+            bool groundChanged=Flat(loaded.Terrain).Height!=Flat(Terrain).Height;
             ClearGroup();ClearSelection();book=loaded;savedRevision=book.Revision;
+            if(groundChanged)
+            {
+                if(ground)Destroy(ground);
+                BuildGround();
+            }
             ResetDraft();
             Bake();
         }

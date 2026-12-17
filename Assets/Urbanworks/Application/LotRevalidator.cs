@@ -29,7 +29,8 @@ namespace Urbanworks.Application
             foreach (var list in splits.Values) list.Sort((a, b) => a.SourceStart.CompareTo(b.SourceStart));
         }
 
-        internal LotAssessment Evaluate(Lot lot, IReadOnlyList<AssessedFrontage> previous = null, IReadOnlyList<LotFrontage> references = null)
+        internal LotAssessment Evaluate(Lot lot, IReadOnlyList<AssessedFrontage> previous = null,
+            IReadOnlyList<LotFrontage> references = null,bool preserveReferences = false)
         {
             var overlap = geometry.Intersect(lot.Boundary, out var nearbyRoads, out var junctions);
             double area = PolygonOps.QuantizedArea(overlap);
@@ -43,7 +44,7 @@ namespace Urbanworks.Application
             if (references != null)
                 foreach (var reference in references)
                 {
-                    var spans = new[] { new FrontageSupport(reference.Start, reference.End, reference.RoadId) };
+                    var spans = Array.AsReadOnly(new[] { new FrontageSupport(reference.Start, reference.End, reference.RoadId) });
                     Assess(reference, spans);
                 }
             else if (previous != null)
@@ -102,23 +103,38 @@ namespace Urbanworks.Application
                 Point origin = vertices[reference.EdgeIndex];
                 double length = lot.Boundary.EdgeLength(reference.EdgeIndex);
                 var direction = (vertices[(reference.EdgeIndex + 1) % vertices.Count] - origin) * (1 / length);
-                var lineage = new List<FrontageSupport>();
-                foreach (var span in prior) Remap(span, origin, direction, lineage);
+                IReadOnlyList<FrontageSupport> lineage=prior;
+                if(delta!=null)
+                {
+                    var remapped=new List<FrontageSupport>();
+                    foreach(var span in prior)
+                    {
+                        var piece=new List<FrontageSupport>();
+                        Remap(span,origin,direction,piece);
+                        remapped.AddRange(piece);
+                    }
+                    lineage=FrontageBindings.Normalize(remapped);
+                }
                 var measured = new List<FrontageSupport>();
                 foreach (var span in lineage)
                 {
                     dependencies.Add(span.RoadId);
+                    if(span.Ambiguous)
+                    {
+                        measured.Add(span);
+                        candidates.Add(new LotFrontage(reference.EdgeIndex,span.Start,span.End,span.RoadId));
+                        continue;
+                    }
                     double start = span.Start;
-                    if (!span.Ambiguous)
-                        foreach (var interval in geometry.ContactIntervals(span.RoadId, origin, direction, span.Start, span.End))
-                        {
-                            Add(measured, start, interval.Start, span.RoadId);
-                            Add(measured, interval.Start, interval.End, span.RoadId, true);
-                            start = interval.End;
-                        }
-                    Add(measured, start, span.End, span.RoadId, false, span.Ambiguous);
+                    foreach (var interval in geometry.ContactIntervals(span.RoadId, origin, direction, span.Start, span.End))
+                    {
+                        Add(measured, start, interval.Start, span.RoadId);
+                        Add(measured, interval.Start, interval.End, span.RoadId, true);
+                        start = interval.End;
+                    }
+                    Add(measured, start, span.End, span.RoadId);
                 }
-                if (measured.Count == 1 && measured[0].HasContact && measured[0].RoadId != reference.RoadId)
+                if (!preserveReferences && measured.Count == 1 && measured[0].HasContact && measured[0].RoadId != reference.RoadId)
                     reference = new LotFrontage(reference.EdgeIndex, reference.Start, reference.End, measured[0].RoadId);
                 double contiguousStart = measured[0].Start;
                 foreach (var span in measured)
@@ -130,7 +146,7 @@ namespace Urbanworks.Application
                     ambiguous |= span.Ambiguous;
                 }
                 valid |= fronts[reference.EdgeIndex];
-                assessed.Add(new AssessedFrontage(reference, lineage.AsReadOnly(), measured.AsReadOnly()));
+                assessed.Add(new AssessedFrontage(reference, lineage, measured.AsReadOnly()));
             }
         }
 
@@ -167,12 +183,12 @@ namespace Urbanworks.Application
                     if (cut.Station >= span.End) break;
                     if (cut.Station > start)
                     {
-                        Add(result, start, cut.Station, id);
+                        Add(result, start, cut.Station, id, false, span.Ambiguous);
                         start = cut.Station;
                     }
                     id = cut.RightRoad;
                 }
-                Add(result, start, span.End, id);
+                Add(result, start, span.End, id, false, span.Ambiguous);
                 return;
             }
             long roadId = span.RoadId;

@@ -119,7 +119,7 @@ namespace Urbanworks.Client
             if(string.IsNullOrEmpty(path))return;
             try
             {
-                NetworkFile.WriteAtomic(path,SaveNetwork());
+                SaveTerritoryFile(path);
                 settingsOpen=false;
                 Feedback(L("City saved · ","Cidade salva · ")+Path.GetFileName(path));
             }
@@ -140,7 +140,7 @@ namespace Urbanworks.Client
 
         private void PickAndOpen()
         {
-            string path=NetworkFile.PickPath!=null?NetworkFile.PickPath(false):NetworkFile.DefaultPath;
+            string path=NetworkFile.PickPath!=null?NetworkFile.PickPath(false):NetworkFile.DefaultOpenPath;
             if(string.IsNullOrEmpty(path))return;
             if(!File.Exists(path)){Feedback(L("No saved city at ","Nenhuma cidade salva em ")+path,6);return;}
             try

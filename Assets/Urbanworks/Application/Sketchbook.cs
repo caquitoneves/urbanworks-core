@@ -12,8 +12,8 @@ namespace Urbanworks.Application
         // Temporary U08.5 scenario parameters, from the Strategic Plan §5.2.
         private readonly SetbackRules setbacks;
         public JunctionLayout Layout {get;private set;}
-        // Natural ground of the city. Not persisted yet (TERR section, U08.6): every network opens on FlatTerrain.Zero.
-        public ITerrain Terrain {get;} = FlatTerrain.Zero;
+        // Legacy network files open at zero. Only the territory snapshot restores TERR.
+        public ITerrain Terrain {get;private set;} = FlatTerrain.Zero;
         public Sketchbook(IReadOnlyDictionary<string,Band[]> catalog=null,CrosswalkProfile crossings=null)
             :this(new SetbackRules(3,1.5,2),catalog,crossings)
         {

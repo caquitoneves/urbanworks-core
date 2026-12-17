@@ -69,6 +69,10 @@ namespace Urbanworks.Application
         }
 
         public static Sketchbook Open(byte[] bytes,IReadOnlyDictionary<string,Band[]> catalog=null,CrosswalkProfile crossings=null)
+            =>OpenNetworkPayload(bytes,catalog,crossings,null);
+
+        private static Sketchbook OpenNetworkPayload(byte[] bytes,IReadOnlyDictionary<string,Band[]> catalog,
+            CrosswalkProfile crossings,SetbackRules? setbackRules)
         {
             if(bytes==null || bytes.Length<24+ChecksumBytes || bytes.Length>MaxFileBytes)
                 throw new InvalidDataException("Tamanho de arquivo inválido.");
@@ -82,7 +86,9 @@ namespace Urbanworks.Application
             int format=r.ReadInt32();
             if(format!=ProfileMagic && format!=GraphMagic && format!=Magic && format!=RingMagic &&
                 format!=FreeMagic && format!=ArcMagic)throw new InvalidDataException("Versão de rede desconhecida.");
-            var city=new Sketchbook(catalog,crossings) { nextRoad=r.ReadInt64(),nextNode=r.ReadInt64() };
+            var city=setbackRules.HasValue?new Sketchbook(setbackRules.Value,catalog,crossings):new Sketchbook(catalog,crossings);
+            city.nextRoad=r.ReadInt64();
+            city.nextNode=r.ReadInt64();
             int count=r.ReadInt32();
             if(count<0 || count>size/100 || city.nextRoad<=0 || city.nextNode<=0 ||
                 city.nextRoad==long.MaxValue || city.nextNode>long.MaxValue-8193)

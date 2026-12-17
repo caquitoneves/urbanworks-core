@@ -40,7 +40,7 @@ namespace Urbanworks.Application
             if (Lots.Count == 0) return result.AsReadOnly();
             var evaluator = new LotRevalidator(new LotNetworkGeometry(roads, Layout), setbacks);
             foreach (var lot in Lots.All)
-                result.Add(evaluator.Evaluate(lot, Lots.Assessment(lot.Id)?.Frontages));
+                result.Add(evaluator.Evaluate(lot, Lots.Assessment(lot.Id)?.Frontages,preserveReferences:true));
             return result.AsReadOnly();
         }
 
@@ -58,7 +58,7 @@ namespace Urbanworks.Application
                 foreach (var lot in added)
                 {
                     results.TryGetValue(lot.Id, out var prior);
-                    var inherited = references == null ? RemapFrontages(removed, lot, deformed) : null;
+                    var inherited = references == null ? RemapFrontages(removed, lot, deformed,kind==LotChangeKind.Merge) : null;
                     var result = evaluator.Evaluate(lot, inherited, references);
                     if (result.State == LotAssessmentState.Invalid)
                     {
@@ -76,9 +76,9 @@ namespace Urbanworks.Application
         // Preserve the portions still lying on the same boundary; never infer a new support
         // from a nearby road. A removed or displaced boundary ends the reference in the entry.
         private IReadOnlyList<AssessedFrontage> RemapFrontages(Lot[] predecessors, Lot successor,
-            IReadOnlyList<Point> deformed)
+            IReadOnlyList<Point> deformed,bool merge)
         {
-            var output = new List<AssessedFrontage>();
+            var mapped=new List<(AssessedFrontage Front,long LotId,bool StartsAtEnd,bool EndsAtEnd)>();
             var vertices = successor.Boundary.Vertices;
             foreach (var predecessor in predecessors)
             {
@@ -113,24 +113,81 @@ namespace Urbanworks.Application
                         double start = Math.Max(0, Math.Min(x,y)), stop = Math.Min(length, Math.Max(x,y));
                         if (start >= stop) continue;
                         var spans = new List<FrontageSupport>();
-                        foreach (var span in frontage.Lineage)
+                        foreach (var span in merge?frontage.Supports:frontage.Lineage)
                         {
                             x=Offset(span.Start);y=Offset(span.End);
                             double lo = Math.Max(start, Math.Min(x,y)), hi = Math.Min(stop, Math.Max(x,y));
-                            if (lo < hi) spans.Add(new FrontageSupport(lo, hi, span.RoadId, ambiguous: span.Ambiguous));
+                            if (lo < hi) spans.Add(new FrontageSupport(lo,hi,span.RoadId,span.HasContact,span.Ambiguous));
                         }
-                        spans.Sort((u,v)=>u.Start.CompareTo(v.Start));
-                        output.Add(new AssessedFrontage(new LotFrontage(edge, start, stop, reference.RoadId),
-                            spans.AsReadOnly(), Array.Empty<FrontageSupport>()));
+                        var front=new AssessedFrontage(new LotFrontage(edge,start,stop,reference.RoadId),
+                            spans.AsReadOnly(),Array.Empty<FrontageSupport>());
+                        mapped.Add((front,predecessor.Id,reference.Start==0,reference.End==oldLength));
                     }
                 }
             }
-            output.Sort((a, b) =>
+            mapped.Sort((a, b) =>
             {
-                int edge = a.Reference.EdgeIndex.CompareTo(b.Reference.EdgeIndex);
-                return edge == 0 ? a.Reference.Start.CompareTo(b.Reference.Start) : edge;
+                var x=a.Front.Reference;
+                var y=b.Front.Reference;
+                int edge=x.EdgeIndex.CompareTo(y.EdgeIndex);
+                if(edge!=0)return edge;
+                int start=x.Start.CompareTo(y.Start);
+                return start==0?x.RoadId.CompareTo(y.RoadId):start;
             });
+            var output=new List<AssessedFrontage>();
+            for(int i=0;i<mapped.Count;)
+            {
+                var first=mapped[i++];
+                var reference=first.Front.Reference;
+                var spans=new List<FrontageSupport>(first.Front.Lineage);
+                var tail=first;
+                double end=reference.End;
+                while(merge && i<mapped.Count && mapped[i].Front.Reference.EdgeIndex==reference.EdgeIndex)
+                {
+                    var candidate=mapped[i];
+                    var next=candidate.Front.Reference;
+                    if(next.Start>=end && (candidate.LotId==tail.LotId || !tail.EndsAtEnd ||
+                        !candidate.StartsAtEnd || HasPredecessorEdge(reference.EdgeIndex,end,next.Start)))break;
+                    if(next.Start>end)
+                    {
+                        foreach(var left in tail.Front.Lineage)
+                            if(left.End==end)
+                                foreach(var right in candidate.Front.Lineage)
+                                    if(right.Start==next.Start)
+                                    {
+                                        spans.Add(new FrontageSupport(end,next.Start,left.RoadId,left.HasContact,left.Ambiguous));
+                                        spans.Add(new FrontageSupport(end,next.Start,right.RoadId,right.HasContact,right.Ambiguous));
+                                    }
+                    }
+                    spans.AddRange(candidate.Front.Lineage);
+                    if(next.End>end){end=next.End;tail=candidate;}
+                    i++;
+                }
+                output.Add(new AssessedFrontage(new LotFrontage(reference.EdgeIndex,reference.Start,end,reference.RoadId),
+                    FrontageBindings.Normalize(spans),Array.Empty<FrontageSupport>()));
+            }
             return output.AsReadOnly();
+
+            bool HasPredecessorEdge(int edge,double start,double end)
+            {
+                if(start==end)return false;
+                var origin=vertices[edge];
+                var tip=vertices[(edge+1)%vertices.Count];
+                var axis=(tip-origin)*(1/successor.Boundary.EdgeLength(edge));
+                foreach(var predecessor in predecessors)
+                {
+                    var boundary=predecessor.Boundary;
+                    var ring=boundary.Vertices;
+                    for(int e=0;e<ring.Count;e++)
+                    {
+                        if(!boundary.IsEdgeCollinear(e,origin,tip))continue;
+                        double a=(ring[e]-origin).Dot(axis);
+                        double b=(ring[(e+1)%ring.Count]-origin).Dot(axis);
+                        if(Math.Min(a,b)<end && Math.Max(a,b)>start)return true;
+                    }
+                }
+                return false;
+            }
 
             static bool Same(Point a,Point b)=>a.X==b.X && a.Z==b.Z;
         }

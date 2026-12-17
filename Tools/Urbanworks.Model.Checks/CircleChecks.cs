@@ -16,6 +16,7 @@ static class CircleChecks
         params Sketchbook[] examples)
     {
         const string local="local-mao-dupla";
+        bool checkedTerritorialUwr2=false;
         // Uma única rotatória por fixture. UWR2 termina nos parâmetros, UWR3
         // acrescenta o centro e UWR4 acrescenta a máscara. Tabela viária comum.
         byte[] Legacy(Sketchbook city,char version,byte mask=255)
@@ -45,6 +46,7 @@ static class CircleChecks
             bytes[3]=(byte)'5';
             using(var legacySha=System.Security.Cryptography.SHA256.Create())
                 legacySha.ComputeHash(bytes,0,bytes.Length-32).CopyTo(bytes,bytes.Length-32);
+            if(version=='5')return bytes;
             int length=bytes.Length-32-12-16*g.Nodes.Count-24*g.Arcs.Count-16*g.Ports.Count;
             if(version=='2')length-=16;
             if(version=='4')bytes[length++]=mask;
@@ -85,6 +87,11 @@ static class CircleChecks
             Check(bytes[3]=='6' && Sketchbook.Open(bytes,catalog).Save().SequenceEqual(bytes),"reabrir");
             var v2=Sketchbook.Open(Legacy(city,'2'),catalog);
             Check(v2.Layout.CircleAt(id).Graph.Ports.Count==city.Degree(id),"migrar UWR2");
+            if(!checkedTerritorialUwr2)
+            {
+                TerritorySnapshotChecks.Legacy(Legacy(city,'2'),catalog);
+                checkedTerritorialUwr2=true;
+            }
             city.Undo();Check(city.Layout.Rings.Count==0 && city.Save().Skip(20).SkipLast(32).SequenceEqual(old.Skip(20).SkipLast(32)),"undo");
             city.Redo();Check(city.Save().SequenceEqual(bytes),"redo");
             Check(city.EditRing(id,default,new Roundabout(2,3),null,null,out _)==null,"ilha inválida");
@@ -282,6 +289,8 @@ static class CircleChecks
             (face.B.P-center0).Length>=spec.Inner-spec.CurbWidth-1e-6 &&
             (face.C.P-center0).Length>=spec.Inner-spec.CurbWidth-1e-6),"centro sem preenchimento");
         Check(island.Save()[3]=='6' && Sketchbook.Open(island.Save(),catalog).Save().SequenceEqual(island.Save()),"UWR6");
+        foreach(char version in "3456")
+            TerritorySnapshotChecks.Legacy(version=='6'?island.Save():Legacy(island,version),catalog);
         var firstAccess=new Sketchbook(catalog);
         var radius20=new Roundabout(20);
         Check(firstAccess.Commit(firstAccess.EditRing(0,center0,radius20,null,null,out reason)),"anel R20 "+reason);
