@@ -8,22 +8,27 @@ namespace Urbanworks.Client
     public sealed partial class SketchView
     {
         private enum LotAnchorState { Idle, Hover, Short, Occupied, Anchored }
-        private readonly List<(Point point,double station,LotAnchorState state,Point tangent)> lotAnchors =
-            new List<(Point point,double station,LotAnchorState state,Point tangent)>(2);
-        private readonly List<(Point point,Point tangent,LotAnchorState state)> roadAnchorVisuals =
-            new List<(Point point,Point tangent,LotAnchorState state)>(4);
+        private readonly List<(Point point,double station,LotAnchorState state)> lotAnchors =
+            new List<(Point point,double station,LotAnchorState state)>(2);
+        private readonly List<(Point point,LotAnchorState state)> roadAnchorVisuals =
+            new List<(Point point,LotAnchorState state)>(4);
         private Mesh lotAnchorQuad;
         private Material lotAnchorMaterial;
         private MaterialPropertyBlock lotAnchorProperties;
+        private AnchorBloom anchorBloom;
+        private static readonly int AnchorHalo = Shader.PropertyToID("_Halo");
+        private static readonly int AnchorStrength = Shader.PropertyToID("_Strength");
+        private static readonly int AnchorBeam = Shader.PropertyToID("_Beam");
+        private static readonly int AnchorShape = Shader.PropertyToID("_Shape");
 
         private bool HasHighlightedLotAnchor =>
             lotAnchors.Exists(anchor=>anchor.state==LotAnchorState.Hover);
 
-        private void QueueRoadAnchor(Point point,Alignment axis,bool active)
+        private void QueueRoadAnchor(Point point,bool active)
         {
-            if(axis==null || lotMode || ringTool || activeRim!=0)return;
+            if(lotMode || ringTool || activeRim!=0)return;
             var state=active?LotAnchorState.Hover:LotAnchorState.Idle;
-            var visual=(point,axis.TangentAt(axis.Project(point)),state);
+            var visual=(point,state);
             for(int i=0;i<roadAnchorVisuals.Count;i++)
                 if((roadAnchorVisuals[i].point-point).Length<.001)
                 {
@@ -51,12 +56,16 @@ namespace Urbanworks.Client
                 };
                 lotAnchorMaterial=new Material(Resources.Load<Shader>("LotAnchor"));
                 lotAnchorProperties=new MaterialPropertyBlock();
+                if(view.allowHDR)
+                {
+                    anchorBloom=view.gameObject.AddComponent<AnchorBloom>();
+                }
             }
 
             if(!lotMode)
             {
                 foreach(var entry in roadAnchorVisuals)
-                    DrawAnchor(entry.point,entry.tangent,entry.state,new Color32(34,211,238,255));
+                    DrawAnchor(entry.point,entry.state,new Color32(34,211,238,255));
                 return;
             }
             foreach(var entry in lotAnchors)
@@ -64,15 +73,16 @@ namespace Urbanworks.Client
                 var state=entry.state;
                 if(reviewingLot && lotDiagnostic.Refusal!=Urbanworks.Application.LotRefusal.None)
                     state=LotAnchorState.Occupied;
-                DrawAnchor(entry.point,entry.tangent,state,new Color32(255,138,61,255));
+                DrawAnchor(entry.point,state,new Color32(255,138,61,255));
             }
         }
 
         private static readonly Quaternion HorizontalHalo = Quaternion.Euler(90,0,0);
 
-        private void DrawAnchor(Point point,Point tangent,LotAnchorState state,Color idleHalo)
+        private void DrawAnchor(Point point,LotAnchorState state,Color idleHalo)
         {
-            const float elevation=1.05f;
+            float wave=Mathf.Sin(Time.unscaledTime*Mathf.PI);
+            float elevation=1.02f+(state==LotAnchorState.Idle ? .02f*wave : 0);
             var root=new Vector3((float)point.X,GroundAt(point),(float)point.Z);
             var center=root+Vector3.up*elevation;
             var viewport=view.WorldToViewportPoint(center);
@@ -85,33 +95,29 @@ namespace Urbanworks.Client
             float height=view.orthographic?view.orthographicSize*2:
                 2*viewport.z*Mathf.Tan(view.fieldOfView*Mathf.Deg2Rad*.5f);
             float pixel=height/Mathf.Max(1,view.pixelHeight);
-            float size=Mathf.Clamp(pixel*(active?25:confirmed?18:22),1.4f,3.2f);
+            float scale=active ? 1.13f : 1;
+            // Keep a few pixels of glow visible in the plan camera at city zoom.
+            float haloDiameter=Mathf.Clamp(pixel*4,.56f,1.4f)*scale;
             Color halo=idleHalo;
             if(conflict)halo=new Color32(229,72,77,255);
             else if(muted)halo=new Color32(151,123,102,255);
-            lotAnchorProperties.SetColor("_Halo",halo);
-            lotAnchorProperties.SetFloat("_Strength",active?1:confirmed?.48f:.66f);
-            lotAnchorProperties.SetFloat("_Ring",active || confirmed?1:0);
-            Draw(0,center,HorizontalHalo,Vector3.one*size);
+            float pulse=state==LotAnchorState.Idle ? 1+.08f*wave : 1;
+            float opacity=active ? .85f : confirmed ? .34f : .45f;
+            lotAnchorProperties.SetColor(AnchorHalo,halo);
+            lotAnchorProperties.SetFloat(AnchorStrength,opacity*pulse);
+            lotAnchorProperties.SetFloat(AnchorBeam,(active ? 1 : .78f)*pulse);
+            Draw(0,center,HorizontalHalo,Vector3.one*haloDiameter);
             if(muted || conflict)return;
 
-            var along=new Vector3((float)tangent.X,0,(float)tangent.Z).normalized;
-            if(along.sqrMagnitude==0)return;
-            var rotation=Quaternion.LookRotation(Vector3.Cross(along,Vector3.up),Vector3.up);
-            Draw(1,center,rotation,new Vector3(1.35f,1.8f,1));
-
-            var right=view.transform.right;
-            right.y=0;
-            if(right.sqrMagnitude>0)
-            {
-                var tetherRotation=Quaternion.LookRotation(Vector3.Cross(right.normalized,Vector3.up),Vector3.up);
-                Draw(2,root+Vector3.up*(elevation*.5f),tetherRotation,new Vector3(Mathf.Max(.12f,pixel*2),elevation,1));
-            }
+            var rotation=Quaternion.Euler(0,view.transform.eulerAngles.y,0);
+            Draw(1,center,rotation,new Vector3(.19f*scale,1.06f*scale,1));
+            Draw(2,root+Vector3.up*(elevation*.5f),rotation,new Vector3(.12f,elevation,1));
+            if(anchorBloom)anchorBloom.MarkVisible();
         }
 
         private void Draw(float shape,Vector3 center,Quaternion rotation,Vector3 scale)
         {
-            lotAnchorProperties.SetFloat("_Shape",shape);
+            lotAnchorProperties.SetFloat(AnchorShape,shape);
             Graphics.DrawMesh(lotAnchorQuad,Matrix4x4.TRS(center,rotation,scale),lotAnchorMaterial,0,
                 view,0,lotAnchorProperties,ShadowCastingMode.Off,false);
         }

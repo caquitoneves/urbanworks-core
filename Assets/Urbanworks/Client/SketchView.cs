@@ -459,6 +459,8 @@ namespace Urbanworks.Client
             Destroy(approaches);Destroy(draftMaterial);Destroy(ground);Destroy(preview);Destroy(surface);
             Destroy(panel);Destroy(hover);Destroy(accent);Destroy(node);Destroy(lightDot);Destroy(beamFade);
             Destroy(lotAnchorQuad);Destroy(lotAnchorMaterial);
+            if(anchorBloom)Destroy(anchorBloom);
+            Destroy(roadStrokeTexture);
         }
     }
 }

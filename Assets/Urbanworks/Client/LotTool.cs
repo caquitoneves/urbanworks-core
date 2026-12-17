@@ -63,7 +63,6 @@ namespace Urbanworks.Client
             if (!magnet || !book.TrySnapLotVertex(point,PixelRadius(pixel,13),out var snap,out road,out station,out var interval))
                 return point;
             if (!interval.Exists)return snap;
-            var anchorAxis=book.Road(road)?.Path;
             int active=-1;
             float nearest=13*13;
             AddAnchor(interval.Start,interval.StartStation);
@@ -91,7 +90,7 @@ namespace Urbanworks.Client
                     {
                         var old=lotAnchors[active];
                         lotAnchors[active]=(old.point,old.station,
-                            old.state==LotAnchorState.Hover?LotAnchorState.Idle:old.state,old.tangent);
+                            old.state==LotAnchorState.Hover?LotAnchorState.Idle:old.state);
                     }
                     nearest=distance;
                     active=lotAnchors.Count;
@@ -101,8 +100,7 @@ namespace Urbanworks.Client
                             Meters(interval.Length)+" / "+L("minimum ","mínimo ")+Meters(interval.MinimumLength):
                             state==LotAnchorState.Occupied?L("Occupied","Ocupado"):Meters(at),new Vector2(0,-23));
                 }
-                var tangent=anchorAxis==null?interval.End-interval.Start:anchorAxis.TangentAt(anchorAxis.Project(position));
-                lotAnchors.Add((position,at,state,tangent));
+                lotAnchors.Add((position,at,state));
             }
         }
 

@@ -26,9 +26,7 @@ namespace Urbanworks.Client
         }
         private string snapHint;
         private Point snapPoint;
-
-
-
+        private Texture2D roadStrokeTexture;
         private void HighlightAxis(PhysicalRoad road,Point pointer)
         {
             var axis=road.Path.Axis;
@@ -37,15 +35,19 @@ namespace Urbanworks.Client
             {
                 var a=ScreenPoint(axis[i-1]);
                 var b=ScreenPoint(axis[i]);
-                Stroke(a,b,glow,6);
-                Stroke(a,b,new Color(.46f,.94f,1),1.6f);
+                if(drawing && activeRim==0)SoftRoadStroke(a,b,.50f,4);
+                else
+                {
+                    Stroke(a,b,glow,6);
+                    Stroke(a,b,new Color(.46f,.94f,1),1.6f);
+                }
             }
             for(int i=0;i<road.NodeIds.Count;i++)
             {
                 var point=road.Position(i);
                 bool near=(ScreenPoint(point)-ScreenPoint(pointer)).sqrMagnitude<14*14;
                 if(near && (drawing || i==0 || i==road.NodeIds.Count-1))continue;
-                if(drawing && activeRim==0)QueueRoadAnchor(point,road.Path,near);
+                if(drawing && activeRim==0)QueueRoadAnchor(point,near);
                 else Marker(point,near?15:i==0 || i==road.NodeIds.Count-1?17:11,Cyan);
             }
         }
@@ -86,20 +88,28 @@ namespace Urbanworks.Client
                 if(rimAxis.HasValue)
                     Stroke(ScreenPoint(center),ScreenPoint(center+rimAxis.Value*book.Layout.CircleAt(activeRim).Outer),Cyan,1,true);
             }
+            bool roadSnap=snapped && activeRim==0 && endpoint && road!=null &&
+                (match==SpatialMatch.Node || match==SpatialMatch.Passage || match==SpatialMatch.Axis ||
+                    match==SpatialMatch.Midpoint || match==SpatialMatch.Intersection);
             if(snapped)
             {
                 if(clicks==0 && guideHeld)DrawAlignmentGuide(result,Cyan);
-                Stroke(pixel,ScreenPoint(result),Color.white,1,true);
-                bool roadSnap=match==SpatialMatch.Node || match==SpatialMatch.Passage ||
-                    match==SpatialMatch.Axis || match==SpatialMatch.Midpoint || match==SpatialMatch.Intersection;
-                if(activeRim==0 && endpoint && road!=null && roadSnap)QueueRoadAnchor(result,road.Path,true);
-                else if(clicks==0 && !guideHeld)Marker(result,31,Cyan);
+                if(roadSnap)
+                {
+                    QueueRoadAnchor(result,true);
+                    SoftRoadStroke(pixel,ScreenPoint(result),.42f,3);
+                }
+                else
+                {
+                    Stroke(pixel,ScreenPoint(result),Color.white,1,true);
+                    if(clicks==0 && !guideHeld)Marker(result,31,Cyan);
+                }
                 if(activeSnapPoint.HasValue && (activeRim!=0 || clicks==0 || curve && clicks==1))
                     PointerLabel(ScreenPoint(result),activeSnapLabel);
             }
 
             else if(road!=null && endpoint && magnet)Marker(foot,10,new Color(.54f,.87f,1,.65f));
-            if(clicks==0)
+            if(clicks==0 && !roadSnap)
             {
                 // O círculo ocupa o diâmetro físico do perfil, inclusive em perspectiva.
                 double r=profiles[profile].width*.5;
@@ -108,12 +118,38 @@ namespace Urbanworks.Client
                 {
                     double angle=i*Math.PI/20;
                     var next=ScreenPoint(result+new Point(Math.Cos(angle)*r,Math.Sin(angle)*r));
-                    Stroke(last,next,new Color(.34f,.88f,1,.84f),1.6f);
+                    SoftRoadStroke(last,next,.20f,3);
                     last=next;
                 }
                 if(!snapped)Marker(result,15,Cyan);
             }
             return result;
+        }
+
+        private void SoftRoadStroke(Vector2 a,Vector2 b,float opacity,float width)
+        {
+            var offset=b-a;
+            float length=offset.magnitude;
+            if(!(length>.01f && length<100000))return;
+            if(!roadStrokeTexture)
+            {
+                roadStrokeTexture=new Texture2D(1,32,TextureFormat.RGBA32,false)
+                    { name="Road guide glow",wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear };
+                for(int y=0;y<32;y++)
+                {
+                    float across=y/31f*2-1;
+                    float alpha=Mathf.Exp(-across*across*4)*(1-Mathf.SmoothStep(.68f,1,Mathf.Abs(across)));
+                    roadStrokeTexture.SetPixel(0,y,new Color(1,1,1,alpha));
+                }
+                roadStrokeTexture.Apply(false,true);
+            }
+            var matrix=GUI.matrix;
+            var color=GUI.color;
+            GUI.color=new Color(34/255f,211/255f,238/255f,opacity);
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(offset.y,offset.x)*Mathf.Rad2Deg,a);
+            GUI.DrawTexture(new Rect(a.x,a.y-width*.5f,length,width),roadStrokeTexture);
+            GUI.matrix=matrix;
+            GUI.color=color;
         }
 
         private void PointerLabel(Vector2 pixel,string text)
@@ -137,7 +173,7 @@ namespace Urbanworks.Client
                 var p=arms[0].Origin;
                 var pixel=ScreenPoint(p);
                 if(pixel.x<0 || pixel.x>Screen.width || pixel.y<0 || pixel.y>Screen.height)continue;
-                if(drawing && activeRim==0)QueueRoadAnchor(p,arms[0].Road.Path,false);
+                if(drawing && activeRim==0)QueueRoadAnchor(p,false);
                 else Marker(p,arms.Count>2?29:20,Cyan);
                 if(arms.Count<3)continue;
                 string shape=arms.Count==3?"T":arms.Count==4?"X":arms.Count+L(" arms"," braços");
