@@ -25,12 +25,12 @@ namespace Urbanworks.Client
         private LotPolygonFault draftFault;
         private readonly List<Point> lotDraft = new List<Point>();
         private readonly Dictionary<Point, long> lotSnaps = new Dictionary<Point, long>();
-        private VisualElement lotPanel, lotCandidates, reviewLotButton, confirmLotButton, cancelLotButton, createLotButton;
+        private VisualElement lotStatus, lotReview, reviewLotButton, confirmLotButton;
         private VisualElement recalculateLotButton;
         private VisualElement editLotDraftButton,removeLotDraftPointButton;
-        private VisualElement lotRectangleButton;
+        private ScrollView lotCandidates;
         private VisualElement lotFill;
-        private Label lotTitle, lotDetails;
+        private Label lotStatusLabel, lotDetails;
         private LotAssessment listedAssessment;
         private long listedRevision;
 
@@ -367,65 +367,53 @@ namespace Urbanworks.Client
 
         private void BuildLotHud()
         {
-            hud.Q("lot-panel")?.RemoveFromHierarchy();
+            hud.Q("lot-status")?.RemoveFromHierarchy();
+            hud.Q("lot-review")?.RemoveFromHierarchy();
             hud.Q("lot-fill")?.RemoveFromHierarchy();
             lotFill=new VisualElement{name="lot-fill",pickingMode=PickingMode.Ignore};
             lotFill.style.position=UnityEngine.UIElements.Position.Absolute;
             lotFill.style.left=lotFill.style.right=lotFill.style.top=lotFill.style.bottom=0;
             lotFill.generateVisualContent+=PaintLotFill;
             hud.Insert(0,lotFill);
-            lotPanel=new VisualElement{name="lot-panel"};
-            lotPanel.AddToClassList("glass");
-            lotPanel.style.position=UnityEngine.UIElements.Position.Absolute;
-            lotPanel.style.left=18;
-            lotPanel.style.top=83;
-            lotPanel.style.width=286;
-            hud.Add(lotPanel);
-            lotTitle=Text(lotPanel,"");
-            lotTitle.style.unityFontStyleAndWeight=FontStyle.Bold;
-            lotDetails=Text(lotPanel,"");
+            lotStatus=LotGlass("lot-status");
+            lotStatus.style.left=18;
+            lotStatus.style.top=83;
+            lotStatus.pickingMode=PickingMode.Ignore;
+            lotStatusLabel=Text(lotStatus,"");
+            lotStatusLabel.pickingMode=PickingMode.Ignore;
+            lotStatusLabel.style.unityFontStyleAndWeight=FontStyle.Bold;
+            BuildLotEditorHud();
+            lotReview=LotGlass("lot-review");
+            lotReview.style.bottom=143;
+            lotReview.style.alignSelf=Align.Center;
+            lotReview.style.maxWidth=440;
+            lotDetails=Text(lotReview,"");
             lotDetails.style.whiteSpace=WhiteSpace.Normal;
             var controls=new VisualElement();
             controls.AddToClassList("row");
             controls.style.flexWrap=Wrap.Wrap;
-            lotPanel.Add(controls);
-            Command(controls,"snap","Snap to road edge",()=>magnet=!magnet,()=>magnet);
-            createLotButton=Command(controls,null,"Draw lot",()=>{
-                ClearLotDraft(); selectedLot=0; drawingLot=true;
-            });
-            lotRectangleButton=Command(controls,null,"Rectangle",()=>{
-                ClearLotDraft(); selectedLot=0; drawingLot=lotRectangle=true;
-            });
+            lotReview.Add(controls);
             reviewLotButton=Command(controls,null,"Review",ReviewLot);
             confirmLotButton=Command(controls,null,"Confirm",ConfirmLot);
             recalculateLotButton=Command(controls,null,"Recalculate preview",RecalculateDrawnLot);
             editLotDraftButton=Command(controls,null,"Edit draft",ResumeLotDraft);
             removeLotDraftPointButton=Command(controls,null,"Remove last point",RemoveLastLotDraftPoint,
                 available:()=>drawingLot && !reviewingLot && lotDraft.Count>0);
-            cancelLotButton=Command(controls,null,"Cancel",ClearLotDraft);
-            var displayControls=new VisualElement();
-            displayControls.AddToClassList("row");
-            lotPanel.Add(displayControls);
-            Command(displayControls,null,"Follow road",()=>followLotRoad=!followLotRoad,()=>followLotRoad);
-            Command(displayControls,null,"Show setbacks",()=>showLotSetbacks=!showLotSetbacks,()=>showLotSetbacks);
-            var list=new ScrollView();
-            list.style.maxHeight=148;
-            lotPanel.Add(list);
-            lotCandidates=list;
+            lotCandidates=new ScrollView();
+            lotCandidates.style.maxHeight=108;
+            lotReview.Add(lotCandidates);
             listedAssessment=null;
-            BuildLotEditorHud();
         }
 
         private void SyncLotHud()
         {
-            if (lotPanel==null)return;
+            if (lotStatus==null)return;
             SyncLotEditorHud();
-            Visible(lotPanel,lotMode && !frozen);
+            Visible(lotStatus,false);
+            Visible(lotReview,false);
             Visible(lotFill,lotMode && book.Lots.Count!=0 || lotMode && lotProposal!=null);
             if (lotMode && (book.Lots.Count!=0 || lotProposal!=null))lotFill.MarkDirtyRepaint();
             if (!lotMode || frozen)return;
-            Visible(createLotButton,!LotBusy);
-            Visible(lotRectangleButton,!LotBusy);
             Visible(reviewLotButton,drawingLot && !reviewingLot && lotDraft.Count>=3);
             var confirmTitle=drawingLot?"Confirm lot":"Confirm";
             if(confirmLotButton.name!=confirmTitle)
@@ -437,19 +425,23 @@ namespace Urbanworks.Client
             Visible(recalculateLotButton,drawingLot && reviewingLot && lotDiagnostic.Refusal==LotRefusal.StaleProposal);
             Visible(editLotDraftButton,drawingLot && reviewingLot && lotDiagnostic.Refusal!=LotRefusal.None);
             Visible(removeLotDraftPointButton,drawingLot && !reviewingLot && lotDraft.Count>0);
-            Visible(cancelLotButton,LotBusy);
             var current=book.Lots.Assessment(selectedLot);
             book.Lots.TryGet(selectedLot,out var lot);
             var pending=lotProposal?.Added.Count==1?lotProposal.Assessments[0].After:null;
             if(pending==null && lotProposal?.Added.Count==1)
                 foreach(var change in lotProposal.Assessments)
                     if(change.After?.LotId==lotProposal.Added[0].Id)pending=change.After;
-            lotTitle.text=reviewingLot?"Lot preview":selectedLot==0?"Lots":"Lot #"+selectedLot;
-            lotDetails.text=reviewingLot?(lotDiagnostic.Refusal!=LotRefusal.None || lotProposal==null?DescribeLotRefusal():pending==null?
+            Visible(lotStatus,current!=null);
+            if(current!=null)
+                lotStatusLabel.text=LotTypeTitle(lot.Definition.Type)+" · "+
+                    LotNumber(lot.Boundary.Area,"#,0")+" m² · "+LotFrontageStatus(current.State);
+            lotDetails.text=!reviewingLot?"":lotDiagnostic.Refusal!=LotRefusal.None || lotProposal==null?
+                DescribeLotRefusal():pending==null?
                 "Review · "+lotProposal.Removed.Count+" removed / "+lotProposal.Added.Count+" proposed":
-                DescribeLot(lotProposal.Added[0],pending)):
-                drawingLot?(lotRectangle?"Click two opposite corners.":"Click vertices. Click the first vertex or Review to close."):
-                current==null?"Select a lot or draw a new one.":DescribeLot(lot,current)+"\nDrag a vertex to edit.";
+                DescribeLot(lotProposal.Added[0],pending);
+            Visible(lotDetails,reviewingLot);
+            Visible(lotReview,reviewingLot || drawingLot && lotDraft.Count>0 ||
+                !LotBusy && current!=null && lotCandidates.contentContainer.childCount>0);
             var assessment=LotBusy?null:current;
             if (ReferenceEquals(listedAssessment,assessment) && listedRevision==book.Revision)return;
             listedAssessment=assessment;
@@ -479,8 +471,17 @@ namespace Urbanworks.Client
                 });
             }
             Visible(lotCandidates,lotCandidates.contentContainer.childCount>0);
+            if(lotCandidates.contentContainer.childCount>0)Visible(lotReview,true);
         }
 
+        private static string LotFrontageStatus(LotAssessmentState state) => state switch
+        {
+            LotAssessmentState.Valid => "Valid frontage",
+            LotAssessmentState.ValidWithLostFrontages => "Partial frontage loss",
+            LotAssessmentState.Inconclusive => "Inconclusive support",
+            LotAssessmentState.NoValidFrontage => "No valid frontage",
+            _ => "Assessment pending"
+        };
         private string DescribeLot(Lot lot,LotAssessment result)
         {
             string state=result.State switch

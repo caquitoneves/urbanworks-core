@@ -296,6 +296,14 @@ namespace Urbanworks.Client.Tests
             Load(city);
             Call("BeginLots");
             Aim(0,12,48);
+            Assert.That(hud.Q("lot-panel"),Is.Null);
+            Assert.That(hud.Q("lot-status").resolvedStyle.display,Is.EqualTo(DisplayStyle.None));
+            var toolbar=hud.Q("lot-tools").ElementAt(0);
+            Assert.That(toolbar.Children().Select(button=>button.name),Is.EqualTo(new[]{
+                "+","","","","Draw lot","Rectangle","Row along road","Split","Merge","Delete",
+                "Snap to road edge","Show setbacks","Follow road","Paint","Define lot"}));
+            Assert.That(toolbar.Query<Label>().ToList(),Has.All.Matches<Label>(label=>string.IsNullOrEmpty(label.text)));
+            yield return Capture("Lot-v5-glyph-toolbar");
             yield return Click("Draw lot");
             Tap(new Point(-26,6));
             Tap(new Point(18,6));
@@ -310,6 +318,8 @@ namespace Urbanworks.Client.Tests
             var lot=Book.Lots.All.Single();
             Assert.That(Book.Lots.Assessment(lot.Id),Is.SameAs(proposal.Assessments[0].After));
             Assert.That(lot.Definition.IsLocked,Is.False);
+            Assert.That(hud.Q("lot-status").Q<Label>().text,Does.Contain("Valid frontage"));
+            yield return Capture("Lot-v5-selection-card");
             yield return Click("Define lot");
             var panel=hud.Q("lot-definition");
             var labels=panel.Query<Label>().ToList();
@@ -327,6 +337,8 @@ namespace Urbanworks.Client.Tests
             Set("pitch",56f);
             Call("PositionCamera");
             yield return Capture("Lot-intelligence-C-building-off");
+            if(!string.IsNullOrEmpty(Evidence))
+                Assert.That(hud.Q("lot-tools").worldBound.Overlaps(hud.Q("lot-definition").worldBound),Is.False);
             toggle.value=true;
             Assert.That(Get<bool>("lotShowBuilding"),Is.True);
             yield return Capture("Lot-intelligence-C-building-on");
@@ -412,7 +424,13 @@ namespace Urbanworks.Client.Tests
             Assert.That(Get<List<Point>>("lotDraft"),Has.Count.EqualTo(4));
             yield return Click("Remove last point");
             Assert.That(Get<List<Point>>("lotDraft"),Has.Count.EqualTo(3));
-            yield return Click("Cancel");
+            var type=typeof(SketchView).GetNestedType("WorldEvent",BindingFlags.NonPublic);
+            var escape=Activator.CreateInstance(type);
+            type.GetField("type").SetValue(escape,EventType.KeyDown);
+            type.GetField("keyCode").SetValue(escape,KeyCode.Escape);
+            Set("consumedFrame",-1);
+            Call("ProcessWorld",escape,Vector2.zero);
+            Assert.That(Get<List<Point>>("lotDraft"),Is.Empty);
 
             SelectLot(1);
             yield return Click("Define lot");

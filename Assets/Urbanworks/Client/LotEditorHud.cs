@@ -35,24 +35,33 @@ namespace Urbanworks.Client
             var bar=new VisualElement();
             bar.AddToClassList("row");
             lotTools.Add(bar);
-            Command(bar,null,"+",()=>{lotCatalogOpen=!lotCatalogOpen;RebuildLotCards();},()=>lotCatalogOpen).tooltip="Lot catalog";
+
+            LotGlyph(bar,"plus","+",()=>{lotCatalogOpen=!lotCatalogOpen;RebuildLotCards();},()=>lotCatalogOpen,
+                hint:"Lot catalog");
             AddShortcut(LotType.SingleFamily);
             AddShortcut(LotType.LocalRetail);
             AddShortcut(LotType.LightIndustry);
-            Command(bar,null,"Row along road",()=>SetLotOperation(LotOperation.Row),()=>lotOperation==LotOperation.Row);
-            Command(bar,null,"Split",()=>SetLotOperation(LotOperation.Split),()=>lotOperation==LotOperation.Split,()=>selectedLot!=0);
-            Command(bar,null,"Merge",()=>{
+            LotGlyph(bar,null,"Draw lot",()=>StartLotDrawing(false),()=>drawingLot && !lotRectangle,
+                ()=>!LotBusy,"Draw lot · Esc to cancel");
+            LotGlyph(bar,null,"Rectangle",()=>StartLotDrawing(true),()=>drawingLot && lotRectangle,
+                ()=>!LotBusy,"Rectangle · Esc to cancel");
+            LotGlyph(bar,null,"Row along road",()=>SetLotOperation(LotOperation.Row),()=>lotOperation==LotOperation.Row);
+            LotGlyph(bar,null,"Split",()=>SetLotOperation(LotOperation.Split),()=>lotOperation==LotOperation.Split,()=>selectedLot!=0);
+            LotGlyph(bar,null,"Merge",()=>{
                 if(lotOperation==LotOperation.Merge && lotMergeSelection.Count>=2)
                     SetLotProposal(book.PreviewLotMerge(lotMergeSelection,out lotDiagnostic));
                 else SetLotOperation(LotOperation.Merge);
             },()=>lotOperation==LotOperation.Merge);
-            Command(bar,null,"Delete",()=>{
+            LotGlyph(bar,"remove","Delete",()=>{
                 var id=selectedLot;
                 ClearLotDraft();
                 SetLotProposal(book.DeleteLot(id,out lotDiagnostic));
-            },null,()=>selectedLot!=0 && !LotBusy);
-            Command(bar,null,"Paint",()=>SetLotOperation(LotOperation.Paint),()=>lotOperation==LotOperation.Paint);
-            Command(bar,null,"Define lot",OpenLotDefinition,null,()=>selectedLot!=0 && !LotBusy);
+            },available:()=>selectedLot!=0 && !LotBusy);
+            LotGlyph(bar,"snap","Snap to road edge",()=>magnet=!magnet,()=>magnet);
+            LotGlyph(bar,null,"Show setbacks",()=>showLotSetbacks=!showLotSetbacks,()=>showLotSetbacks);
+            LotGlyph(bar,"curve","Follow road",()=>followLotRoad=!followLotRoad,()=>followLotRoad);
+            LotGlyph(bar,null,"Paint",()=>SetLotOperation(LotOperation.Paint),()=>lotOperation==LotOperation.Paint);
+            LotGlyph(bar,"operations","Define lot",OpenLotDefinition,available:()=>selectedLot!=0 && !LotBusy);
             lotOperationHint=Text(lotTools,"");
             lotRowFields=new VisualElement();
             lotRowFields.AddToClassList("row");
@@ -91,10 +100,89 @@ namespace Urbanworks.Client
             {
                 var button=Command(bar,null,"",()=>{activeLotType=type;RebuildLotCards();},()=>activeLotType==type);
                 button.tooltip=LotTypeTitle(type);
+                button.AddToClassList("shortcut");
+                button.RegisterCallback<PointerEnterEvent>(_=>ShowPopup(button,LotTypeTitle(type)));
                 button.Add(LotThumbnail(type,26));
             }
             void AddTab(string label,LotUse use) =>
                 Command(tabs,null,label,()=>{lotCatalogFilter=use;RebuildLotCards();},()=>lotCatalogFilter==use);
+        }
+
+
+        private void StartLotDrawing(bool rectangle)
+        {
+            ClearLotDraft();
+            selectedLot=0;
+            drawingLot=true;
+            lotRectangle=rectangle;
+        }
+
+        private void LotGlyph(VisualElement bar,string icon,string title,Action run,Func<bool> active=null,
+            Func<bool> available=null,string hint=null)
+        {
+            var button=Command(bar,icon,hint??title,run,active,available);
+            button.name=title;
+            if(available!=null)
+                refresh.Add(()=>button.style.opacity=available() || (active?.Invoke()??false) ? 1f : .35f);
+            if(icon!=null)return;
+            button.Q<Label>().RemoveFromHierarchy();
+            var glyph=new VisualElement{pickingMode=PickingMode.Ignore};
+            glyph.AddToClassList("glyph");
+            glyph.generateVisualContent+=context=>PaintLotGlyph(context.painter2D,title,
+                (active?.Invoke()??false)?new Color32(34,211,238,255):new Color(1,1,1,.8f));
+            if(active!=null)refresh.Add(glyph.MarkDirtyRepaint);
+            button.Add(glyph);
+            button.RegisterCallback<PointerEnterEvent>(_=>ShowPopup(button,hint??title));
+        }
+
+        private static void PaintLotGlyph(Painter2D ink,string title,Color color)
+        {
+            ink.strokeColor=color;
+            ink.lineWidth=1.55f;
+            switch(title)
+            {
+                case "Draw lot":
+                    Trace(4,19,5,14,16,3,20,7,9,18,4,19);
+                    Trace(14,5,18,9);
+                    break;
+                case "Rectangle":
+                    Trace(4,5,20,5,20,19,4,19,4,5);
+                    break;
+                case "Show setbacks":
+                    Trace(9,4,4,4,4,9); Trace(15,4,20,4,20,9);
+                    Trace(20,15,20,20,15,20); Trace(9,20,4,20,4,15);
+                    break;
+                case "Paint":
+                    Trace(7,4,18,4,18,12,7,12,7,4); Trace(7,8,18,8);
+                    Trace(10,12,10,19,12,21,15,21,16,19,16,12);
+                    break;
+                case "Split":
+                    Trace(8,15,19,4); Trace(16,15,5,4);
+                    Loop(6,18); Loop(18,18);
+                    break;
+                case "Merge":
+                    Trace(3,7,9,7,9,17,3,17,3,7); Trace(15,7,21,7,21,17,15,17,15,7);
+                    Trace(8,12,13,12,11,10); Trace(13,12,11,14);
+                    break;
+                case "Row along road":
+                    Trace(3,18,21,18); Trace(4,15,4,9,8,9,8,15);
+                    Trace(10,15,10,9,14,9,14,15); Trace(17,14,17,4,20,7);
+                    Trace(17,4,14,7);
+                    break;
+            }
+            void Loop(float x,float y)
+            {
+                ink.BeginPath();
+                ink.Arc(new Vector2(x,y),2.6f,Angle.Degrees(0),Angle.Degrees(360));
+                ink.Stroke();
+            }
+            void Trace(params float[] points)
+            {
+                ink.BeginPath();
+                ink.MoveTo(new Vector2(points[0],points[1]));
+                for(int i=2;i<points.Length;i+=2)ink.LineTo(new Vector2(points[i],points[i+1]));
+                ink.Stroke();
+            }
         }
 
         private VisualElement LotGlass(string name)
@@ -114,6 +202,17 @@ namespace Urbanworks.Client
             Visible(lotTools,lotMode && !frozen);
             Visible(lotCatalog,lotMode && lotCatalogOpen && !frozen);
             Visible(lotDefinitionPanel,lotMode && lotDefinitionOpen && !frozen);
+            float shift=0;
+            if(lotDefinitionOpen)
+            {
+                var bar=lotTools.layout;
+                var panel=lotDefinitionPanel.layout;
+                const float gap=12;
+                if(panel.yMax+gap>bar.yMin && bar.yMax>panel.yMin &&
+                    bar.xMax+gap>panel.xMin && bar.xMin>gap)
+                    shift=Mathf.Min(bar.xMax+gap-panel.xMin,bar.xMin-gap);
+            }
+            lotTools.style.translate=new Translate(-shift,0);
             Visible(lotRowFields,lotOperation==LotOperation.Row && !reviewingLot);
             string hint=reviewingLot?"":lotOperation switch
             {
