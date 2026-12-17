@@ -60,6 +60,8 @@
   - **Limitação conhecida — IL2CPP:** a compilação e a execução em IL2CPP **não foram verificadas**, porque o módulo não está instalado. A análise estática indica risco baixo (C# puro, sem reflexão nem `unsafe`), mas não substitui a verificação. Ela é condição de aceite antes do primeiro *build* de jogador em IL2CPP. Até lá, o suporte vale para Mono e .NET.
 - **Fora da C2:** o envelope edificável 3D (alturas, recuos por pavimento, contornos por pavimento, escalonamento) é contrato futuro do sistema de edificações e do pacote regional. A C2 não reserva nome nem campo para ele.
 
+**Nota aprovada no U08.3 — sobreposição entre lotes.** Lotes podem compartilhar bordas ou vértices. Sobreposição de área entre lotes é recusada quando supera a tolerância estrutural de **10⁻⁴ m² por metro de perímetro**, derivada da quantização de 0,1 mm do `PolygonOps`. Na comparação entre um contorno proposto e outro lote existente, o limite é calculado pela **soma dos perímetros dos dois contornos**. Na verificação de cobertura e sobreposição entre as peças de uma divisão, a referência é a soma dos perímetros do lote original e de todas as peças. O veto rua → lote segue o contrato da seção 4.
+
 ### 3. Frentes
 
 - Um lote tem uma **lista ordenada de frentes independentes**: N frentes, em N vias, várias numa mesma aresta, sem sobreposição. Cada frente tem:

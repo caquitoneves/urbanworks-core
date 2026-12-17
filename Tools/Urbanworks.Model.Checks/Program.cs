@@ -135,3 +135,4 @@ Console.WriteLine("Relógio do HUD: 1×, 3×, pausa, limite por quadro e velocid
 SpatialChecks.Run();
 TerrainChecks.Run();
 LotPolygonChecks.Run();
+LotBookChecks.Run();

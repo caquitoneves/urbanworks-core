@@ -64,7 +64,15 @@ namespace Urbanworks.Application
         private readonly Dictionary<long,Junction> ends=new Dictionary<long,Junction>();
         private readonly Dictionary<long,int> slots=new Dictionary<long,int>();
         private readonly List<PhysicalRoad> roads=new List<PhysicalRoad>();
-        private readonly List<Change> history=new List<Change>();
+        // One undoable step of the city (ADR 0010 §4): a network change, a lot change, or both. Undo
+        // reverts the territorial part first and the network part last; Redo applies them in reverse.
+        private sealed class Entry
+        {
+            public readonly Change Network;
+            public readonly LotChange Lots;
+            public Entry(Change network,LotChange lots){Network=network;Lots=lots;}
+        }
+        private readonly List<Entry> history=new List<Entry>();
         private int cursor;
         private long nextNode=1,nextRoad=1;
         public long Revision {get; private set;}
@@ -353,14 +361,27 @@ namespace Urbanworks.Application
             if(change==null || change.Owner!=this || change.Version!=Revision)return false;
             Apply(change,true);
             history.RemoveRange(cursor,history.Count-cursor);
-            history.Add(change);cursor++;
+            history.Add(new Entry(change,null));cursor++;
             nextNode=change.NextNode;
             nextRoad+=change.After.Count-change.Before.Length;
             // A fusão não devolve o ID removido ao contador: identificadores nunca são reutilizados.
             return true;
         }
 
-        public void Undo(){if(CanUndo)Apply(history[--cursor],false);}
-        public void Redo(){if(CanRedo)Apply(history[cursor++],true);}
+        public void Undo()
+        {
+            if(!CanUndo)return;
+            var entry=history[--cursor];
+            if(entry.Lots!=null){Lots.Apply(entry.Lots,false);if(entry.Network==null)Revision++;}
+            if(entry.Network!=null)Apply(entry.Network,false);
+        }
+
+        public void Redo()
+        {
+            if(!CanRedo)return;
+            var entry=history[cursor++];
+            if(entry.Network!=null)Apply(entry.Network,true);
+            if(entry.Lots!=null){Lots.Apply(entry.Lots,true);if(entry.Network==null)Revision++;}
+        }
     }
 }

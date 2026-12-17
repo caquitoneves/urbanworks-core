@@ -195,7 +195,7 @@ namespace Urbanworks.Application
         {
             long id=roadId;
             for(int i=0;i<cursor;i++)
-                if(history[i].Replaced.TryGetValue(id,out long survivor))id=survivor;
+                if(history[i].Network!=null && history[i].Network.Replaced.TryGetValue(id,out long survivor))id=survivor;
             return id;
         }
     }
