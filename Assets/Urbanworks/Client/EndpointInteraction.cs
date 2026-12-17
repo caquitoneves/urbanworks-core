@@ -75,7 +75,9 @@ namespace Urbanworks.Client
             {EndMove();ev.Use();return;}
             if(ev.type==EventType.Repaint)
             {
-                CrossingFeedback();JunctionMarkers();if(!groupReview && reviewTitle==null)Marker(targetNode,24,Cyan);
+                CrossingFeedback();JunctionMarkers();
+                if(!groupReview && reviewTitle==null)
+                    DrawSurveyDisc(targetNode,RoadDisc,selected:true);
                 if(draggedNode!=0)DrawNodeDimensions();
                 else if(shapingRoad!=0)DrawCurveDimensions();
             }
@@ -91,7 +93,7 @@ namespace Urbanworks.Client
                 if(ev.type!=EventType.Repaint && !(ev.type==EventType.MouseDown && ev.button==0))return false;
                 long id=PickEndpoint(pixel,out var position);
                 if(id==0)return false;
-                if(ev.type==EventType.Repaint){Marker(position,22,Cyan);return false;}
+                if(ev.type==EventType.Repaint){DrawSurveyDisc(position,RoadDisc,LotAnchorState.Hover);return false;}
                 draggedNode=id;
                 dragStartNode=position;
                 dragOrigin=pixel;
@@ -114,12 +116,14 @@ namespace Urbanworks.Client
             if(ev.type==EventType.Repaint)
             {
                 if(displaced){JunctionMarkers();DrawSpatialDiagnostic();}
-                Marker(targetNode,24,displaced && proposal==null?Coral:Cyan);
+                bool atSnap=displaced && activeSnapPoint.HasValue && SameMarkerPoint(targetNode,activeSnapPoint.Value);
+                DrawSurveyDisc(targetNode,RoadDisc,displaced && proposal==null?LotAnchorState.Occupied:LotAnchorState.Idle,
+                    selected:true,snap:atSnap);
                 if(displaced && proposal!=null)DrawNodeDimensions();
                 if(displaced && guideHeld)DrawAlignmentGuide(targetNode,Cyan);
                 if(displaced && activeSnapPoint.HasValue)
                 {
-                    Marker(activeSnapPoint.Value,13,Cyan);
+                    if(!atSnap)DrawSurveyDisc(activeSnapPoint.Value,RoadDisc,LotAnchorState.Hover,snap:true);
                     PointerLabel(ScreenPoint(activeSnapPoint.Value),activeSnapLabel);
                 }
                 if(displaced && proposal==null && !blocked)

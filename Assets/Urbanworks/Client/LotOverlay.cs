@@ -23,9 +23,22 @@ namespace Urbanworks.Client
             if(lotProposal!=null)
                 foreach(var lot in lotProposal.Added)
                     Fill(lot,lot.Definition.Type==LotType.Unassigned?new Color(.13f,.83f,.96f,.16f):UseTint(lot,.27f));
+            PlanarRegion slabs=null;
+            float roof=0;
             if(lotDefinitionOpen && lotShowBuilding && book.Lots.TryGet(selectedLot,out var configured) &&
                 configured.Definition.IsLocked && book.Lots.Assessment(selectedLot)?.BuildableRegion is PlanarRegion region)
+            {
+                slabs=region;
+                roof=(float)configured.Definition.MaxHeight;
                 PaintLotBuilding(painter,region,configured.Definition.MaxHeight);
+            }
+            foreach(var lot in book.Lots.All)
+                if(lot.Definition.Type!=LotType.Unassigned && (lotProposal==null || !IsBeingReplaced(lot.Id)))
+                    PaintLotZoneCube(painter,lot,lot.Id==selectedLot?slabs:null,roof);
+            if(lotProposal!=null)
+                foreach(var lot in lotProposal.Added)
+                    if(lot.Definition.Type!=LotType.Unassigned)
+                        PaintLotZoneCube(painter,lot,null,0);
 
             bool IsBeingReplaced(long id)
             {
@@ -120,7 +133,8 @@ namespace Urbanworks.Client
                 if(lot.Definition.IsLocked)continue;
                 var vertices=lot.Boundary.Vertices;
                 for(int i=0;i<vertices.Count;i++)
-                    Marker(vertices[i],i==selectedLotVertex?19:13,i==selectedLotVertex?Cyan:LotNeon);
+                    if(!HasSurveyFrontageDisc(vertices[i]))
+                        DrawSurveyDisc(vertices[i],RoadDisc,selected:i==selectedLotVertex);
             }
 
             if (proposal!=null && !hideDraft && (!displaced || frozen))
@@ -134,7 +148,7 @@ namespace Urbanworks.Client
                 book.Lots.TryGet(roadFailure.LotId,out var intruded))
             {
                 DrawLotRing(intruded.Boundary.Vertices,Coral,3);
-                Marker(roadFailure.Location,20,Coral);
+                DrawSurveyDisc(roadFailure.Location,RoadDisc,LotAnchorState.Occupied);
                 DimensionPill(ScreenPoint(roadFailure.Location),L("Lot #","Lote #")+roadFailure.LotId+
                     " · "+LotNumber(roadFailure.Area,"#,0.##")+" m²",new Vector2(0,-25));
             }
@@ -146,7 +160,7 @@ namespace Urbanworks.Client
                 DrawLotRing(conflict.Boundary.Vertices,Coral,3.5f);
                 lotIssue ??=conflict.Boundary.Vertices[0];
             }
-            if (lotDiagnostic.Location is Point location)Marker(location,20,Coral);
+            if (lotDiagnostic.Location is Point location)DrawSurveyDisc(location,FrontageDisc,LotAnchorState.Occupied);
             if(lotIssue.HasValue)
                 DimensionPill(ScreenPoint(lotIssue.Value),DescribeLotRefusal(),new Vector2(0,-25));
             if (lotProposal!=null)
@@ -196,7 +210,7 @@ namespace Urbanworks.Client
                     for (int i=1;i<lotDraft.Count;i++)Stroke(ScreenPoint(lotDraft[i-1]),ScreenPoint(lotDraft[i]),tint,2);
                     if(reviewingLot || lotGhostVisible)DrawLotRubberBand(tint);
                 }
-                Marker(lotDraft[0],18,Cyan);
+                DrawSurveyDisc(lotDraft[0],RoadDisc,LotAnchorState.Anchored);
             }
         }
 

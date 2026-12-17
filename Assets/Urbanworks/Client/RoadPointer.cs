@@ -16,13 +16,7 @@ namespace Urbanworks.Client
             var p=diagnostic.Value.Location;
             var pixel=ScreenPoint(p);
             if(pixel.x<0 || pixel.y<0 || pixel.x>Screen.width || pixel.y>Screen.height)return;
-            var u=new Vector2(8,8);
-            var v=new Vector2(8,-8);
-            Marker(p,30,Coral);
-            Stroke(pixel-u,pixel+u,Color.black,5);
-            Stroke(pixel-v,pixel+v,Color.black,5);
-            Stroke(pixel-u,pixel+u,Color.white,2);
-            Stroke(pixel-v,pixel+v,Color.white,2);
+            DrawSurveyDisc(p,RoadDisc,LotAnchorState.Occupied);
         }
         private string snapHint;
         private Point snapPoint;
@@ -48,7 +42,7 @@ namespace Urbanworks.Client
                 bool near=(ScreenPoint(point)-ScreenPoint(pointer)).sqrMagnitude<14*14;
                 if(near && (drawing || i==0 || i==road.NodeIds.Count-1))continue;
                 if(drawing && activeRim==0)QueueRoadAnchor(point,near);
-                else Marker(point,near?15:i==0 || i==road.NodeIds.Count-1?17:11,Cyan);
+                else DrawSurveyDisc(point,RoadDisc,near?LotAnchorState.Hover:LotAnchorState.Idle);
             }
         }
 
@@ -102,13 +96,13 @@ namespace Urbanworks.Client
                 else
                 {
                     Stroke(pixel,ScreenPoint(result),Color.white,1,true);
-                    if(clicks==0 && !guideHeld)Marker(result,31,Cyan);
+                    if(clicks==0 && !guideHeld && activeRim==0)DrawSurveyDisc(result,RoadDisc,LotAnchorState.Hover,snap:true);
                 }
                 if(activeSnapPoint.HasValue && (activeRim!=0 || clicks==0 || curve && clicks==1))
                     PointerLabel(ScreenPoint(result),activeSnapLabel);
             }
 
-            else if(road!=null && endpoint && magnet)Marker(foot,10,new Color(.54f,.87f,1,.65f));
+            else if(road!=null && endpoint && magnet)DrawSurveyDisc(foot,RoadDisc);
             if(clicks==0 && !roadSnap)
             {
                 // O círculo ocupa o diâmetro físico do perfil, inclusive em perspectiva.
@@ -121,7 +115,7 @@ namespace Urbanworks.Client
                     SoftRoadStroke(last,next,.20f,3);
                     last=next;
                 }
-                if(!snapped)Marker(result,15,Cyan);
+                if(!snapped)DrawSurveyDisc(result,RoadDisc,LotAnchorState.Hover);
             }
             return result;
         }
@@ -174,7 +168,7 @@ namespace Urbanworks.Client
                 var pixel=ScreenPoint(p);
                 if(pixel.x<0 || pixel.x>Screen.width || pixel.y<0 || pixel.y>Screen.height)continue;
                 if(drawing && activeRim==0)QueueRoadAnchor(p,false);
-                else Marker(p,arms.Count>2?29:20,Cyan);
+                else DrawSurveyDisc(p,RoadDisc);
                 if(arms.Count<3)continue;
                 string shape=arms.Count==3?"T":arms.Count==4?"X":arms.Count+L(" arms"," braços");
                 if(arms.Count<=4)

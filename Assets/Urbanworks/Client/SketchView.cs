@@ -161,6 +161,7 @@ namespace Urbanworks.Client
             DrawTerritory();
             var point=WorldCursor();
             ProcessWorld(new WorldEvent{type=EventType.Repaint,mousePosition=point},point);
+            DrawSurveyDiscs();
         }
 
         private void ProcessWorld(WorldEvent ev,Vector2 mouse)
@@ -453,7 +454,6 @@ namespace Urbanworks.Client
                 if(hideDraft || proposal==null || !masked.Contains(key))Draw(pieces[key].Mesh,1);
             if(!hideDraft && proposal!=null)Draw(approaches,1);
             if(!hideDraft)Draw(preview,drawing && proposal==null && (!curve || clicks==2)?3:2);
-            DrawLotAnchors();
         }
         private MaterialPropertyBlock colors;
         private void Draw(Mesh mesh,float mode)
@@ -471,6 +471,8 @@ namespace Urbanworks.Client
             Destroy(lotAnchorQuad);Destroy(lotAnchorMaterial);
             if(anchorBloom)Destroy(anchorBloom);
             Destroy(roadStrokeTexture);
+            Destroy(solidDisc);Destroy(conflictDisc);Destroy(discWall);
+            Destroy(discLight);Destroy(discRim);Destroy(snapRim);
         }
     }
 }
