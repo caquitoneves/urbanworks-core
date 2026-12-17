@@ -7,4 +7,7 @@
     <Compile Include="../../Assets/Urbanworks/Domain/**/*.cs" />
     <Compile Include="../../Assets/Urbanworks/Application/**/*.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Clipper2/Clipper2.csproj" />
+  </ItemGroup>
 </Project>

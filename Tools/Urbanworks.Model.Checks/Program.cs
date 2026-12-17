@@ -134,3 +134,4 @@ try{clock.SetSpeed(7);throw new Exception("Velocidade inválida aceita");}catch(
 Console.WriteLine("Relógio do HUD: 1×, 3×, pausa, limite por quadro e velocidade inválida recusada");
 SpatialChecks.Run();
 TerrainChecks.Run();
+LotPolygonChecks.Run();

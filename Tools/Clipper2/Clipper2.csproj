@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Vendored Clipper2 sources (Assets/ThirdParty/Clipper2), compiled for the model tools as Unity compiles them. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;netstandard2.1</TargetFrameworks>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Clipper2</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Assets/ThirdParty/Clipper2/*.cs" />
+  </ItemGroup>
+</Project>

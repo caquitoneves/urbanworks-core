@@ -1,6 +1,8 @@
 {
   "name": "Urbanworks.Domain",
   "rootNamespace": "Urbanworks.Domain",
-  "references": [],
+  "references": [
+    "Clipper2"
+  ],
   "noEngineReferences": true
 }
