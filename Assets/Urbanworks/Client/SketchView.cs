@@ -199,6 +199,7 @@ namespace Urbanworks.Client
                 if(ev.keyCode==KeyCode.Space){TogglePause();ev.Use();return;}
                 if(ev.keyCode==KeyCode.Equals || ev.keyCode==KeyCode.KeypadPlus){StepSpeed(1);ev.Use();return;}
                 if(ev.keyCode==KeyCode.Minus || ev.keyCode==KeyCode.KeypadMinus){StepSpeed(-1);ev.Use();return;}
+                if(ev.keyCode==KeyCode.Delete && RemoveSelectedLotVertex()){ev.Use();return;}
                 if(ev.keyCode==KeyCode.Delete && !selected.IsEmpty)
                 {DeleteSelection();ev.Use();return;}
                 if(ev.keyCode==KeyCode.Escape)

@@ -38,7 +38,9 @@ namespace Urbanworks.Client
                 DrawFrontages(lot,assessment);
                 if (!selectedNow || reviewingLot || vertexDraft!=null)continue;
                 DrawBuildable(assessment);
-                foreach (var vertex in lot.Boundary.Vertices) Marker(vertex,13,LotNeon);
+                var vertices=lot.Boundary.Vertices;
+                for(int i=0;i<vertices.Count;i++)
+                    Marker(vertices[i],i==selectedLotVertex?19:13,i==selectedLotVertex?Cyan:LotNeon);
             }
 
             if (proposal!=null && !hideDraft && (!displaced || frozen))
@@ -54,7 +56,7 @@ namespace Urbanworks.Client
                 DrawLotRing(intruded.Boundary.Vertices,Coral,3);
                 Marker(roadFailure.Location,20,Coral);
                 DimensionPill(ScreenPoint(roadFailure.Location),L("Lot #","Lote #")+roadFailure.LotId+
-                    " · "+roadFailure.Area.ToString("0.##")+" m²",new Vector2(0,-25));
+                    " · "+LotNumber(roadFailure.Area,"#,0.##")+" m²",new Vector2(0,-25));
             }
 
             if (!lotMode)return;
@@ -73,7 +75,7 @@ namespace Urbanworks.Client
                     var a=ScreenPoint(ring[i]);
                     var b=ScreenPoint(ring[(i+1)%ring.Count]);
                     if((b-a).sqrMagnitude>=900)
-                        DimensionPill((a+b)*.5f,Meters(proposed.Boundary.EdgeLength(i)),new Vector2(0,-20));
+                        DimensionPill((a+b)*.5f,LotMeters(proposed.Boundary.EdgeLength(i)),new Vector2(0,-20));
                 }
             }
             else if (vertexDraft!=null)
@@ -81,11 +83,27 @@ namespace Urbanworks.Client
             else if (lotDraft.Count>0)
             {
                 var tint=reviewingLot || lotDraft.Count>2 && draftFault!=LotPolygonFault.None?Coral:Cyan;
-                for (int i=1;i<lotDraft.Count;i++)
-                    Stroke(ScreenPoint(lotDraft[i-1]),ScreenPoint(lotDraft[i]),tint,2);
-                Stroke(ScreenPoint(lotDraft[lotDraft.Count-1]),ScreenPoint(reviewingLot?lotDraft[0]:lotCursor),tint,2,true);
+                if(lotRectangle && lotDraft.Count==1 && lotGhostVisible)
+                    DrawLotRing(LotRectangle(lotDraft[0],lotCursor),tint,2,true);
+                else
+                {
+                    for (int i=1;i<lotDraft.Count;i++)Stroke(ScreenPoint(lotDraft[i-1]),ScreenPoint(lotDraft[i]),tint,2);
+                    if(reviewingLot || lotGhostVisible)DrawLotRubberBand(tint);
+                }
                 Marker(lotDraft[0],18,Cyan);
             }
+        }
+
+        private void DrawLotRubberBand(Color tint)
+        {
+            var last=lotDraft[lotDraft.Count-1];
+            if(!reviewingLot && lotCurvePreview?.Count>2)
+            {
+                for(int i=1;i<lotCurvePreview.Count;i++)
+                    SoftRoadStroke(ScreenPoint(lotCurvePreview[i-1]),ScreenPoint(lotCurvePreview[i]),.92f,5);
+                return;
+            }
+            Stroke(ScreenPoint(last),ScreenPoint(reviewingLot?lotDraft[0]:lotCursor),tint,2,true);
         }
 
         private void DrawLotRing(IReadOnlyList<Point> ring,Color color,float width,bool dashed=false)
@@ -96,7 +114,7 @@ namespace Urbanworks.Client
 
         private void DrawBuildable(LotAssessment result)
         {
-            if (result.BuildableRegion==null)return;
+            if (!showLotSetbacks || result.BuildableRegion==null)return;
             var region=result.BuildableRegion;
             var tint=LotNeon;
             tint.a=.68f;

@@ -88,7 +88,14 @@ namespace Urbanworks.Application
             return false;
         }
 
-        private List<Point> SidewalkChords(long roadId,Point a,Point b)
+        public IReadOnlyList<Point> PreviewSidewalkEdge(long roadId,Point a,Point b)
+        {
+            var fit=SidewalkChords(roadId,a,b,.10);
+            return fit!=null && (fit[0]-a).Length<=1e-6 && (fit[fit.Count-1]-b).Length<=1e-6 ?
+                fit.AsReadOnly() : Array.Empty<Point>();
+        }
+
+        private List<Point> SidewalkChords(long roadId,Point a,Point b,double chordError=SidewalkChordError)
         {
             var road=Road(roadId);
             if(road==null)return null;
@@ -131,7 +138,7 @@ namespace Urbanworks.Application
                     var normal=chord.Left*(1/length);
                     bool within=true;
                     for(int k=index+1;k<j;k++)
-                        if(Math.Abs((trace[k]-trace[index]).Dot(normal))>SidewalkChordError){within=false;break;}
+                        if(Math.Abs((trace[k]-trace[index]).Dot(normal))>chordError){within=false;break;}
                     if(!within)break;
                     chosen=j;
                 }

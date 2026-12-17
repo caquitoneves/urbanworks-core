@@ -43,7 +43,7 @@ namespace Urbanworks.Client
 
         private void DrawLotAnchors()
         {
-            if(orbitMode || ringTool || (lotMode? !magnet || lotAnchors.Count==0:roadAnchorVisuals.Count==0))return;
+            if(orbitMode || ringTool || (lotMode? !lotGhostVisible && (!magnet || lotAnchors.Count==0):roadAnchorVisuals.Count==0))return;
             if(!lotAnchorQuad)
             {
                 lotAnchorQuad=new Mesh
@@ -75,6 +75,9 @@ namespace Urbanworks.Client
                     state=LotAnchorState.Occupied;
                 DrawAnchor(entry.point,state,new Color32(255,138,61,255));
             }
+            if(lotGhostVisible && !HasHighlightedLotAnchor)
+                DrawAnchor(lotCursor,LotAnchorState.Hover,lotCursorSnapped?
+                    new Color32(255,138,61,255):new Color32(34,211,238,255));
         }
 
         private static readonly Quaternion HorizontalHalo = Quaternion.Euler(90,0,0);
@@ -97,7 +100,7 @@ namespace Urbanworks.Client
             float pixel=height/Mathf.Max(1,view.pixelHeight);
             float scale=active ? 1.13f : 1;
             // Keep a few pixels of glow visible in the plan camera at city zoom.
-            float haloDiameter=Mathf.Clamp(pixel*4,.56f,1.4f)*scale;
+            float haloDiameter=(lotMode?Mathf.Clamp(pixel*11,.56f,4.5f):Mathf.Clamp(pixel*4,.56f,1.4f))*scale;
             Color halo=idleHalo;
             if(conflict)halo=new Color32(229,72,77,255);
             else if(muted)halo=new Color32(151,123,102,255);
@@ -110,7 +113,9 @@ namespace Urbanworks.Client
             if(muted || conflict)return;
 
             var rotation=Quaternion.Euler(0,view.transform.eulerAngles.y,0);
-            Draw(1,center,rotation,new Vector3(.19f*scale,1.06f*scale,1));
+            float beamHeight=lotMode?Mathf.Clamp(pixel*11,1.06f,3.5f):1.06f;
+            float beamWidth=lotMode?Mathf.Clamp(pixel*1.8f,.19f,.76f):.19f;
+            Draw(1,center,rotation,new Vector3(beamWidth*scale,beamHeight*scale,1));
             Draw(2,root+Vector3.up*(elevation*.5f),rotation,new Vector3(.12f,elevation,1));
             if(anchorBloom)anchorBloom.MarkVisible();
         }

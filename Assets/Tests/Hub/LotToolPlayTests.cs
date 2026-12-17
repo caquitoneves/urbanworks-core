@@ -175,6 +175,17 @@ namespace Urbanworks.Client.Tests
             var saved=Book.SaveTerritory();
             Assert.That(Sketchbook.OpenTerritory(saved,Get<Dictionary<string,Band[]>>("sections")).SaveTerritory(),
                 Is.EqualTo(saved));
+            var drawn=Sketchbook.OpenTerritory(before,Get<Dictionary<string,Band[]>>("sections"));
+            Assert.That(drawn.Commit(drawn.DeleteLot(1,out _)),Is.True);
+            Assert.That(drawn.TrySnapLotVertex(triangle.Vertices[0],.5,out var a,out _,out _),Is.True);
+            Assert.That(drawn.TrySnapLotVertex(triangle.Vertices[1],.5,out var b,out _,out _),Is.True);
+            var shape=Polygon(a,b,triangle.Vertices[2]);
+            var snaps=new Dictionary<Point,long>{{a,road},{b,road}};
+            Assert.That(drawn.PreviewDrawnLot(shape,snaps,out _).Added[0].Boundary.Count,Is.EqualTo(3));
+            Assert.That(drawn.PreviewSidewalkEdge(road,a,b).Count,Is.GreaterThan(2));
+            var curved=drawn.PreviewDrawnLot(shape,snaps,true,out _);
+            Assert.That(curved.Added[0].Boundary.Count,Is.GreaterThan(3));
+            Assert.That(curved.Assessments[0].After.State,Is.EqualTo(LotAssessmentState.Valid));
             var mouse=Mouse.current??InputSystem.AddDevice<Mouse>();
             Call("BeginRoadMode",false);
             Aim(0,19,53);
