@@ -26,7 +26,7 @@ namespace Urbanworks.Client
         private string activeSnapLabel;
         private long activeRim,activeArc;
         private Point? rimAxis;
-        private bool parallelGuide,diagonalGuide,guideHeld;
+        private bool parallelGuide,guideHeld;
         private EndAlignment? relation;
         private static readonly Color RelationTint=new Color(1,.74f,.3f);
         private readonly SpatialInteraction interaction=new SpatialInteraction();
@@ -85,7 +85,6 @@ namespace Urbanworks.Client
                 var line=activeGuide.Value;
                 guideAnchor=line.Origin;
                 parallelGuide=line.Angle==0;
-                diagonalGuide=line.Angle==45;
                 activeGuideLabel=match==SpatialMatch.Curvature?L("G2 · curvature","G2 · curvatura"):
                     match==SpatialMatch.Symmetry?L("Symmetric","Simétrica"):match==SpatialMatch.Tangent?L("Tangent","Tangente"):
                     parallelGuide?L("Parallel","Paralela"):Number(line.Angle)+"°";
@@ -118,7 +117,9 @@ namespace Urbanworks.Client
 
         private void BeginPills()
         {
+            BeginSurveyOcclusion();
             pillRects.Clear();
+            pillRects.AddRange(surveyOccluders);
             pillRects.Add(new Rect(0,0,Screen.width,68));
             pillRects.Add(new Rect(0,Screen.height-64,Screen.width,64));
 
@@ -126,7 +127,7 @@ namespace Urbanworks.Client
 
         private void Pill(Rect rect,string text)
         {
-            if(Event.current.type!=EventType.Repaint)return;
+            if(Event.current.type!=EventType.Repaint || SurveyCovered(rect))return;
             GUI.Label(rect,text,caption);
             var matrix=GUI.matrix;
             var a=matrix.MultiplyPoint3x4(new Vector3(rect.x,rect.y,0));
@@ -183,8 +184,9 @@ namespace Urbanworks.Client
             var last=(ScreenPoint(vertex+to*(1/to.Length))-origin).normalized;
             if(first.sqrMagnitude<1e-8 || last.sqrMagnitude<1e-8)return;
             float sweep=Vector2.SignedAngle(first,last);
-            Stroke(origin+first*14,origin+first*34,Color.white,1.1f,true);
-            Stroke(origin+last*14,origin+last*34,tint,1.5f);
+            float extra=.4f*(Screen.height/1080f);
+            Stroke(origin+first*14,origin+first*34,Color.white,1.1f+extra,true);
+            Stroke(origin+last*14,origin+last*34,tint,1.5f+extra);
             if(Mathf.Abs(sweep)>1)
             {
                 Vector2 Radial(float t)=>Quaternion.Euler(0,0,sweep*t)*(Vector3)first;
@@ -193,7 +195,7 @@ namespace Urbanworks.Client
                 for(int i=1;i<=steps;i++)
                 {
                     var next=origin+Radial((float)i/steps)*radius;
-                    Stroke(previous,next,new Color(1,1,1,.78f),1.5f);
+                    Stroke(previous,next,tint,1.5f+extra);
                     previous=next;
                 }
                 DimensionPill(origin+Radial(.5f)*pillRadius,label,labelOffset);
@@ -297,7 +299,7 @@ namespace Urbanworks.Client
             activeRim=activeArc=0;rimAxis=null;
             activeSnapPoint=null;
             match=SpatialMatch.Free;
-            parallelGuide=diagonalGuide=guideHeld=false;
+            parallelGuide=guideHeld=false;
         }
 
         private void DrawAlignmentGuide(Point target,Color tint)
@@ -305,7 +307,7 @@ namespace Urbanworks.Client
             if(relation.HasValue)
             {
                 DrawRelation(relation.Value);
-                DimensionPill(ScreenPoint(relation.Value.Position),activeGuideLabel,new Vector2(0,-24));
+                RoadGuidePill(relation.Value.Position,new Vector2(0,-24));
                 return;
             }
             if(guideIntersection.HasValue)
@@ -326,7 +328,7 @@ namespace Urbanworks.Client
                 Draw(hit.First,tint);
                 Draw(hit.Second,RelationTint);
                 Marker(hit.Position,13,Cyan);
-                DimensionPill(ScreenPoint(hit.Position),activeGuideLabel,new Vector2(0,24));
+                RoadGuidePill(hit.Position,new Vector2(0,24));
                 return;
             }
             if(!activeGuide.HasValue)return;
@@ -335,7 +337,7 @@ namespace Urbanworks.Client
             if((target-guideAnchor).Dot(direction)<0)direction=direction*-1;
             Stroke(ScreenPoint(guideAnchor-direction*18),ScreenPoint(target+direction*18),tint,1.3f,true);
             if((shapingRoad!=0 || draggedNode!=0) && !string.IsNullOrEmpty(activeGuideLabel))
-                DimensionPill(ScreenPoint(target),activeGuideLabel,new Vector2(0,20));
+                RoadGuidePill(target,new Vector2(0,20));
             if(!guideFoot.HasValue || !parallelGuide || shapingRoad!=0 || drawing && curve)return;
             var foot=guideFoot.Value+guideAxis.Value*(guideAnchor-guideFoot.Value).Dot(guideAxis.Value);
             double spacing=System.Math.Abs((foot-guideAnchor).Dot(guideAxis.Value.Left));
@@ -345,6 +347,12 @@ namespace Urbanworks.Client
             Stroke(a,b,Color.white,1.4f,true);
             Marker(foot,11,Cyan);
             DimensionPill((a+b)*.5f,L("Axes ","Eixos ")+Meters(spacing),new Vector2(0,-18));
+        }
+
+        private void RoadGuidePill(Point point,Vector2 offset)
+        {
+            if(activeGuideLabel!=null && (ringTool || !activeGuideLabel.Contains("°")))
+                DimensionPill(ScreenPoint(point),activeGuideLabel,offset);
         }
 
         private Vector2 ScreenPoint(Point point)
@@ -385,6 +393,8 @@ namespace Urbanworks.Client
             var world=view.WorldToScreenPoint(new Vector3((float)p.X,GroundAt(p),(float)p.Z));
             if(world.z<=0)return;
             var v=new Vector2(world.x,Screen.height-world.y);
+            float reach=diameter*5;
+            if(SurveyCovered(new Rect(v.x-diameter,v.y-reach,diameter*2,reach+diameter)))return;
             bool small=diameter<=15;
             float r=diameter*.5f;
             float squash=view.orthographic?1:Mathf.Clamp(Mathf.Sin(pitch*Mathf.Deg2Rad),.55f,1);
@@ -423,26 +433,10 @@ namespace Urbanworks.Client
             beamFade.Apply();
         }
 
-        private static void Stroke(Vector2 a,Vector2 b,Color color,float width,bool dashed=false)
-        {
-            var d=b-a;
-            float length=d.magnitude;
-            if(length<.01f || length>100000f || float.IsNaN(length))return;
-            var old=GUI.matrix;
-            var tint=GUI.color;
-            GUI.color=color;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y,d.x)*Mathf.Rad2Deg,a);
-            if(dashed)
-            {
-                for(float x=0;x<length;x+=11)
-                    GUI.DrawTexture(new Rect(a.x+x,a.y-width*.5f,Mathf.Min(6,length-x),width),Texture2D.whiteTexture);
-            }
-            else GUI.DrawTexture(new Rect(a.x,a.y-width*.5f,length,width),Texture2D.whiteTexture);
-            GUI.matrix=old;
-            GUI.color=tint;
-        }
+        private void Stroke(Vector2 a,Vector2 b,Color color,float width,bool dashed=false)=>
+            SurveyLine(a,b,color,width,dashed,Texture2D.whiteTexture);
 
-        private void DrawGuides(Point cursor,bool held,Point anchor)
+        private void DrawGuides(Point cursor,bool held)
         {
             Color tint=candidate==null || (proposal==null && (!curve || clicks==2))?Coral:Cyan;
             var origin=ScreenPoint(start);
@@ -459,18 +453,7 @@ namespace Urbanworks.Client
                 if(span.From>0 && !HasJunction(candidate.At(span.From)))Marker(candidate.At(span.From),11,tint);
             if(!HasJunction(start))Marker(start,24,Cyan);
             if(!HasJunction(cursor) && !(relation?.Square??false))Marker(cursor,22,tint);
-            var direction=cursor-anchor;
-            if(direction.Length<.01)return;
             if(held)DrawAlignmentGuide(cursor,tint);
-            var reference=guideAxis ?? (curve && clicks==2?control-start:incoming) ?? new Point(1,0);
-            double angle=System.Math.Atan2(reference.Left.Dot(direction),reference.Dot(direction));
-            string suffix="";
-            if(activeGuide.HasValue)
-                suffix=match==SpatialMatch.Tangent?L("  ·  tangent","  ·  tangente"):
-                    diagonalGuide?L("  ·  diagonal","  ·  diagonal"):parallelGuide?L("  ·  parallel","  ·  paralela"):L("  ·  perpendicular","  ·  perpendicular");
-            string text=Number(System.Math.Abs(angle)*180/System.Math.PI)+"°"+suffix;
-
-            if(guides)DrawAngleDimension(anchor,reference,direction,text,tint,Vector2.zero);
         }
     }
 }

@@ -96,12 +96,6 @@ namespace Urbanworks.Client
                 DimensionPill(ScreenPoint(start?edited.Path.Start:edited.Path.End),grade+hint,new Vector2(0,-32));
             }
             Join(edited.StartId,true);Join(edited.EndId,false);
-            double startAngle=AngleDegrees(original.Path.TangentAt(0),edited.Path.TangentAt(0));
-            double endAngle=AngleDegrees(original.Path.TangentAt(1),edited.Path.TangentAt(1));
-            DrawAngleDimension(edited.Path.Start,original.Path.TangentAt(0),edited.Path.TangentAt(0),
-                "Δθ "+Number(startAngle)+"°",Cyan,new Vector2(0,38));
-            DrawAngleDimension(edited.Path.End,original.Path.TangentAt(1),edited.Path.TangentAt(1),
-                "Δθ "+Number(endAngle)+"°",Cyan,new Vector2(0,-38));
         }
 
         private void ShapePreview(Point control)

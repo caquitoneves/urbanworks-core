@@ -7,6 +7,7 @@ namespace Urbanworks.Client
     {
         private bool orbitMode;
         private bool preserveToolOnOrbit;
+        private bool cameraPanStarted;
         private bool CameraLeftGesture => !frozen &&
             (lotPressed || lotOperationStart.HasValue || draggedNode!=0 || shapingRoad!=0 || groupDown || ringDrag!=0);
 
@@ -22,6 +23,7 @@ namespace Urbanworks.Client
                 preserveToolOnOrbit=ev.alt || lotMode || drawing || ringTool;
                 rotating=cameraButton==1 || (cameraButton==0 && orbitMode);
                 moving=!rotating;
+                cameraPanStarted=false;
                 rotated=false;
                 press=previousPointer=mouse;
                 ev.Use();
@@ -55,7 +57,15 @@ namespace Urbanworks.Client
         private void UpdateCameraGesture(Vector2 mouse,bool pressed,bool released)
         {
             var delta=mouse-previousPointer;
-            if(moving)PanTo(Project(previousPointer)-Project(mouse));
+            if(moving)
+            {
+                bool lotClick=cameraButton==0 && lotMode && !orbitMode;
+                if(!lotClick || cameraPanStarted || (mouse-press).sqrMagnitude>=16)
+                {
+                    PanTo(Project(cameraPanStarted || !lotClick?previousPointer:press)-Project(mouse));
+                    cameraPanStarted=true;
+                }
+            }
             if(rotating && (rotated || (mouse-press).sqrMagnitude>=16))
             {
                 if(!rotated)delta=mouse-press;
@@ -68,7 +78,11 @@ namespace Urbanworks.Client
             previousPointer=mouse;
             if(pressed)return;
             // Clique curto sem arraste seleciona; o mesmo gesto arrastado desloca a câmera.
-            if(cameraButton==0 && moving && !frozen && !drawing && !lotMode && !orbitMode && (mouse-press).sqrMagnitude<16)Select(mouse);
+            if(cameraButton==0 && moving && !frozen && !drawing && !orbitMode && (mouse-press).sqrMagnitude<16)
+            {
+                if(lotMode && !cameraPanStarted && !lotDefinitionOpen)SelectLotAt(mouse);
+                else if(!lotMode)Select(mouse);
+            }
             if(cameraButton==1 && !rotated && !frozen && !preserveToolOnOrbit && released)
             {
                 if(!drawing && !orbitMode){ClearSelection();ClearGroup();}

@@ -18,8 +18,6 @@ namespace Urbanworks.Client
             if(pixel.x<0 || pixel.y<0 || pixel.x>Screen.width || pixel.y>Screen.height)return;
             DrawSurveyDisc(p,RoadDisc,LotAnchorState.Occupied);
         }
-        private string snapHint;
-        private Point snapPoint;
         private Texture2D roadStrokeTexture;
         private void HighlightAxis(PhysicalRoad road,Point pointer)
         {
@@ -60,8 +58,6 @@ namespace Urbanworks.Client
                     Incoming=clicks==0?null:curve && clicks==2?control-start:incoming,
                     StartNode=clicks==0?0:book.NearestEndpoint(start,0,1e-6,out _)});
                 snapped=match!=SpatialMatch.Free;
-                snapHint=activeSnapLabel;
-                snapPoint=result;
             }
             if(phase!=EventType.Repaint)return result;
             if(!drawing)
@@ -98,7 +94,8 @@ namespace Urbanworks.Client
                     Stroke(pixel,ScreenPoint(result),Color.white,1,true);
                     if(clicks==0 && !guideHeld && activeRim==0)DrawSurveyDisc(result,RoadDisc,LotAnchorState.Hover,snap:true);
                 }
-                if(activeSnapPoint.HasValue && (activeRim!=0 || clicks==0 || curve && clicks==1))
+                if(activeSnapPoint.HasValue && (activeRim!=0 || clicks==0 || curve && clicks==1) &&
+                    (activeRim!=0 || activeSnapLabel==null || !activeSnapLabel.Contains("°")))
                     PointerLabel(ScreenPoint(result),activeSnapLabel);
             }
 
@@ -137,13 +134,7 @@ namespace Urbanworks.Client
                 }
                 roadStrokeTexture.Apply(false,true);
             }
-            var matrix=GUI.matrix;
-            var color=GUI.color;
-            GUI.color=new Color(34/255f,211/255f,238/255f,opacity);
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(offset.y,offset.x)*Mathf.Rad2Deg,a);
-            GUI.DrawTexture(new Rect(a.x,a.y-width*.5f,length,width),roadStrokeTexture);
-            GUI.matrix=matrix;
-            GUI.color=color;
+            SurveyLine(a,b,new Color(34/255f,211/255f,238/255f,opacity),width,false,roadStrokeTexture);
         }
 
         private void PointerLabel(Vector2 pixel,string text)
@@ -162,6 +153,9 @@ namespace Urbanworks.Client
         private void JunctionMarkers()
         {
             if(proposal==null)return;
+            System.Collections.Generic.IReadOnlyList<JunctionLayout.Arm> nearest=null;
+            var cursor=WorldCursor();
+            float best=float.PositiveInfinity;
             foreach(var arms in proposal.Junctions)
             {
                 var p=arms[0].Origin;
@@ -169,18 +163,43 @@ namespace Urbanworks.Client
                 if(pixel.x<0 || pixel.x>Screen.width || pixel.y<0 || pixel.y>Screen.height)continue;
                 if(drawing && activeRim==0)QueueRoadAnchor(p,false);
                 else DrawSurveyDisc(p,RoadDisc);
-                if(arms.Count<3)continue;
-                string shape=arms.Count==3?"T":arms.Count==4?"X":arms.Count+L(" arms"," braços");
-                if(arms.Count<=4)
-                {
-                    double smallest=Math.PI;
-                    for(int i=0;i<arms.Count;i++)
-                        smallest=Math.Min(smallest,arms[i].GapTo(arms[(i+1)%arms.Count]));
-                    shape+="  ·  "+Number(smallest*180/Math.PI)+"°";
-                }
-                if(drawing && snapHint!=null && (snapPoint-p).Length<1e-6 && !snapHint.EndsWith("°"))
-                    shape=snapHint+"  ·  "+shape;
-                PointerLabel(pixel,shape);
+                if(arms.Count<2)continue;
+                float distance=(pixel-cursor).sqrMagnitude;
+                if(distance<best){best=distance;nearest=arms;}
+            }
+            if(nearest==null || !guides)return;
+            var origin=nearest[0].Origin;
+            var heading=Project(cursor)-origin;
+            int active=0;
+            for(int i=1;i<nearest.Count;i++)
+                if(Direction(i).Dot(heading)>Direction(active).Dot(heading))active=i;
+            int adjacent=(active+1)%nearest.Count;
+            int previous=(active+nearest.Count-1)%nearest.Count;
+            var from=Direction(active);
+            if(from.Dot(Direction(previous))>from.Dot(Direction(adjacent)))adjacent=previous;
+            var to=Direction(adjacent);
+            DrawAngleDimension(origin,from,to,Number(AngleDegrees(from,to))+"°",RoadDisc,Vector2.zero);
+            if(guideHeld)DrawJunctionFan(origin,from);
+
+            Point Direction(int i) => new Point(Math.Cos(nearest[i].Angle),Math.Sin(nearest[i].Angle));
+        }
+
+        private static readonly int[] JunctionFanAngles={15,30,45,60,90,135};
+
+        private void DrawJunctionFan(Point origin,Point direction)
+        {
+            var p=ScreenPoint(origin);
+            var previous=(ScreenPoint(origin+direction)-p).normalized;
+            float width=1.3f+.4f*(Screen.height/1080f);
+            for(int i=1;i<=27;i++)
+            {
+                double angle=i*5*Math.PI/180;
+                var ray=direction*Math.Cos(angle)+direction.Left*Math.Sin(angle);
+                var next=(ScreenPoint(origin+ray)-p).normalized;
+                Stroke(p+previous*49,p+next*49,new Color(.13f,.83f,.93f,.65f),width,true);
+                if(Array.IndexOf(JunctionFanAngles,i*5)>=0)
+                    Stroke(p+next*46,p+next*52,Color.white,width);
+                previous=next;
             }
         }
     }

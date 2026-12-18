@@ -257,7 +257,6 @@ namespace Urbanworks.Client
                 candidate=null;proposal=null;message="";diagnostic=null;preview.Clear();
                 return;
             }
-            Point guideAnchor=curve && clicks==2?control:start;
             bool held=guideHeld;
 
             if(curve && clicks==1 && click){control=cursor;clicks=2;candidate=null;proposal=null;preview.Clear();return;}
@@ -270,7 +269,7 @@ namespace Urbanworks.Client
                 diagnostic=null;
                 if(!Alignment.TryCreate(start,handle,cursor,p.width,out candidate,out message))
                 {
-                    if(ev.type==EventType.Repaint)DrawGuides(cursor,held,guideAnchor);
+                    if(ev.type==EventType.Repaint)DrawGuides(cursor,held);
                     return;
                 }
                 if(!curve || clicks==2)
@@ -288,7 +287,7 @@ namespace Urbanworks.Client
             }
             if(ev.type==EventType.Repaint)
             {
-                DrawGuides(cursor,held,guideAnchor);
+                DrawGuides(cursor,held);
                 if(candidate!=null)DrawPathDimensions(candidate);
                 DrawSpatialDiagnostic();
                 CrossingFeedback();

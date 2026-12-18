@@ -28,6 +28,7 @@ namespace Urbanworks.Client
                 return;
             }
             DrawLockedFrontageDiscs();
+            DrawLotEditControls();
             if(!lotGhostVisible && (!magnet || lotAnchors.Count==0))return;
             Point? selectedPoint=null;
             if(selectedLotVertex>=0 && book.Lots.TryGet(selectedLot,out var lot) &&
@@ -112,6 +113,9 @@ namespace Urbanworks.Client
             if(unavailable)color=new Color32(110,118,129,255);
             float scale=Screen.height/1080f;
             float diameter=30f*scale*(snap?1.12f:active?1.08f:1f);
+            float radiusOnScreen=diameter*(snap?.87f:.62f);
+            if(SurveyCovered(new Rect(ground.x-radiusOnScreen,Screen.height-ground.y-radiusOnScreen-4,
+                2*radiusOnScreen,2*radiusOnScreen+4)))return;
             float halfView=view.orthographic?view.orthographicSize:
                 ground.z*Mathf.Tan(view.fieldOfView*.5f*Mathf.Deg2Rad);
             float pixelsPerMetre=view.pixelHeight/(2*halfView);

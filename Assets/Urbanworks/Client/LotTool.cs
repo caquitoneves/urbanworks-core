@@ -68,6 +68,8 @@ namespace Urbanworks.Client
             lotRectangle=lotGhostVisible=lotCursorSnapped=false;
             lotCurvePreview=null;
             lotOperationStart=null;
+            lotRowFailure=null;
+            lotRowHoverRevision=-1;
             lotOperation=LotOperation.None;
             lotDefinitionOpen=false;
             lotShowBuilding=false;
@@ -132,12 +134,14 @@ namespace Urbanworks.Client
         {
             if(ev.type==EventType.Repaint)lotGhostVisible=false;
             if (cameraButton >= 0) return;
-            if (ev.type == EventType.MouseDown && ev.button == 1 && !blocked && LotBusy)
+            if (ev.type == EventType.MouseDown && ev.button == 1 && !blocked &&
+                (drawingLot || reviewingLot || vertexDraft!=null || lotOperationStart.HasValue))
             {
                 ClearLotDraft();
                 return;
             }
-            if (ev.type == EventType.ScrollWheel || ev.type == EventType.MouseDown && ev.button != 0)
+            if (ev.type == EventType.ScrollWheel ||
+                ev.type == EventType.MouseDown && (ev.button != 0 || lotDefinitionOpen || reviewingLot))
             {
                 CameraGesture(ev, pixel, blocked);
                 return;
@@ -195,7 +199,6 @@ namespace Urbanworks.Client
 
             if (ev.type == EventType.MouseDown && ev.button == 0 && !blocked)
             {
-                lotPressed = true;
                 if (!drawingLot && book.Lots.TryGet(selectedLot, out var lot) && !lot.Definition.IsLocked)
                 {
                     var vertices = lot.Boundary.Vertices;
@@ -209,6 +212,12 @@ namespace Urbanworks.Client
                         break;
                     }
                 }
+                if(!drawingLot && vertexDraft==null)
+                {
+                    CameraGesture(ev,pixel,false);
+                    return;
+                }
+                lotPressed=true;
             }
             if (ev.type != EventType.MouseUp || ev.button != 0 || !lotPressed) return;
             lotPressed = false;
@@ -234,11 +243,7 @@ namespace Urbanworks.Client
             }
             if (!drawingLot)
             {
-                if(!TryInsertLotVertex(pixel))
-                {
-                    selectedLot=book.PickLot(Project(pixel))?.Id ?? 0;
-                    selectedLotVertex=-1;
-                }
+                SelectLotAt(pixel);
                 return;
             }
             if(lotRectangle && lotDraft.Count==1)
@@ -257,6 +262,15 @@ namespace Urbanworks.Client
                 lotDraft.Add(vertex);
                 if (road!=0)lotSnaps[vertex]=road;
             }
+        }
+
+        private void SelectLotAt(Vector2 pixel)
+        {
+            if(TryInsertLotVertex(pixel))return;
+            selectedLot=book.PickLot(Project(pixel))?.Id ?? 0;
+            selectedLotVertex=-1;
+            if(book.Lots.TryGet(selectedLot,out var lot) && lot.Definition.IsLocked)
+                OpenLotDefinition();
         }
 
         private static Point[] LotRectangle(Point a,Point b) =>
@@ -321,7 +335,11 @@ namespace Urbanworks.Client
         {
             if (!drawingLot || reviewingLot) return;
             if (LotPolygon.TryCreate(lotDraft,out var boundary,out var fault,out _))
+            {
                 lotProposal=book.PreviewDrawnLot(boundary,lotSnaps,followLotRoad && !lotRectangle,out lotDiagnostic);
+                if(lotProposal?.Assessments[0].After?.State==LotAssessmentState.NoValidFrontage)
+                    lotDiagnostic=new LotDiagnostic(LotRefusal.InvalidFrontage,location:lotDraft[0]);
+            }
             else lotDiagnostic=new LotDiagnostic(LotRefusal.InvalidBoundary,fault:fault);
             reviewingLot=true;
         }
@@ -334,8 +352,18 @@ namespace Urbanworks.Client
                 lotDiagnostic=new LotDiagnostic(LotRefusal.StaleProposal,selectedLot);
                 return;
             }
+            bool define=lotProposal.Kind==LotChangeKind.Create;
             selectedLot=lotProposal.Added.Count==0?0:lotProposal.Added[0].Id;
             ClearLotDraft();
+            if(define && selectedLot!=0)OpenLotDefinition();
+        }
+
+        private string DrawnLotDiagnostic()
+        {
+            if(drawingLot && lotDiagnostic.Refusal==LotRefusal.InvalidFrontage &&
+                lotProposal?.Assessments[0].After is LotAssessment assessment)
+                return DescribeShortFrontage(assessment);
+            return DescribeLotRefusal();
         }
 
         private void RecalculateDrawnLot()
@@ -434,8 +462,10 @@ namespace Urbanworks.Client
             if(current!=null)
                 lotStatusLabel.text=LotTypeTitle(lot.Definition.Type)+" · "+
                     LotNumber(lot.Boundary.Area,"#,0")+" m² · "+LotFrontageStatus(current.State);
-            lotDetails.text=!reviewingLot?"":lotDiagnostic.Refusal!=LotRefusal.None || lotProposal==null?
-                DescribeLotRefusal():pending==null?
+            lotDetails.text=!reviewingLot?"":lotRowFailure.HasValue?lotRowFailure.Value.Text:
+                lotDiagnostic.Refusal!=LotRefusal.None || lotProposal==null?
+                DrawnLotDiagnostic():pending==null?
+                lotOperation==LotOperation.Row?lotProposal.Added.Count+" lots proposed":
                 "Review · "+lotProposal.Removed.Count+" removed / "+lotProposal.Added.Count+" proposed":
                 DescribeLot(lotProposal.Added[0],pending);
             Visible(lotDetails,reviewingLot);

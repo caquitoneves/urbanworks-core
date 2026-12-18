@@ -15,8 +15,8 @@ namespace Urbanworks.Client
         private LotUse lotCatalogFilter;
         private bool lotCatalogOpen,lotDefinitionOpen;
         private bool lotShowBuilding;
-        private VisualElement lotTools,lotCatalog,lotTypeCards,lotDefinitionPanel,lotRowFields;
-        private Label lotOperationHint,lotDefinitionSummary;
+        private VisualElement lotTools,lotCatalog,lotTypeCards,lotDefinitionPanel,lotRowFields,lotRowHint;
+        private Label lotDefinitionSummary;
         private FloatField lotRowFrontage,lotRowDepth;
         private IntegerField lotRowCount;
         private float lotMaxHeight,lotMaxCoverage;
@@ -52,16 +52,35 @@ namespace Urbanworks.Client
             LotGlyph(bar,"snap","Snap to road edge",()=>magnet=!magnet,()=>magnet);
             LotGlyph(bar,null,"Show setbacks",()=>showLotSetbacks=!showLotSetbacks,()=>showLotSetbacks);
             LotGlyph(bar,"curve","Follow road",()=>followLotRoad=!followLotRoad,()=>followLotRoad);
-            LotGlyph(bar,"operations","Define lot",OpenLotDefinition,available:()=>selectedLot!=0 && !LotBusy);
-            lotOperationHint=Text(lotTools,"");
+            LotGlyph(bar,"operations","Define lot",OpenLotDefinition,available:()=>!LotBusy && CanOpenLotDefinition());
+            lotRowHint=LotGlass("lot-row-hint");
+            lotRowHint.style.bottom=143;
+            lotRowHint.style.alignSelf=Align.Center;
+            Text(lotRowHint,"Click the sidewalk where the row should start.");
             lotRowFields=new VisualElement();
             lotRowFields.AddToClassList("row");
-            lotTools.Add(lotRowFields);
+            lotRowHint.Add(lotRowFields);
             lotRowFrontage=new FloatField("Frontage (m)"){value=12};
             lotRowDepth=new FloatField("Depth (m)"){value=24};
             lotRowCount=new IntegerField("Lots"){value=3};
             foreach(var field in new VisualElement[]{lotRowFrontage,lotRowDepth,lotRowCount})
-            {field.style.width=145;lotRowFields.Add(field);}
+            {
+                field.style.width=145;
+                field.style.flexDirection=FlexDirection.Column;
+                var label=field.Q<Label>();
+                label.style.minWidth=0;
+                label.style.marginLeft=0;
+                var input=field.Q(className:"unity-base-field__input");
+                input.style.minHeight=25;
+                input.style.marginRight=8;
+                input.style.paddingLeft=6;
+                input.style.backgroundColor=new Color(.06f,.10f,.11f,.90f);
+                input.style.color=(Color)new Color32(244,247,245,255);
+                input.style.unityTextAlign=TextAnchor.MiddleLeft;
+                var inputText=input.Q<TextElement>();
+                if(inputText!=null)inputText.style.color=input.style.color;
+                lotRowFields.Add(field);
+            }
 
             lotCatalog=LotGlass("lot-catalog");
             lotCatalog.style.bottom=143;
@@ -173,7 +192,8 @@ namespace Urbanworks.Client
         {
             if(lotTools==null)return;
             Visible(lotTools,lotMode && !frozen);
-            Visible(lotCatalog,lotMode && lotCatalogOpen && !frozen);
+            bool showCatalog=lotMode && lotCatalogOpen && !frozen && !lotDefinitionOpen && !reviewingLot;
+            Visible(lotCatalog,showCatalog);
             Visible(lotDefinitionPanel,lotMode && lotDefinitionOpen && !frozen);
             float shift=0;
             if(lotDefinitionOpen)
@@ -186,14 +206,9 @@ namespace Urbanworks.Client
                     shift=Mathf.Min(bar.xMax+gap-panel.xMin,bar.xMin-gap);
             }
             lotTools.style.translate=new Translate(-shift,0);
-            Visible(lotRowFields,lotOperation==LotOperation.Row && !reviewingLot);
-            string hint=reviewingLot?"":lotOperation switch
-            {
-                LotOperation.Row => "Click the sidewalk where the row should start.",
-                _ => ""
-            };
-            lotOperationHint.text=hint;
-            Visible(lotOperationHint,hint.Length!=0);
+            Visible(lotRowHint,lotMode && !frozen && lotOperation==LotOperation.Row && !reviewingLot);
+            float catalogHeight=showCatalog && float.IsFinite(lotCatalog.layout.height)?lotCatalog.layout.height+10:0;
+            lotRowHint.style.bottom=143+catalogHeight;
         }
 
         private void RebuildLotCards()
@@ -208,17 +223,18 @@ namespace Urbanworks.Client
                     lotCatalogFilter==LotUse.Civic && use==LotUse.Green ||
                     lotCatalogFilter==LotUse.Commercial && use==LotUse.MixedUse;
                 if(!shown)continue;
-                var card=new Button(()=>{activeLotType=type;RebuildLotCards();});
+                var card=new Button(()=>{activeLotType=type;RebuildLotCards();}){name=LotTypeTitle(type)};
                 card.style.width=94;
                 card.style.height=84;
                 card.style.alignItems=Align.Center;
                 card.style.justifyContent=Justify.Center;
-                card.AddToClassList("glass");
+                card.style.backgroundColor=Color.clear;
+                card.style.borderLeftWidth=card.style.borderRightWidth=card.style.borderTopWidth=card.style.borderBottomWidth=2;
+                card.style.borderLeftColor=card.style.borderRightColor=card.style.borderTopColor=card.style.borderBottomColor=Color.clear;
                 if(activeLotType==type)
                 {
                     Color border=new Color32(34,211,238,255);
                     card.style.borderLeftColor=card.style.borderRightColor=card.style.borderTopColor=card.style.borderBottomColor=border;
-                    card.style.borderLeftWidth=card.style.borderRightWidth=card.style.borderTopWidth=card.style.borderBottomWidth=1;
                 }
                 card.Add(LotThumbnail(type,48));
                 Text(card,LotTypeTitle(type));
@@ -287,7 +303,7 @@ namespace Urbanworks.Client
 
         private void OpenLotDefinition()
         {
-            if(!book.Lots.TryGet(selectedLot,out var lot))return;
+            if(!CanOpenLotDefinition() || !book.Lots.TryGet(selectedLot,out var lot))return;
             lotDefinitionOpen=true;
             lotShowBuilding=false;
             lotDefinitionProposal=null;
@@ -301,6 +317,10 @@ namespace Urbanworks.Client
             lotParking=state.Type==LotType.Unassigned?LotParking.Side:state.Parking;
             BuildDefinitionPanel(lot);
         }
+
+        private bool CanOpenLotDefinition() =>
+            book.Lots.TryGet(selectedLot,out var lot) && (lot.Definition.IsLocked ||
+                book.Lots.Assessment(selectedLot)?.State is LotAssessmentState.Valid or LotAssessmentState.ValidWithLostFrontages);
 
         private void BuildDefinitionPanel(Lot lot)
         {
@@ -507,7 +527,10 @@ namespace Urbanworks.Client
             lotOperationStart=null;
             if(blocked)return;
             var edge=LotPointer(pixel,out long road,out _);
-            SetLotProposal(book.PreviewLotRow(road,edge,lotRowFrontage.value,lotRowDepth.value,lotRowCount.value,out lotDiagnostic));
+            SetLotProposal(PreviewLotRowAt(road,edge,lotRowCount.value,out lotDiagnostic));
+            lotRowFailure=null;
+            if(lotProposal==null)
+                lotRowFailure=LocateRowFailure(road,edge,lotDiagnostic);
         }
     }
 }

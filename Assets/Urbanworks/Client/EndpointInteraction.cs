@@ -149,19 +149,9 @@ namespace Urbanworks.Client
         private void DrawNodeDimensions()
         {
             if(proposal==null)return;
-            int arm=0;
             foreach(var road in proposal.After)
             {
-                var original=book.Road(road.Id);
-                if(original==null)continue;
-                var oldDirection=original.Outward(draggedNode);
-                var newDirection=road.Outward(draggedNode);
-                DrawPathDimensions(road.Path);
-                float radius=18+arm*9;
-                DrawAngleDimension(targetNode,oldDirection,newDirection,
-                    "Δθ "+Number(AngleDegrees(oldDirection,newDirection))+"°",Cyan,new Vector2(0,-38),
-                    radius,radius+20);
-                arm++;
+                if(book.Road(road.Id)!=null)DrawPathDimensions(road.Path);
             }
             DimensionPill(ScreenPoint(targetNode),"Δ "+Meters((targetNode-dragStartNode).Length),new Vector2(0,38));
         }

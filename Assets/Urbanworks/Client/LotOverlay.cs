@@ -154,6 +154,9 @@ namespace Urbanworks.Client
             }
 
             if (!lotMode)return;
+            DrawRowPreview();
+            if(lotRowFailure.HasValue)
+                DimensionPill(ScreenPoint(lotRowFailure.Value.Point),lotRowFailure.Value.Text,new Vector2(0,-30));
             Point? lotIssue=lotDiagnostic.Location;
             if (lotDiagnostic.Refusal==LotRefusal.Overlap && book.Lots.TryGet(lotDiagnostic.OtherLotId,out var conflict))
             {
@@ -161,8 +164,8 @@ namespace Urbanworks.Client
                 lotIssue ??=conflict.Boundary.Vertices[0];
             }
             if (lotDiagnostic.Location is Point location)DrawSurveyDisc(location,FrontageDisc,LotAnchorState.Occupied);
-            if(lotIssue.HasValue)
-                DimensionPill(ScreenPoint(lotIssue.Value),DescribeLotRefusal(),new Vector2(0,-25));
+            if(lotIssue.HasValue && !lotRowFailure.HasValue)
+                DimensionPill(ScreenPoint(lotIssue.Value),DrawnLotDiagnostic(),new Vector2(0,-25));
             if (lotProposal!=null)
             {
                 if(lotProposal.Added.Count==0)

@@ -60,6 +60,18 @@ namespace Urbanworks.Client.Tests
             try
             {
                 Call("BeginLots");
+                yield return Click("+");
+                yield return Click("Multifamily");
+                Assert.That(Get<LotType>("activeLotType"),Is.EqualTo(LotType.Multifamily));
+                var selectedTypeFocus=Get<Vector3>("focus");
+                var territory=Book.SaveTerritory();
+                yield return Gesture(0,false);
+                Assert.That(Get<Vector3>("focus"),Is.Not.EqualTo(selectedTypeFocus));
+                Assert.That(Get<LotType>("activeLotType"),Is.EqualTo(LotType.Multifamily));
+                Assert.That(Book.SaveTerritory(),Is.EqualTo(territory));
+                Assert.That(Get<List<Point>>("lotDraft"),Is.Empty);
+                Assert.That(Get<bool>("lotDefinitionOpen"),Is.False);
+                yield return Click("+");
                 Set("drawingLot",true);
                 var draft=Get<List<Point>>("lotDraft");
                 draft.Add(new Point(-70,4));
@@ -230,16 +242,30 @@ namespace Urbanworks.Client.Tests
             yield return CaptureAtBothZooms("M11-catalog");
             yield return Click("+");
             yield return Click("Row along road");
+            yield return Click("+");
+            Assert.That(hud.Q("lot-row-hint").resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(hud.Q("lot-row-hint").worldBound.Overlaps(hud.Q("lot-catalog").worldBound),Is.False);
+            yield return Capture("M11-catalog-row-hint");
+            yield return Click("+");
+            if(!string.IsNullOrEmpty(Evidence))
+            {
+                var cursor=(Vector2)Call("ScreenPoint",new Point(-52,6));
+                var mouse=Mouse.current??InputSystem.AddDevice<Mouse>();
+                InputSystem.QueueDeltaStateEvent(mouse.position,new Vector2(cursor.x,Screen.height-cursor.y));
+                yield return Capture("M11-row-first-ghost");
+            }
             Tap(new Point(-52,6));
             var row=Get<LotChange>("lotProposal");
             Assert.That(row,Is.Not.Null);
             Assert.That(row.Added.Count,Is.EqualTo(3));
+            yield return null;
+            Assert.That(Get<Label>("lotDetails").text,Is.EqualTo("3 lots proposed"));
             yield return CaptureAtBothZooms("M11-row-preview");
             yield return Click("Confirm");
             Assert.That(Book.Lots.Count,Is.EqualTo(3));
             WriteLotFixture("row-along-road",Book);
 
-            yield return Click("Define lot");
+            Assert.That(Get<bool>("lotDefinitionOpen"),Is.True);
             Assert.That(hud.Q("lot-definition").resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex));
             yield return CaptureAtBothZooms("M11-define-lot");
             yield return Click("Confirm parameters");
@@ -310,6 +336,7 @@ namespace Urbanworks.Client.Tests
             yield return Click("Review");
             var proposal=Get<LotChange>("lotProposal");
             Assert.That(Book.Lots.Count,Is.Zero);
+            Assert.That(Get<bool>("lotDefinitionOpen"),Is.False);
             Assert.That(proposal.Assessments[0].After.State,Is.EqualTo(LotAssessmentState.Valid));
             yield return Capture("Lot-intelligence-A-frontage-area");
             yield return Click("Confirm lot");
@@ -318,7 +345,7 @@ namespace Urbanworks.Client.Tests
             Assert.That(lot.Definition.IsLocked,Is.False);
             Assert.That(hud.Q("lot-status").Q<Label>().text,Does.Contain("Valid frontage"));
             yield return Capture("Lot-v5-selection-card");
-            yield return Click("Define lot");
+            Assert.That(Get<bool>("lotDefinitionOpen"),Is.True);
             var panel=hud.Q("lot-definition");
             var labels=panel.Query<Label>().ToList();
             Assert.That(labels.Any(l=>l.text=="Pre-construction · parameters pending"));
@@ -377,7 +404,7 @@ namespace Urbanworks.Client.Tests
             yield return Click("Confirm lot");
             long configured=Get<long>("selectedLot");
 
-            yield return Click("Define lot");
+            Assert.That(Get<bool>("lotDefinitionOpen"),Is.True);
             var panel=hud.Q("lot-definition");
             panel.Q<Slider>().value=17;
             AddLot(Book,Rectangle(-79,24,-63,41));
@@ -403,7 +430,8 @@ namespace Urbanworks.Client.Tests
         public IEnumerator M11_RefusalsRetainDraftAndDefinitionPanel()
         {
             var city=NewCity();
-            AddLot(city,Rectangle(-20,10,20,33));
+            var road=AddRoad(city,new Point(-90,0),new Point(100,0));
+            AddLot(city,Rectangle(-20,6,20,10),new LotFrontage(0,0,40,road));
             Load(city);
             Call("BeginLots");
             Aim(0,12,47);
@@ -542,6 +570,8 @@ namespace Urbanworks.Client.Tests
                 if(i==0)yield return Capture("B-01-previa-triangular");
                 yield return Click("Confirm lot");
                 Assert.That(Book.Lots.Assessment(planned.Added[0].Id),Is.SameAs(planned.Assessments[0].After));
+                Assert.That(Get<bool>("lotDefinitionOpen"),Is.True);
+                yield return Click("Cancel");
             }
             Assert.That(Book.Lots.All.Select(x=>x.Boundary.Count),Is.EqualTo(new[]{3,6,4}));
             var triangle=Book.Lots.All.First();
@@ -818,7 +848,9 @@ namespace Urbanworks.Client.Tests
         private void Tap(Point point)
         {
             World(EventType.MouseDown,point);
-            World(EventType.MouseUp,point);
+            if(Get<int>("cameraButton")==0)
+                Call("UpdateCameraGesture",(Vector2)Call("ScreenPoint",point),false,true);
+            else World(EventType.MouseUp,point);
         }
         private void World(EventType type,Point point)
         {
