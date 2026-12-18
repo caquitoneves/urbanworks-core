@@ -187,7 +187,7 @@ namespace Urbanworks.Client
             for(int i=0;i<DiscSegments;i++)
             {
                 StrokeRing(discTop,i,rimWidth,rim);
-                if(snap)StrokeRing(discSnap,i,1.2f*scale,white);
+                if(snap)StrokeRing(discSnap,i,1.7f*scale,white);
             }
             GL.End();
             GL.PopMatrix();

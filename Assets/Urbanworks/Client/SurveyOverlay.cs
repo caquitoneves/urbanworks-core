@@ -446,13 +446,17 @@ namespace Urbanworks.Client
                 var h=ScreenPoint(control);
                 Stroke(origin,h,Color.white,1.5f,true);
                 Stroke(h,tip,Color.white,1.5f,true);
-                Marker(control,15,tint);
+                DrawSurveyDisc(control,RoadDisc,selected:true);
             }
             if(candidate==null)Stroke(origin,tip,Coral,2,true);
             else foreach(var span in candidate.Spans)
-                if(span.From>0 && !HasJunction(candidate.At(span.From)))Marker(candidate.At(span.From),11,tint);
-            if(!HasJunction(start))Marker(start,24,Cyan);
-            if(!HasJunction(cursor) && !(relation?.Square??false))Marker(cursor,22,tint);
+                if(span.From>0 && !HasJunction(candidate.At(span.From)))
+                    DrawSurveyDisc(candidate.At(span.From),RoadDisc);
+            if(!HasJunction(start))DrawSurveyDisc(start,RoadDisc,LotAnchorState.Anchored);
+            if(!HasJunction(cursor) && !(relation?.Square??false) &&
+                !roadAnchorVisuals.Exists(entry=>SameMarkerPoint(entry.point,cursor)))
+                DrawSurveyDisc(cursor,RoadDisc,candidate==null?LotAnchorState.Occupied:LotAnchorState.Hover,
+                    snap:activeSnapPoint.HasValue && SameMarkerPoint(activeSnapPoint.Value,cursor));
             if(held)DrawAlignmentGuide(cursor,tint);
         }
     }
